@@ -74,7 +74,9 @@ fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -
 }
 
 fn sandbox(action: casket.Action, base: str) needs { Machine } fails { Problem } {
-    let exe = try { std.sys.Process.self_path()? } catch { _ => fail problem("could not find this executable") }
+    // A concurrent upgrade may replace the path between build steps. Spawn
+    // the exact same image that evaluated this plan, even after a rename.
+    let exe = "/proc/self/exe"
     let prior: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
     let guard: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
     guard.words[0] = std.sys.BATCH_GUARD_BITS
