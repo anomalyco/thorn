@@ -102,6 +102,9 @@ check probe@1.2.0 '1.2.0:1.2.0'
 check probe@1.2.99 '1.2:1.2.99'
 check probe@3.4 'thorn:3.4'
 check probe@3.5 'thorn:3.5'
+sed 's/RECIPE:"thorn"/RECIPE:"default"/' probe/thorn.js > probe/default.js
+check probe@3.5 'default:3.5'
+check probe@1.2.99 '1.2:1.2.99'
 check probe@edge-7 'special:edge-7'
 check probe@nightly 'special:edge-7'
 check probe@4 upstream

@@ -23,7 +23,7 @@ if [[ ${2:-} == list ]];then
     stem=${recipe##*/}
     echo "${stem%.js}"
   done | sort -Vr
-  if [[ -f $dir/thorn.js ]];then echo latest;fi
+  if [[ -f $dir/default.js || -f $dir/thorn.js ]];then echo latest;fi
   if [[ -f $dir/lts.js ]];then echo lts;fi
   if [[ -f $dir/delegate.json ]];then jq -r 'keys[]' "$dir/delegate.json";fi
   exit
@@ -103,6 +103,7 @@ if [[ -z $pin ]];then
     pin=$(jq -cn --arg v "$version" --arg r "$repo" '{version:$v,repository:$r}')
   else
     [[ -n $version || $selector != lts || -n $entry ]] || die "no lts alias for $name"
+    if [[ -z $entry && -f $dir/default.js ]]; then entry=default.js; fi
     if [[ -z $entry && -z $version && $selector == latest && ! -f $dir/thorn.js ]]; then
       entry=$(find "$dir" -maxdepth 1 -type f -name '[0-9]*.js' -printf '%f\n' | sort -V | tail -1)
     fi

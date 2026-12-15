@@ -2,33 +2,33 @@
   "imports": {},
   "packages": {
     "root:git": {
-      "bundle": "c5887ed9e0612c32f947a7677cfa7ea1edbff4d2cb404b388fcc27bc4b833634",
+      "bundle": "9b0e416a18eb049eca14f4af70cd18ac85d39ec8e749b04b0fdfad61d6cd5cac",
       "recipe": "2.js",
-      "revision": "d30f3746467a30c5a22c94e3ceeefa02b8ae6e00",
+      "revision": "ee64716a719d8b268cd3120efd296d907d1e5124",
       "version": "2.56.1"
     },
     "root:node@22": {
-      "bundle": "631654d3e3a80522304562a59782856f84c23fd40a4b393b59d0669410dc40a3",
-      "recipe": "22.js",
-      "revision": "19ae17ec747ae5bd60350ff4e60ebb51d273019e",
+      "bundle": "70d752d6064d1cef1d2e09d19aea46ff525a53d080f32446f9d933cb9f487dee",
+      "recipe": "default.js",
+      "revision": "ee64716a719d8b268cd3120efd296d907d1e5124",
       "version": "22.24.0"
     },
     "root:postgres": {
-      "bundle": "5234b15c592dc641ddb2d1564011bff39e3e1ea79e5dcf747513bcdce4cefdfb",
+      "bundle": "86c88619894b701b5877821da95671588c98cb5afd16e894e6e15ee89ede6219",
       "recipe": "17.js",
-      "revision": "19ae17ec747ae5bd60350ff4e60ebb51d273019e",
+      "revision": "ee64716a719d8b268cd3120efd296d907d1e5124",
       "version": "17.12"
     },
     "root:python": {
-      "bundle": "c13cc3c2f43992059edf31442acdbd9525f53d19e43713af142991cd720f3155",
+      "bundle": "82346cbab82f1a34f0305c88b90abdfb5bfd6823db89dc5c5a263bbdcbb972e8",
       "recipe": "3.13.js",
-      "revision": "7430b4fec6ea3037268de0e7bc167db32cc7202b",
+      "revision": "ee64716a719d8b268cd3120efd296d907d1e5124",
       "version": "3.13.18"
     },
     "root:ripgrep": {
-      "bundle": "d54fb34c69444486fee3339023c391360e4a88f51d1a84a88852d5520f1ff1de",
-      "recipe": "16.js",
-      "revision": "19ae17ec747ae5bd60350ff4e60ebb51d273019e",
+      "bundle": "ea81075b9b3fce686595a0d447a630ab0bc7404d90eee0f20b4096fd8b1d3d6a",
+      "recipe": "default.js",
+      "revision": "ee64716a719d8b268cd3120efd296d907d1e5124",
       "version": "16.0.0"
     }
   },
