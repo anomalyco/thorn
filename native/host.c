@@ -69,7 +69,7 @@ int thorn_lock(const char *path) {
     if (fd < 0)
         return fail("%s: %s", path, strerror(errno));
     if (flock(fd, LOCK_EX | LOCK_NB)) {
-        fputs("  …  waiting    another Thorn process is using the store\n", stderr);
+        fputs("…  waiting    another Thorn process is using the store\n", stderr);
         if (flock(fd, LOCK_EX)) {
             close(fd);
             return fail("locking %s", path);
@@ -170,7 +170,7 @@ static volatile sig_atomic_t elapsed;
 static void pulse(int signum) {
     int saved = errno;
     elapsed += 10;
-    char msg[] = "  …  building   000000s elapsed\n";
+    char msg[] = "…  building   000000s elapsed\n";
     char *p = msg + sizeof(msg) - sizeof("s elapsed\n");
     unsigned value = elapsed;
     for (int i = 0; i < 6; i++) {

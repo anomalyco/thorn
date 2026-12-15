@@ -100,12 +100,12 @@ fn versions(reg: str, name: str, all: bool) needs { Machine } fails { Problem } 
                 }
                 let major = if group { ink(on,"2",pad("${parts[0]}.x",9)) } else { "" }
                 let release = if tags.len() == 0 { lines[i].clone() } else { pad(lines[i],14) }
-                say("    $major$release${ink(on,"36",std.text.join(tags," · "))}")
+                say("$major$release${ink(on,"36",std.text.join(tags," · "))}")
                 seen.push(parts[0].clone())
                 shown += 1
             }
             if count > shown {
-                say("\n    ${ink(on,"2","${count-shown} more")}  thorn versions $name --all")
+                say("\n${ink(on,"2","${count-shown} more")}  thorn versions $name --all")
             }
             say("")
             return
@@ -126,7 +126,7 @@ fn versions(reg: str, name: str, all: bool) needs { Machine } fails { Problem } 
         }
     }
     if terminal(1) { heading(name,"recipe selectors") }
-    for line in lines { if terminal(1) { say("    $line") } else { say(line) } }
+    for line in lines { say(line) }
 }
 
 fn select_version(reg: str, name: str, selector: str) -> Release needs { Machine } fails { Problem } {

@@ -16,7 +16,7 @@ fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>
         let installed: Vec<str> = if dir(packages_dir) { names(packages_dir)? } else { [] }
         if terminal(1) {
             if installed.len() == 0 {
-                say("  No packages installed.\n  ${ink(color(1),"36","thorn install node@lts")}")
+                say("No packages installed.\n${ink(color(1),"36","thorn install node@lts")}")
                 return
             }
             heading("Installed","~/.local/bin")
@@ -26,7 +26,7 @@ fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>
             let parts = spec.split("@")
             if terminal(1) {
                 let version = if parts.len() == 2 { parts[1].clone() } else { "" }
-                say("    ${ink(color(1),"36",pad(name,16))}$version")
+                say("${ink(color(1),"36",pad(name,16))}$version")
             } else { say(spec) }
         }
         if terminal(1) { say("") }

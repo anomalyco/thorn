@@ -20,19 +20,19 @@ fn pad(value: str, width: u64) -> str {
 
 fn heading(title: str, detail: str) needs { Machine } {
     let on = color(1)
-    say("\n  ${ink(on,"1",title)}  ${ink(on,"2",detail)}\n")
+    say("\n${ink(on,"1",title)}  ${ink(on,"2",detail)}\n")
 }
 
 fn event(fd: i32, symbol: str, tone: str, verb: str, value: str) needs { Machine } {
     let on = color(fd)
-    let row = "  ${ink(on,tone,symbol)}  ${pad(verb,11)}$value"
+    let row = "${ink(on,tone,symbol)}  ${pad(verb,11)}$value"
     if fd == 1 { say(row) } else { log(row) }
 }
 
 fn progress(verb: str, value: str) needs { Machine } {
     let on = color(2)
     if on && env("THORN_VERBOSE") != "1" {
-        let row = "  ${ink(on,"36","›")}  ${pad(verb,11)}$value"
+        let row = "${ink(on,"36","›")}  ${pad(verb,11)}$value"
         Sys.status(std.bytes.of_str(row))
     } else if terminal(2) { event(2,"›","36",verb,value) }
     else { log("$verb $value") }
@@ -48,8 +48,8 @@ fn report(message: str) needs { Machine } {
     if message.ends_with("is not installed") { hint = "see installed packages with thorn list" }
     else if message.contains("offline:") { hint = "unset THORN_OFFLINE to allow downloads" }
     if !terminal(2) { log("thorn: $message"); return }
-    log("  ${ink(on,"1;31","error")}  ${pieces[0]}")
-    if hint != "" { log("         ${ink(on,"36",hint)}") }
+    log("${ink(on,"1;31","error")}  ${pieces[0]}")
+    if hint != "" { log("${ink(on,"36",hint)}") }
 }
 
 /// A command's short description is shared between the overview and its own help.
@@ -124,29 +124,29 @@ fn help(topic: str) needs { Machine } fails { Problem } {
     let on = color(1)
     if topic == "" || topic == "help" {
         heading("thorn", Sys.version() ?? "")
-        say("  ${ink(on,"36","thorn")} <command> ${ink(on,"2","[arguments]")}")
+        say("${ink(on,"36","thorn")} <command> ${ink(on,"2","[arguments]")}")
         let group = ""
         for g in guides() {
             if group != g.group {
                 group = g.group.clone()
-                say("\n  ${ink(on,"1",group)}")
+                say("\n${ink(on,"1",group)}")
             }
-            say("    ${ink(on,"36",pad(g.name,13))}${g.summary}")
+            say("${ink(on,"36",pad(g.name,13))}${g.summary}")
         }
-        say("\n  ${ink(on,"2","Try")}   thorn shell postgres node@25")
-        say("  ${ink(on,"2","Help")}  thorn help <command>    -h, --help    -V, --version\n")
+        say("\n${ink(on,"2","Try")}   thorn shell postgres node@25")
+        say("${ink(on,"2","Help")}  thorn help <command>    -h, --help    -V, --version\n")
         return
     }
     for g in guides() {
         if g.name != topic { continue }
         heading("thorn $topic",g.summary)
         let usage = "thorn $topic ${g.usage}"
-        say("  ${ink(on,"36",usage.trim())}\n")
-        for line in g.detail.split("\n") { say("  $line") }
-        say("\n  ${ink(on,"1","Examples")}")
+        say("${ink(on,"36",usage.trim())}\n")
+        for line in g.detail.split("\n") { say(line) }
+        say("\n${ink(on,"1","Examples")}")
         for args in g.examples {
             let example = "thorn $topic $args"
-            say("    ${ink(on,"2","›")} ${example.trim()}")
+            say(example.trim())
         }
         say("")
         return
@@ -170,9 +170,9 @@ fn show_plan(p: Plan) needs { Machine } {
         let mark = if root { ink(on,"36","◆") } else { ink(on,"2","·") }
         let name = ink(on && root,"1",label(step))
         let target = if root { "  ${ink(on,"2",a.platform)}" } else { "" }
-        say("  $mark  ${ink(on,"2",pad(kind,9))}$name$target")
+        say("$mark  ${ink(on,"2",pad(kind,9))}$name$target")
     }
-    say("\n  ${ink(on,"2","◆ output    · input    --json for details")}\n")
+    say("\n${ink(on,"2","◆ output    · input    --json for details")}\n")
 }
 
 /// Only print version changes, never the internal registry keys or bundle hashes.
@@ -193,7 +193,7 @@ fn lock_result(path: str, previous: str, current: str, mode: str) needs { Machin
             let after = prop(values.get(i),"version")
             if before == "" || after == "" || before == after { continue }
             let spec = key[5..key.len].clone()
-            say("     ${pad(spec,11)}${ink(color(1),"2",before)} → ${ink(color(1),"36",after)}")
+            say("${pad(spec,11)}${ink(color(1),"2",before)} → ${ink(color(1),"36",after)}")
         }
     }
 }
