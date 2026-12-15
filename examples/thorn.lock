@@ -2,9 +2,9 @@
   "imports": {},
   "packages": {
     "root:git": {
-      "bundle": "b2fb40a9a5655cc80d699910ffa7cabfef4877b979a375371c4162ea1af9d9d1",
+      "bundle": "c5887ed9e0612c32f947a7677cfa7ea1edbff4d2cb404b388fcc27bc4b833634",
       "recipe": "2.js",
-      "revision": "19ae17ec747ae5bd60350ff4e60ebb51d273019e",
+      "revision": "d30f3746467a30c5a22c94e3ceeefa02b8ae6e00",
       "version": "2.56.1"
     },
     "root:node@22": {

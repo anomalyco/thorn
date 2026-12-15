@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Bootstrap file operations; no recipe command is interpreted here.
 set -euo pipefail
+progress() {
+  if [[ -n ${THORN_PROGRESS:-} ]]; then printf '%s\n' "$*" > "$THORN_PROGRESS"; fi
+}
 export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 die() { echo "thorn: $*" >&2; exit 1; }
@@ -12,6 +15,7 @@ fetch() {
   local url=$1 sum=$2 blob="$THORN_HOME/sources/$2"
   if [[ ! -f $blob ]]; then
     [[ ${THORN_OFFLINE:-0} != 1 ]] || die "offline: missing $url"
+    if [[ $url != https://static.crates.io/* ]]; then progress "download ${url##*/}"; fi
     curl -qfsSL --proto '=https' --retry 2 "$url" -o "$work/part"
     [[ $(hash < "$work/part") == "$sum" ]] || die "wrong checksum: $url"
     mv "$work/part" "$blob"
@@ -22,6 +26,7 @@ fetch() {
 vendor() {
   local src="$work/src" name version sum crate dest
   [[ -f $src/Cargo.lock && ! -L $src/Cargo.lock ]] || die 'missing Cargo.lock'
+  progress "prepare Rust dependencies"
   mkdir "$src/vendor"
   awk -F'"' '
     /^\[\[package\]\]/{registry=0}
@@ -60,6 +65,7 @@ case $1 in
     if [[ $5 == cargo ]]; then vendor; fi ;;
   run)
     work=$2
+    progress "running build script for ${4:-package}"
     if ! "$root/bin/casket" run "$work/action.json" "$work/result" >"$work/log" 2>&1; then
       grep -Ei 'error:|failed to import|removed because|undefined symbol' "$work/log" | tail -8 >&2 || :
       tail -12 "$work/log" >&2

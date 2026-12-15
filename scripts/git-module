@@ -2,6 +2,9 @@
 # Resolve a single Git import. The launcher commits the temporary lock only after
 # the entire static graph has been linked. No branch lookup during ordinary replay.
 set -euo pipefail
+progress() {
+  if [[ -n ${THORN_PROGRESS:-} ]]; then printf '%s\n' "$*" > "$THORN_PROGRESS"; fi
+}
 export LC_ALL=C GIT_TERMINAL_PROMPT=0
 die() { echo "thorn: $*" >&2; exit 1; }
 parent=$1 address=$2
@@ -88,6 +91,7 @@ else
     rev=$fetch
   else
     [[ ${THORN_OFFLINE:-0} != 1 ]] || die "offline: missing $address"
+    progress "fetch $address"
     gitcmd fetch -q --no-tags --depth=1 "$repo" "$fetch"
     rev=$(gitcmd rev-parse --verify 'FETCH_HEAD^{commit}')
   fi
@@ -98,6 +102,7 @@ else
 fi
 if ! gitcmd cat-file -e "$rev^{commit}" 2>/dev/null; then
   [[ ${THORN_OFFLINE:-0} != 1 ]] || die "offline: missing $rev"
+  progress "fetch $address"
   gitcmd fetch -q --no-tags --depth=1 "$repo" "$rev"
 fi
 dir="$THORN_HOME/git/$tree"

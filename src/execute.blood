@@ -67,7 +67,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
             let _ = task(cfg,"prepare",[work.clone(),src.url.clone(),src.sha256.clone(),a.vendor.clone()])?
             let action = job(a,seed,refs,"$dest/files","$work/src")?
             write("$work/action.json",std.json.encode(action))?
-            let _ = task(cfg,"run",[work.clone(),std.json.encode(a.outputs)])?
+            let _ = task(cfg,"run",[work.clone(),std.json.encode(a.outputs),a.name.clone()])?
         }
         write("$work/plan.json",std.json.encode(a))?
         write("$work/inputs.json",std.json.encode(refs))?

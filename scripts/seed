@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Build a local development seed from Arch package manifests, once. No Nix store.
 set -euo pipefail
+progress() {
+  if [[ -n ${THORN_PROGRESS:-} ]]; then printf '%s\n' "$*" > "$THORN_PROGRESS"; fi
+}
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 seed=${THORN_SEED:-"$PWD/.cache/seed"}
@@ -27,6 +30,7 @@ stage() {
 }
 if [[ $# == 0 ]];then set -- base sdk rust go;fi
 for tool in "$@";do
+  progress "prepare $tool build tools"
   dir="$temp/$tool"
   case $tool in
     base) stage "$dir" bash coreutils glibc ;;

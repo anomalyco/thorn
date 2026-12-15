@@ -67,7 +67,10 @@ THORN_TMP=$(mktemp -d "$THORN_HOME/tmp/run.XXXXXXXX")
 cleanup() { chmod -R u+w "$THORN_TMP"; rm -rf "$THORN_TMP"; }
 trap cleanup EXIT
 exec 9>"$THORN_HOME/lock"
-flock 9
+if ! flock -n 9; then
+  echo "thorn: waiting for another Thorn process to release the store lock" >&2
+  flock 9
+fi
 if [[ $action == restore ]];then
   "$root/scripts/cache" restore "$cache_path" "$cache_hash"
   exit
@@ -84,7 +87,31 @@ if (( ${#packages[@]} )); then
 fi
 lock="$THORN_PROJECT/thorn.lock"
 if [[ -f $lock ]]; then cp "$lock" "$THORN_TMP/lock"; else echo '{"version":1,"imports":{}}' > "$THORN_TMP/lock"; fi
-"$root/bin/thorn-engine" "$root" "$THORN_HOME" "$THORN_TMP" "$action" "$platform" "$entry" > "$THORN_TMP/result"
+# Blood captures adapter stderr. A separate channel keeps long operations visible.
+export THORN_PROGRESS="$THORN_TMP/progress"
+mkfifo "$THORN_PROGRESS"
+progress() {
+  local line phase="resolving ${packages[*]:-${entry##*/}}" started=$SECONDS
+  if [[ $action == shell ]]; then echo "$phase" >&2; fi
+  while :; do
+    if IFS= read -r -t 10 line; then
+      printf '%s\n' "$line" >&2
+      phase=$line
+      started=$SECONDS
+    elif (( $? > 128 )); then
+      printf 'thorn: %s (%ds elapsed)\n' "$phase" "$((SECONDS-started))" >&2
+    else
+      break
+    fi
+  done
+}
+progress < "$THORN_PROGRESS" &
+reader=$!
+status=0
+"$root/bin/thorn-engine" "$root" "$THORN_HOME" "$THORN_TMP" "$action" "$platform" "$entry" > "$THORN_TMP/result" 2> "$THORN_PROGRESS" || status=$?
+wait "$reader"
+unset THORN_PROGRESS
+(( status == 0 )) || exit "$status"
 case $action in
   lock|update)
     if [[ -n $THORN_UPDATE && ! -e $THORN_TMP/updated ]]; then die "no import matched $THORN_UPDATE"; fi
@@ -127,4 +154,6 @@ trap - EXIT
 exec 9>&-
 export PATH="$(IFS=:; echo "${dirs[*]}"):$base/bin"
 if [[ $action == run ]]; then exec "$@";fi
+echo "thorn: shell ready · ${packages[*]:-${entry##*/}} · type exit to leave" >&2
+export PS1='(thorn) \w \$ '
 exec "$base/bin/bash" --noprofile --norc -i

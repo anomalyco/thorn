@@ -16,7 +16,7 @@ This is a development preview. Use the [Linux x64 release](https://github.com/an
 
 ```sh
 mkdir -p ~/.local/opt/thorn ~/.local/bin
-curl -fL https://github.com/anomalyco/thorn/releases/download/v0.1.0/thorn-0.1.0-linux-x64.tar.gz |
+curl -fL https://github.com/anomalyco/thorn/releases/download/v0.1.1/thorn-0.1.1-linux-x64.tar.gz |
   tar xz -C ~/.local/opt/thorn --strip-components=1
 ln -s ~/.local/opt/thorn/thorn ~/.local/bin/thorn
 export PATH="$HOME/.local/bin:$PATH"
@@ -32,7 +32,7 @@ thorn versions node
 thorn shell node@22 ripgrep
 ```
 
-Inside the shell, try:
+Thorn reports what it downloads, builds or reuses. Long steps show elapsed time every 10 seconds. When the `(thorn)` prompt appears, try:
 
 ```sh
 node --version
