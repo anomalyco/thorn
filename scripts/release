@@ -16,7 +16,7 @@ install -m755 bin/{thorn-engine,casket} "$app/bin/"
 install -m755 thorn "$app/"
 install -m644 src/prelude.js "$app/src/"
 install -m644 VERSION README.md THIRD_PARTY.md "$app/"
-install -m755 scripts/{cache,catalog,git-module,seed,source,store} "$app/scripts/"
+install -m755 scripts/{cache,catalog,git-module,profile,seed,source,store} "$app/scripts/"
 install -m644 scripts/index.jq "$app/scripts/"
 # Include only the build recipes and generated index data, never resolver programs.
 for file in "$registry"/*/[0-9]*.js "$registry"/*/default.js "$registry"/*/thorn.js "$registry"/*/lts.js "$registry"/*/delegate.json "$registry"/.index/*.json; do

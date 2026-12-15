@@ -8,6 +8,7 @@ export THORN_REGISTRY=${THORN_REGISTRY:-"$registry"}
 usage() {
   echo 'usage: thorn plan|build|lock|update|shell [recipe.js] [--platform linux-arm64]'
   echo '       thorn shell [package ...] | thorn run [recipe.js | package ...] -- command [args...]'
+  echo '       thorn install NAME[@VERSION] ... | thorn list | thorn uninstall NAME ...'
   echo '       thorn versions NAME    # show indexed releases or recipe selectors'
   echo '       thorn why NAME [recipe.js] | thorn update [recipe.js] --only ADDRESS'
   echo '       thorn pack DIR [recipe.js] | thorn restore DIR INDEX_SHA256'
@@ -16,19 +17,32 @@ die() { echo "thorn: $*" >&2; exit 1; }
 case ${1:-} in
   -V|--version) printf 'thorn %s\n' "$(<"$root/VERSION")"; exit ;;
   versions) exec "$root/scripts/catalog" "${2:?expected a package name}" list ;;
-  plan|build|shell|run|lock|update|pack|restore|why) action=$1;shift ;;
+  plan|build|shell|run|lock|update|pack|restore|why|install|list|uninstall) action=$1;shift ;;
   ''|-h|--help) usage;exit 0 ;;
   *) usage >&2;exit 2 ;;
 esac
 export THORN_TRANSIENT=0
 export THORN_UPDATE=
+packages=()
 case $action in
+  list) (( $# == 0 )) || die 'usage: thorn list' ;;
+  install|uninstall)
+    (( $# )) || die "usage: thorn $action NAME ..."
+    declare -A requested=()
+    for spec in "$@"; do
+      [[ $spec =~ ^[a-zA-Z][a-zA-Z0-9_-]*(@[a-zA-Z0-9][a-zA-Z0-9_.+-]*)?$ ]] || die "invalid package: $spec"
+      name=${spec%%@*}
+      [[ $action == install || $name == "$spec" ]] || die "use thorn uninstall $name"
+      [[ ! ${requested[$name]+set} ]] || die "choose one version of $name"
+      requested[$name]=1
+      packages+=("$spec")
+    done
+    shift "$#" ;;
   why) wanted=${1:?expected a package name};shift ;;
   pack|restore) cache_path=${1:?specify a cache directory}; shift ;;
 esac
 if [[ $action == restore ]]; then cache_hash=${1:?specify the trusted cache index digest};shift; fi
 entry=
-packages=()
 platform=linux-amd64
 while (( $# )); do
   case $1 in
@@ -49,7 +63,7 @@ if (( ${#packages[@]} )); then
   [[ -z $entry ]] || die 'choose a recipe or a list of packages'
   entry="$root/README.md"
 fi
-if [[ $action == restore ]];then entry="$root/README.md"; fi
+if [[ $action == restore || $action == list ]];then entry="$root/README.md"; fi
 if [[ -z $entry ]]; then
   if [[ -f project.js ]]; then entry=project.js; elif [[ -f thorn.js ]];then entry=thorn.js;else entry=package.js;fi
 fi
@@ -71,12 +85,17 @@ if ! flock -n 9; then
   echo "thorn: waiting for another Thorn process to release the store lock" >&2
   flock 9
 fi
+if [[ $action == list || $action == uninstall ]]; then
+  "$root/scripts/profile" "$action" "${packages[@]}"
+  exit
+fi
 if [[ $action == restore ]];then
   "$root/scripts/cache" restore "$cache_path" "$cache_hash"
   exit
 fi
 if (( ${#packages[@]} )); then
   export THORN_PROJECT="$PWD" THORN_TRANSIENT=1
+  if [[ $action == install ]]; then THORN_PROJECT=$THORN_TMP; fi
   entry="$THORN_TMP/shell.js"
   names=()
   for i in "${!packages[@]}"; do
@@ -113,6 +132,7 @@ wait "$reader"
 unset THORN_PROGRESS
 (( status == 0 )) || exit "$status"
 case $action in
+  install) "$root/scripts/profile" install "${packages[@]}"; exit ;;
   lock|update)
     if [[ -n $THORN_UPDATE && ! -e $THORN_TMP/updated ]]; then die "no import matched $THORN_UPDATE"; fi
     next=$(mktemp "$lock.XXXXXXXX")

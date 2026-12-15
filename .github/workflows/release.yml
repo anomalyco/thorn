@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - name: Check scripts and version selection
         run: |
-          for file in thorn build.sh scripts/{cache,catalog,git-module,release,seed,source,store} tests/*.sh smoke.sh; do bash -n "$file"; done
+          for file in thorn build.sh scripts/{cache,catalog,git-module,profile,release,seed,source,store} tests/*.sh smoke.sh; do bash -n "$file"; done
           ./thorn --version
           echo '{"versions":["22.9.0","22.11.1","23.0.0"]}' |
             jq -er --arg selector 22 --argjson list false -f scripts/index.jq | jq -e '.version=="22.11.1"'

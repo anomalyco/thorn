@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Called under the store lock. Public links stay put when a package changes version.
+set -euo pipefail
+shopt -s nullglob
+die() { echo "thorn: $*" >&2; exit 1; }
+profile=$THORN_HOME/profile
+bin=$HOME/.local/bin
+action=$1
+shift
+if [[ $action == list ]]; then
+  for file in "$profile"/packages/*; do cat "$file"; done
+  exit
+fi
+
+next=$THORN_TMP/profile
+mkdir -p "$profile"/{packages,bin} "$bin"
+cp -a "$profile" "$next"
+if [[ $action == install ]]; then
+  mapfile -t outputs < "$THORN_TMP/result"
+  (( ${#outputs[@]} == $# )) || die 'expected one output per package'
+fi
+for spec in "$@"; do
+  name=${spec%%@*}
+  file=$next/packages/$name
+  if [[ -f $file ]]; then
+    for link in "$next"/bin/*; do
+      [[ $(readlink "$link") == "../outputs/$name/bin/"* ]] && rm "$link"
+    done
+    rm "$file" "$next/outputs/$name"
+  elif [[ $action == uninstall ]]; then
+    die "$name is not installed"
+  fi
+done
+
+if [[ $action == install ]]; then
+  mkdir -p "$next/outputs"
+  i=0
+  for spec in "$@"; do
+    name=${spec%%@*}
+    output=${outputs[i++]}
+    version=$(jq -r --arg key "root:$spec" '.resolved[$key] // empty' "$THORN_TMP/evaluated")
+    printf '%s\n' "$name${version:+@$version}" > "$next/packages/$name"
+    ln -sT "$output" "$next/outputs/$name"
+    count=0
+    for exe in "$output"/bin/*; do
+      [[ -f $exe && -x $exe ]] || continue
+      cmd=${exe##*/}
+      [[ ! -L $next/bin/$cmd ]] || die "another installed package provides $cmd"
+      ln -sT "../outputs/$name/bin/$cmd" "$next/bin/$cmd"
+      (( ++count ))
+    done
+    (( count )) || die "no executable commands in $spec"
+  done
+fi
+
+# Reserve new names without replacing existing files. Roll them back on failure.
+added=()
+owned() { [[ -L $bin/$1 && $(readlink "$bin/$1") == "$profile/bin/$1" ]]; }
+rollback() {
+  for cmd in "${added[@]}"; do
+    if owned "$cmd"; then rm "$bin/$cmd"; fi
+  done
+}
+trap rollback EXIT
+for link in "$next"/bin/*; do
+  cmd=${link##*/}
+  if owned "$cmd"; then continue; fi
+  ln -sT "$profile/bin/$cmd" "$bin/$cmd" 2>/dev/null || die "cannot install $bin/$cmd; check for an existing command"
+  added+=("$cmd")
+done
+mv -T --exchange "$next" "$profile"
+trap - EXIT
+for link in "$next"/bin/*; do
+  cmd=${link##*/}
+  if [[ ! -L $profile/bin/$cmd ]] && owned "$cmd"; then rm "$bin/$cmd"; fi
+done
+for spec in "$@"; do
+  if [[ $action == install ]]; then
+    echo "installed $(<"$profile/packages/${spec%%@*}")"
+  else
+    echo "uninstalled $spec"
+  fi
+done
+if [[ $action == install && :$PATH: != *":$bin:"* ]]; then
+  echo 'thorn: add ~/.local/bin to PATH: export PATH="$HOME/.local/bin:$PATH"' >&2
+fi

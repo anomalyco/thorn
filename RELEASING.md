@@ -3,7 +3,7 @@
 The engine is built locally on Linux x86-64. Do not upload the Blood compiler, its standard store, caches or local workspaces. The public workflow checks the shell and index code, and can distribute a prebuilt npm tarball.
 
 1. Set `VERSION`. Use a clean checkout of `thorn` on `dev`, a trusted sibling `thorn-packages` checkout and the pinned Blood 0.0.2 toolchain. In the registry run `./registry index` with Node 22.18+.
-2. Run `./build.sh && ./smoke.sh && tests/releases.sh && tests/acceptance.sh`.
+2. Run `./build.sh && ./smoke.sh && tests/releases.sh && tests/profile.sh && tests/acceptance.sh`.
 3. Run `./scripts/release` with npm, makepkg and Ruby available. It stages only runtime files and tests the npm tarball from an isolated install. Inspect `dist/SHA256SUMS` and the contents of the archive. The first target is Arch Linux x86-64.
 4. Create a GitHub release against that exact commit. Upload the Linux tarball, npm tarball, `PKGBUILD`, `.SRCINFO`, `thorn.rb` and `SHA256SUMS`.
 5. Mirror `dist/thorn.rb` to `anomalyco/homebrew-tap` and `dist/{PKGBUILD,.SRCINFO}` to the `thorn-bin` AUR repository. These are binary packages; neither requires the compiler. Test the installed launcher, a version listing, and a sandboxed build on Arch.

@@ -97,9 +97,9 @@ fn execute(cfg: Config, modules: Vec<str>, plan: str) needs { std.sys.Host } fai
             let _ = call("${cfg.root}/scripts/git-module",[modules[s.module].clone(),src.git.clone(),"source"])?
         }
     }
-    if cfg.mode == "lock" || cfg.mode == "update" {
+    if cfg.mode == "lock" || cfg.mode == "update" || cfg.mode == "install" {
         write("${cfg.tmp}/evaluated", plan)?
-        return
+        if cfg.mode != "install" { return }
     }
     if cfg.mode == "plan" || cfg.mode == "why" {
         let _ = try std.sys.Stdio.write_out("${std.json.encode(p)}\n")

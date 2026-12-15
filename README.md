@@ -16,7 +16,7 @@ This is a development preview. Use the [Linux x64 release](https://github.com/an
 
 ```sh
 mkdir -p ~/.local/opt/thorn ~/.local/bin
-curl -fL https://github.com/anomalyco/thorn/releases/download/v0.1.1/thorn-0.1.1-linux-x64.tar.gz |
+curl -fL https://github.com/anomalyco/thorn/releases/download/v0.1.2/thorn-0.1.2-linux-x64.tar.gz |
   tar xz -C ~/.local/opt/thorn --strip-components=1
 ln -s ~/.local/opt/thorn/thorn ~/.local/bin/thorn
 export PATH="$HOME/.local/bin:$PATH"
@@ -48,6 +48,22 @@ exit
 - `node` uses the default release.
 
 The index helps with discovery. You can try an exact patch even if it isn't indexed. If it can't be built, Thorn won't substitute another patch.
+
+## Install tools for your user
+
+```sh
+thorn install postgres node@25
+node --version
+psql --version
+thorn list
+
+thorn install node@lts   # switch the installed Node version
+thorn uninstall postgres
+```
+
+Thorn links commands into `~/.local/bin`. Put that directory first on `PATH` to prefer them over system tools. `thorn list` shows the exact installed versions. Each package has one active version; use `thorn run` to try another without switching.
+
+Installs ignore the current project's lock. Thorn builds the whole request before switching the profile and refuses to overwrite unrelated commands. Uninstalling removes the links and keeps the cached build.
 
 ## Share a project
 
@@ -259,6 +275,7 @@ rustup default stable
 ./build.sh
 ./smoke.sh
 tests/releases.sh
+tests/profile.sh
 tests/acceptance.sh
 ```
 
