@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tests/environment.sh
+./thorn run node@24 -- node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
+./thorn run node@22 -- node -e 'if (process.versions.node.split(".")[0] !== "22") process.exit(1)'
+file "$(./thorn build examples/cross/package.js --platform linux-arm64)/bin/demo" | grep -q 'ARM aarch64'
+echo 'acceptance passed'

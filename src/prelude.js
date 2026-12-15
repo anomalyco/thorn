@@ -1,0 +1,158 @@
+// This file and the statically linked modules run inside PsychoScript, with no OS API.
+const modules = []
+const packages = new Map()
+const paths = new Map()
+const instances = new Map()
+const used = new Set()
+const rules = []
+const resolved = {}
+
+function checkKeys(obj, allowed) {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.includes(key)) throw new Error("unknown option: " + key)
+  }
+}
+
+function declare(module, platform, spec) {
+  const outputs = spec.outputs ?? ["out"]
+  const pkg = {}
+  for (const slot of outputs) {
+    const ref = {
+      path(suffix = "") {
+        const token = { toString() { throw new Error("pass .path() directly through env or run") } }
+        paths.set(token, { pkg, slot, suffix })
+        return token
+      },
+    }
+    pkg[slot] = ref
+    if (slot === "out") pkg.path = ref.path
+  }
+  packages.set(pkg, { module, platform, spec, outputs })
+  return pkg
+}
+
+function evaluate(id, platform, redirects, config) {
+  // Config may contain functions or package references, which have no JSON identity.
+  // Evaluate configured calls separately; equal build plans still share the store.
+  const shared = config === undefined
+  const cacheKey = JSON.stringify([id, platform, redirects.map(x => x.id)])
+  if (shared && instances.has(cacheKey)) return instances.get(cacheKey)
+  const mod = modules[id]
+  const thorn = {
+    platform,
+    version: mod.version || undefined,
+    config: config ?? {},
+    import(source, options = {}) {
+      checkKeys(options, ["replace", "platform", "config", "source"])
+      if (!mod.edges.has(source)) throw new Error("expected a static import: " + source)
+      const child = options.platform ?? platform
+      const nested = redirects.slice()
+      const replacements = options.replace ?? {}
+      for (const from of Object.keys(replacements)) {
+        if (nested.some(rule => rule.from === from)) throw new Error("conflicting replacement: " + from)
+        const target = replacements[from]
+        if (typeof target === "string" && !mod.edges.has(target)) throw new Error("replacement must be a literal module address: " + target)
+        const rule = { id: rules.length, from, target, owner: mod }
+        rules.push(rule)
+        nested.push(rule)
+      }
+      const match = redirects.find(rule => rule.from === source)
+      let value
+      if (match) {
+        used.add(match.id)
+        value = typeof match.target === "string" ?
+          evaluate(match.owner.edges.get(match.target), child, nested, options.config) : match.target
+      } else {
+        value = evaluate(mod.edges.get(source), child, nested, options.config)
+      }
+      if (options.source === undefined) return value
+      // A source override belongs to this import, never to a cached sibling.
+      const base = packages.get(value)
+      if (!base || base.spec.files) throw new Error("source override needs a build package")
+      const override = declare(id, base.platform, { ...base.spec, source: options.source })
+      packages.get(override).version = base.version
+      return override
+    },
+    build(spec) {
+      checkKeys(spec, ["version","name","outputs","source","tools","env","script","run","vendor","runsOn"])
+      if ((spec.script !== undefined) === (spec.run !== undefined)) throw new Error("expected exactly one of script or run")
+      return declare(id, platform, spec)
+    },
+    compose(files) {
+      return declare(id, platform, { name: "layout", files })
+    },
+  }
+  const value = mod.load(thorn)
+  if (mod.request) {
+    const pkg = packages.get(value)
+    if (!pkg) throw new Error("a published recipe must export a package")
+    const version = pkg.spec.version ?? mod.version
+    if (mod.version && version !== mod.version &&
+        !(mod.version.split(".").length < 3 && version.startsWith(mod.version + "."))) {
+      throw new Error(pkg.spec.name + "@" + mod.version + " does not match recipe version " + version)
+    }
+    if (version) resolved[mod.request] = version
+    pkg.version = version
+    pkg.checksum = mod.checksum
+  }
+  if (shared) instances.set(cacheKey, value)
+  return value
+}
+
+// References are local to one action. Inserting an unrelated root cannot change a build key.
+function finish(entry, platform) {
+  const value = evaluate(entry, platform, [])
+  for (const rule of rules) if (!used.has(rule.id)) throw new Error("unused replacement: " + rule.from)
+  const roots = Array.isArray(value) ? value : [value]
+  if (!roots.length) throw new Error("empty environment")
+  const steps = []
+  const seen = new Map()
+  function visit(pkg) {
+    if (seen.has(pkg)) {
+      if (seen.get(pkg) < 0) throw new Error("cyclic build")
+      return seen.get(pkg)
+    }
+    const def = packages.get(pkg)
+    if (!def) throw new Error("expected a package returned by thorn.build or thorn.compose")
+    seen.set(pkg, -1)
+    const { spec, outputs, module, platform } = def
+    const inputs = []
+    function arg(value) {
+      if (typeof value === "string") return { text: value }
+      const ref = paths.get(value)
+      if (!ref) throw new Error("expected string or .path()")
+      const step = visit(ref.pkg)
+      let index = inputs.findIndex(x => x.step === step && x.slot === ref.slot)
+      if (index < 0) {
+        index = inputs.length
+        inputs.push({ step, slot: ref.slot })
+      }
+      return { input: index + 1, text: ref.suffix }
+    }
+    function entries(obj) {
+      return Object.keys(obj).sort().map(name => ({ name, value: arg(obj[name]) }))
+    }
+    const tools = (spec.tools ?? []).map(tool => typeof tool === "string" ? arg(tool) : arg(tool.path("bin")))
+    const env = entries(spec.env ?? {})
+    const files = entries(spec.files ?? {})
+    const argv = (spec.run ?? []).map(arg)
+    let source = spec.source ?? {}
+    if (typeof source === "string") {
+      if (source === "." || source.startsWith("./")) source = { local: source }
+      else if (source.startsWith("https://") && !source.includes(".git@")) source = { url: source }
+      else source = { git: source }
+    }
+    if (source.url && def.checksum && !source.sha256) source = { ...source, sha256: def.checksum }
+    checkKeys(source, ["url", "sha256", "local", "git", "checksums"])
+    const { checksums = "", ...material } = source
+    const step = steps.length
+    steps.push({ module, inputs, checksums, version: def.version ?? spec.version ?? "", action: {
+      name: spec.name, platform, runsOn: spec.runsOn ?? platform, outputs, source: material,
+      vendor: spec.vendor ?? "", script: spec.script ?? "", argv, tools, env, files,
+    } })
+    seen.set(pkg, step)
+    return step
+  }
+  const selected = roots.map(visit)
+  return { steps, roots: selected, resolved }
+}

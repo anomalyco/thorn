@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Local release only. Package the two compiled executables, not the compiler or SDK.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+v=$(<VERSION)
+[[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+dest=$PWD/dist
+mkdir -p "$dest" .cache
+stage=$(mktemp -d "$PWD/.cache/dist.XXXXXXXX")
+trap 'chmod -R u+w "$stage"; rm -rf "$stage"' EXIT
+registry=${THORN_REGISTRY:-"$PWD/../thorn-packages"}
+name=thorn-$v-linux-x64
+app=$stage/$name
+mkdir -p "$app"/{bin,src,scripts,registry}
+install -m755 bin/{thorn-engine,casket} "$app/bin/"
+install -m755 thorn "$app/"
+install -m644 src/prelude.js "$app/src/"
+install -m644 VERSION README.md THIRD_PARTY.md "$app/"
+install -m755 scripts/{cache,catalog,git-module,seed,source,store} "$app/scripts/"
+install -m644 scripts/index.jq "$app/scripts/"
+# Include only the build recipes and generated index data, never resolver programs.
+for file in "$registry"/*/[0-9]*.js "$registry"/*/thorn.js "$registry"/*/lts.js "$registry"/*/delegate.json "$registry"/.index/*.json; do
+  [[ -f $file ]] || continue
+  install -Dm644 "$file" "$app/registry/${file#"$registry"/}"
+done
+[[ -s "$app/registry/.index/node.json" && -s "$app/registry/.index/ripgrep.json" ]]
+[[ $("$app/thorn" --version) == "thorn $v" ]]
+"$app/thorn" versions node | grep -Fx 22.14.0 >/dev/null
+tar -C "$stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "$name" | gzip -n -9 > "$dest/$name.tar.gz"
+cat > "$app/package.json" <<JSON
+{
+  "name":"@anomaly/thorn",
+  "version":"$v",
+  "description":"A package manager and build system with JavaScript recipes for Arch Linux",
+  "repository":{"type":"git","url":"git+https://github.com/anomalyco/thorn.git"},
+  "bin":{"thorn":"thorn"},
+  "os":["linux"],
+  "cpu":["x64"],
+  "libc":["glibc"],
+  "publishConfig":{"access":"public"}
+}
+JSON
+(cd "$app" && npm pack --ignore-scripts --quiet --pack-destination "$dest")
+npm install --prefix "$stage/npm" --offline --no-fund --no-audit --ignore-scripts "$dest/anomaly-thorn-$v.tgz" >/dev/null
+"$stage/npm/node_modules/.bin/thorn" versions ripgrep | grep -Fx 16.0.0 >/dev/null
+[[ $("$stage/npm/node_modules/.bin/thorn" --version) == "thorn $v" ]]
+export THORN_HOME="$stage/home" THORN_OFFLINE=1
+"$stage/npm/node_modules/.bin/thorn" run hello -- hello | grep -Fx hello
+sha=$(sha256sum < "$dest/$name.tar.gz" | cut -d' ' -f1)
+url=https://github.com/anomalyco/thorn/releases/download/v$v/$name.tar.gz
+cat > "$dest/PKGBUILD" <<PKG
+# Maintainer: Anomaly <releases@anoma.ly>
+pkgname=thorn-bin
+pkgver=$v
+pkgrel=1
+pkgdesc='Package manager and build system with JavaScript recipes'
+arch=('x86_64')
+url='https://github.com/anomalyco/thorn'
+license=('LicenseRef-proprietary')
+depends=('bash' 'coreutils' 'glibc>=2.36' 'curl' 'git' 'jq' 'tar' 'zstd' 'util-linux' 'pacman' 'diffutils' 'findutils')
+optdepends=('base-devel: native source builds' 'rustup: Rust builds' 'go: Go builds')
+provides=("thorn=\$pkgver")
+conflicts=('thorn')
+options=('!strip' '!debug')
+source=('$url')
+sha256sums=('$sha')
+
+package() {
+    install -d "\$pkgdir/usr/lib/thorn" "\$pkgdir/usr/bin"
+    cp -a "$name/." "\$pkgdir/usr/lib/thorn/"
+    ln -s ../lib/thorn/thorn "\$pkgdir/usr/bin/thorn"
+}
+PKG
+(cd "$dest" && makepkg --printsrcinfo > .SRCINFO)
+cat > "$dest/thorn.rb" <<RB
+class Thorn < Formula
+  desc "Package manager and build system with JavaScript recipes for Arch Linux"
+  homepage "https://github.com/anomalyco/thorn"
+  url "$url"
+  version "$v"
+  sha256 "$sha"
+
+  depends_on arch: :x86_64
+  depends_on :linux
+  depends_on "jq"
+  depends_on "zstd"
+
+  def install
+    libexec.install Dir["*"]
+    bin.install_symlink libexec/"thorn"
+  end
+
+  def caveats
+    "Building packages requires an Arch Linux host with pacman and user namespaces."
+  end
+
+  test do
+    assert_equal "thorn #{version}", shell_output("#{bin}/thorn --version").strip
+    assert_match "16.0.0", shell_output("#{bin}/thorn versions ripgrep")
+  end
+end
+RB
+ruby -c "$dest/thorn.rb"
+(cd "$dest" && cp .SRCINFO thorn-bin.SRCINFO && sha256sum thorn-bin.SRCINFO PKGBUILD thorn.rb "$name.tar.gz" "anomaly-thorn-$v.tgz" > SHA256SUMS)

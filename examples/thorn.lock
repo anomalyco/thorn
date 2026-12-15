@@ -1,0 +1,46 @@
+{
+  "imports": {},
+  "packages": {
+    "root:git": {
+      "bundle": "b2fb40a9a5655cc80d699910ffa7cabfef4877b979a375371c4162ea1af9d9d1",
+      "recipe": "2.js",
+      "revision": "19ae17ec747ae5bd60350ff4e60ebb51d273019e",
+      "version": "2.56.1"
+    },
+    "root:node@22": {
+      "bundle": "631654d3e3a80522304562a59782856f84c23fd40a4b393b59d0669410dc40a3",
+      "recipe": "22.js",
+      "revision": "19ae17ec747ae5bd60350ff4e60ebb51d273019e",
+      "version": "22.24.0"
+    },
+    "root:postgres": {
+      "bundle": "5234b15c592dc641ddb2d1564011bff39e3e1ea79e5dcf747513bcdce4cefdfb",
+      "recipe": "17.js",
+      "revision": "19ae17ec747ae5bd60350ff4e60ebb51d273019e",
+      "version": "17.12"
+    },
+    "root:python": {
+      "bundle": "c13cc3c2f43992059edf31442acdbd9525f53d19e43713af142991cd720f3155",
+      "recipe": "3.13.js",
+      "revision": "7430b4fec6ea3037268de0e7bc167db32cc7202b",
+      "version": "3.13.18"
+    },
+    "root:ripgrep": {
+      "bundle": "d54fb34c69444486fee3339023c391360e4a88f51d1a84a88852d5520f1ff1de",
+      "recipe": "16.js",
+      "revision": "19ae17ec747ae5bd60350ff4e60ebb51d273019e",
+      "version": "16.0.0"
+    }
+  },
+  "sources": {
+    "https://codeload.github.com/BurntSushi/ripgrep/tar.gz/refs/tags/16.0.0": "17e7a1a0db80ed9618a0963c7ae4aecb8fce25c70cf7ebed514daf2b38a0d153",
+    "https://ftp.postgresql.org/pub/source/v17.12/postgresql-17.12.tar.bz2": "9cf136a703d8ee2f83465c43be4e9e8e7930c82b0bfba13be7e2537be769ac55",
+    "https://ftp.postgresql.org/pub/source/v17.5/postgresql-17.5.tar.bz2": "fcb7ab38e23b264d1902cb25e6adafb4525a6ebcbd015434aeef9eda80f528d8",
+    "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz": "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2",
+    "https://www.kernel.org/pub/software/scm/git/git-2.49.0.tar.xz": "618190cf590b7e9f6c11f91f23b1d267cd98c3ab33b850416d8758f8b5a85628",
+    "https://www.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz": "f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f",
+    "https://www.python.org/ftp/python/3.13.18/Python-3.13.18.tar.xz": "abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68",
+    "https://www.python.org/ftp/python/3.13.5/Python-3.13.5.tar.xz": "93e583f243454e6e9e4588ca2c2662206ad961659863277afcdb96801647d640"
+  },
+  "version": 1
+}

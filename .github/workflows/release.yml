@@ -1,0 +1,61 @@
+name: Release
+on:
+  pull_request:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing GitHub release version without v
+        required: true
+        type: string
+      sha256:
+        description: SHA-256 of the locally built npm tarball
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check scripts and version selection
+        run: |
+          for file in thorn build.sh scripts/{cache,catalog,git-module,release,seed,source,store} tests/*.sh smoke.sh; do bash -n "$file"; done
+          ./thorn --version
+          echo '{"versions":["22.9.0","22.11.1","23.0.0"]}' |
+            jq -er --arg selector 22 --argjson list false -f scripts/index.jq | jq -e '.version=="22.11.1"'
+  npm:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.repository == 'anomalyco/thorn'
+    needs: check
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Verify prebuilt package
+        env:
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ inputs.sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $DIGEST =~ ^[a-f0-9]{64}$ ]]
+          file="anomaly-thorn-$VERSION.tgz"
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "$file"
+          echo "$DIGEST  $file" | sha256sum -c -
+          tar xOf "$file" package/package.json | jq -e --arg v "$VERSION" '.name=="@anomaly/thorn" and .version==$v'
+      - name: Publish
+        env:
+          VERSION: ${{ inputs.version }}
+        run: npm publish "./anomaly-thorn-$VERSION.tgz" --access public --provenance --ignore-scripts

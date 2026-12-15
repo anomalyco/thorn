@@ -1,0 +1,265 @@
+# thorn
+
+A package manager and build system for **Arch Linux x86-64**. Try a tool in a temporary shell, give your team the same tools, or write a package in JavaScript.
+
+```sh
+thorn run node@22.14.0 -- node --version
+# v22.14.0
+
+thorn run node@24.11.1 -- node --version
+# v24.11.1
+```
+
+## Install
+
+This is a development preview. Use the [Linux x64 release](https://github.com/anomalyco/thorn/releases/latest). It includes the locally compiled Blood engine, Casket, and a snapshot of the package registry. You don't need the Blood compiler to use it.
+
+```sh
+mkdir -p ~/.local/opt/thorn ~/.local/bin
+curl -fL https://github.com/anomalyco/thorn/releases/download/v0.1.0/thorn-0.1.0-linux-x64.tar.gz |
+  tar xz -C ~/.local/opt/thorn --strip-components=1
+ln -s ~/.local/opt/thorn/thorn ~/.local/bin/thorn
+export PATH="$HOME/.local/bin:$PATH"
+thorn --version
+```
+
+You'll need Bash, Git, curl, jq, GNU tar, zstd, coreutils, util-linux and an Arch kernel with unprivileged user namespaces. The first build snapshots installed tools with `pacman`. Node just needs the basic shell environment. For packages built from source, see [Build tools](#build-tools).
+
+## Try a tool without installing it globally
+
+```sh
+thorn versions node
+thorn shell node@22 ripgrep
+```
+
+Inside the shell, try:
+
+```sh
+node --version
+printf 'one\ntwo\n' | rg two
+exit
+```
+
+`exit` restores your previous shell. Thorn keeps the built tools in its store so the next run can reuse them. `thorn run` takes the same package names and runs one command after `--`.
+
+- `node@22.14.0` asks for one exact release.
+- `node@22` selects the latest stable release in the 22 line in the registry snapshot.
+- `node@lts` follows the registry's LTS alias.
+- `node` uses the default release.
+
+The index helps with discovery. You can try an exact patch even if it isn't indexed. If it can't be built, Thorn won't substitute another patch.
+
+## Share a project
+
+Create `project.js` in your project directory:
+
+```js
+const node = thorn.import("node@22")
+const rg = thorn.import("ripgrep")
+
+export default [node, rg]
+```
+
+```sh
+thorn lock
+git add project.js thorn.lock
+thorn run -- node --version
+thorn shell
+```
+
+The array chooses which packages contribute commands. The lock records the exact releases, recipe snapshots and source pins. Commit both files. Teammates and CI can run `thorn run -- node test.js` against that selection.
+
+```sh
+thorn update --only node
+git diff thorn.lock
+```
+
+An update stays within the version you requested. To change major versions, edit `project.js` and run `thorn lock`. You can have both versions on the same machine, but two packages exposing the same command in one shell are an error.
+
+## Build your first package
+
+Start in a new directory so the previous `project.js` doesn't take precedence.
+
+```sh
+mkdir -p hello/src
+cd hello
+printf '#include <stdio.h>\nint main(void) { puts("hello"); }\n' > src/hello.c
+```
+
+Write `thorn.js`:
+
+```js
+export default thorn.build({
+  name: "hello",
+  source: "./src",
+  tools: ["cc"],
+  script: `
+    mkdir -p "$out/bin"
+    cc hello.c -o "$out/bin/hello"
+  `,
+})
+```
+
+```sh
+thorn plan
+thorn build
+thorn run -- hello
+# hello
+```
+
+`tools` lists the programs the script needs while it runs. Here `"cc"` makes a C compiler available on `PATH`. The finished `hello` does not need the compiler.
+
+`thorn.build()` returns a description. `plan` shows the graph. `build` executes the work and prints the output path. Run it again and look for `reuse`. Change `hello.c` and build again: you get a new path and the original stays intact.
+
+The script runs inside Casket with a writable copy of `src`, an empty home, temporary storage and no external network. Only declared outputs survive. Interactive shells and `thorn run` have ordinary host access.
+
+## Use another package's files
+
+Say a library produces compiled code and development headers. Name the outputs yourself:
+
+```js
+// greeting.js
+export default thorn.build({
+  name: "greeting",
+  source: "./lib",
+  tools: ["cc"],
+  outputs: ["out", "dev"],
+  script: `
+    mkdir -p "$out/lib" "$dev/include"
+    cc -shared -fPIC greeting.c -o "$out/lib/libgreeting.so"
+    cp greeting.h "$dev/include/"
+  `,
+})
+```
+
+Import it in another recipe. `.path()` names a file or directory that may not exist yet. Thorn builds the library first and passes the resulting paths to the compiler.
+
+```js
+// binary.js
+const greeting = thorn.import("./greeting.js")
+
+export default thorn.build({
+  name: "hello",
+  source: "./app",
+  tools: ["cc"],
+  env: {
+    HEADERS: greeting.dev.path("include"),
+    LIBS: greeting.path("lib"),
+  },
+  script: `
+    mkdir -p "$out/bin"
+    cc hello.c -I"$HEADERS" -L"$LIBS" -Wl,-rpath,'$ORIGIN/../lib' -lgreeting -o "$out/bin/hello"
+  `,
+})
+```
+
+The executable looks for its library relative to itself. `thorn.compose()` puts existing files into that layout without compiling anything:
+
+```js
+// thorn.js
+const hello = thorn.import("./binary.js")
+const greeting = thorn.import("./greeting.js")
+
+export default thorn.compose({
+  "bin/hello": hello.path("bin/hello"),
+  "lib/libgreeting.so": greeting.path("lib/libgreeting.so"),
+})
+```
+
+Try the complete example from a Thorn checkout:
+
+```sh
+thorn run examples/link/package.js -- hello
+thorn why greeting examples/link/package.js
+```
+
+You can swap the library in the layout without recompiling the executable **if the replacement is compatible**. Thorn doesn't infer compatibility from filenames.
+
+## Customize an import
+
+Use `thorn.import()` for local helpers, named packages and Git modules. Write each import as a top-level `const` with a literal address.
+
+```js
+const custom = thorn.import("./filter.js", {
+  config: { color: false },
+})
+```
+
+Inside `filter.js`, use `const { color = true } = thorn.config`. Options are ordinary JavaScript values, local to the receiving module. Dependencies get their own defaults.
+
+A named package selects software. A Git address selects a repository revision and loads its root `thorn.js`. These are different requests:
+
+```js
+const published = thorn.import("widget@2.1.0")
+const upstream = thorn.import("github.com/example/widget@main")
+const fork = thorn.import("widget@2.1.0", { source: "./my-checkout" })
+```
+
+Here `widget` is illustrative. `upstream` supplies its own recipe. `fork` keeps the published recipe but changes the source directory. A source override must match what that recipe expects. The Node recipes install upstream binary archives; they don't compile a Node checkout.
+
+Change a dependency in just one branch of a graph:
+
+```js
+const postgres = thorn.import("./postgres.js")
+const git = thorn.import("./git.js", {
+  replace: { "./ssl.js": "./patched.js" },
+})
+
+export default [git, postgres]
+```
+
+The replacement reaches Git's imports before their JavaScript runs. Postgres still sees the original. See [the scoped example](examples/scoped/project.js). You can also pass a package value as a replacement.
+
+## Cross-compile
+
+```sh
+thorn build examples/cross/package.js --platform linux-arm64
+```
+
+`thorn.platform` is what you're building **for**. `runsOn` is where the script executes. [The Go example](examples/cross/package.js) runs a generator on x86-64 and produces an ARM64 executable. Running that result needs an ARM-compatible machine or emulator.
+
+## Share a binary cache
+
+```sh
+digest=$(thorn pack ./cache examples/project.js)
+echo "$digest"
+```
+
+Move the cache and the project to another compatible machine. Get the index digest from a publisher you trust, then:
+
+```sh
+thorn restore ./cache "$digest"
+THORN_OFFLINE=1 thorn run examples/project.js -- rg --version
+```
+
+The digest verifies the cache bytes. It doesn't authenticate the publisher. This preview needs matching absolute store paths, seed identities and compatible host libraries. It packs build dependencies conservatively. There is no automatic remote lookup yet.
+
+## Build tools
+
+The temporary `"sdk"` tool is a snapshot of Arch’s development kit: compiler, linker, headers, libraries and utilities. It is a build input, not a program named `sdk`. To reproduce the full development environment, install the packages used by [scripts/seed](scripts/seed) and a Rust toolchain:
+
+```sh
+sudo pacman -S --needed base-devel bash coreutils glibc linux-api-headers libgcc libstdc++ \
+  grep sed diffutils findutils gawk tar gzip xz bzip2 bison flex m4 perl pkgconf zlib \
+  openssl curl expat libxcrypt libffi sqlite ncurses readline jq zstd git go rustup
+rustup default stable
+# On hosts with OpenSSL 4, also install openssl-3 for Python 3.13.
+```
+
+- `tools: ["cc"]`, `["make"]` and `["sdk"]` select the larger SDK. `rust` and `go` add language tools. Scripts get Bash and Coreutils by default. `run: [tool.path("bin/program"), "arg"]` runs a program directly.
+- `source: "."` snapshots the recipe directory. A Git address as a source fetches files without adopting the upstream recipe. HTTPS archives must contain one top-level directory. Specify `{ url, sha256 }` to verify the first download. Otherwise `thorn lock` can record a first-use digest.
+- `THORN_HOME` selects the store (default `~/.local/share/thorn`). `THORN_REGISTRY` selects another registry checkout. `THORN_OFFLINE=1` requires all inputs to be cached.
+- Only use trusted recipes. The sandbox isolates build inputs; it isn't a boundary for hostile programs.
+
+## Working on Thorn
+
+[Blood](src) links the modules, evaluates them through PsychoScript and schedules Casket actions. The launcher and file adapters are Bash. Building the engine currently requires a private local Blood 0.0.2 compiler and matching standard store, plus a sibling `thorn-packages` checkout. The public release contains the resulting executable, not the compiler.
+
+```sh
+./build.sh
+./smoke.sh
+tests/releases.sh
+tests/acceptance.sh
+```
+
+The [five-tool environment](examples/project.js) exercises Git, Python, Node, PostgreSQL and ripgrep. The tests cover scoped overrides, Git locking, using a cached build offline, real shared libraries and cross-compilation. See [Releasing](RELEASING.md) for the local build and publication process.

@@ -1,0 +1,88 @@
+namespace thorn;
+
+@derive(std.Json)
+struct Source { @std.Json(omit_empty: true) git: str = "", url: str = "", sha256: str = "", local: str = "" }
+
+/// 0 is a literal, otherwise a one-based reference into the step's own input list.
+@derive(std.Json)
+struct Arg { input: u64 = 0, text: str }
+
+@derive(std.Json)
+struct Binding { name: str, value: Arg }
+
+@derive(std.Json)
+struct Input { step: u64, slot: str }
+
+@derive(std.Json)
+struct Action {
+    name: str
+    platform: str
+    runsOn: str
+    outputs: Vec<str>
+    source: Source
+    vendor: str
+    script: str
+    argv: Vec<Arg>
+    tools: Vec<Arg>
+    env: Vec<Binding>
+    files: Vec<Binding>
+}
+
+@derive(std.Json)
+struct Step { module: u64, checksums: str = "", version: str = "", inputs: Vec<Input>, action: Action }
+
+@derive(std.Json)
+struct Plan { steps: Vec<Step>, roots: Vec<u64> }
+
+fn word(s: str) -> bool {
+    if s.len == 0 || s.len > 64 { return false }
+    for i in 0..s.len {
+        let c = s.byte(i)
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' { continue }
+        if i != 0 && (c == '-' || (c >= '0' && c <= '9')) { continue }
+        return false
+    }
+    true
+}
+
+fn valid_hash(s: str) -> bool {
+    if s.len != 64 { return false }
+    for i in 0..s.len {
+        let c = s.byte(i)
+        if (c < '0' || c > '9') && (c < 'a' || c > 'f') { return false }
+    }
+    true
+}
+
+fn check(a: Action) fails { Problem } {
+    if !word(a.name) || !word(a.platform) || !word(a.runsOn) { fail problem("invalid package name or platform: ${a.name}") }
+    let count: u64 = 0
+    if a.argv.len() > 0 { count += 1 }
+    if a.script.len > 0 { count += 1 }
+    if a.files.len() > 0 { count += 1 }
+    if count != 1 || a.outputs.len() == 0 { fail problem("${a.name}: expected one nonempty action and at least one output") }
+    for i in 0..a.outputs.len() {
+        let slot = a.outputs[i]
+        if !word(slot) || slot.contains("-") { fail problem("invalid output $slot") }
+        for j in 0..i {
+            if a.outputs[j] == slot { fail problem("duplicate output $slot") }
+        }
+    }
+    if a.vendor != "" && a.vendor != "cargo" { fail problem("unknown vendor: ${a.vendor}") }
+    if a.source.git != "" && (a.source.local != "" || a.source.url != "" || a.source.sha256 != "") { fail problem("ambiguous source") }
+    if a.source.url != "" || a.source.sha256 != "" {
+        if !a.source.url.starts_with("https://") || !valid_hash(a.source.sha256) || a.source.local != "" {
+            fail problem("source requires an HTTPS URL and a SHA-256 digest")
+        }
+    }
+    for i in 0..a.files.len() {
+        let f = a.files[i]
+        if !relative(f.name) || f.value.input == 0 { fail problem("expected relative destination and .path(): ${f.name}") }
+        for j in 0..i {
+            let other = a.files[j].name
+            if f.name == other || f.name.starts_with("$other/") || other.starts_with("${f.name}/") {
+                fail problem("overlapping destinations: $other and ${f.name}")
+            }
+        }
+    }
+}

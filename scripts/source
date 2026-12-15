@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Pin an archive once. Project locks take precedence over the local download cache.
+set -euo pipefail
+url=$1
+checksums=${2:-}
+lock=$THORN_TMP/lock
+[[ $url == https://* ]] || exit 1
+pin=$(jq -r --arg url "$url" '.sources[$url] // empty' "$lock")
+key=$(printf '%s\0%s' "$url" "$checksums" | sha256sum | cut -d' ' -f1)
+cache="$THORN_HOME/sources/$key.pin"
+if [[ -z $pin && ( $THORN_MODE == lock || $THORN_MODE == update || $THORN_TRANSIENT == 1 || ! -e $THORN_PROJECT/thorn.lock ) ]];then
+  if [[ -f $cache ]];then
+    pin=$(<"$cache")
+  else
+    [[ ${THORN_OFFLINE:-0} != 1 ]] || { echo "offline: no checksum for $url" >&2; exit 1; }
+    if [[ -n $checksums ]];then
+      [[ $checksums == https://* ]] || exit 1
+      pin=$(curl -qfsSL --proto '=https' --retry 2 "$checksums" |
+        awk -v file="${url##*/}" '$2 == file { print $1 }')
+      [[ $pin =~ ^[0-9a-f]{64}$ ]] || { echo "no unique checksum for $url" >&2; exit 1; }
+    else
+      blob=$THORN_TMP/archive
+      curl -qfsSL --proto '=https' --retry 2 "$url" -o "$blob"
+      pin=$(sha256sum <"$blob" | cut -d' ' -f1)
+      mv "$blob" "$THORN_HOME/sources/$pin"
+    fi
+    echo "$pin" > "$cache"
+  fi
+  jq --arg url "$url" --arg pin "$pin" '.sources[$url]=$pin' "$lock" > "$lock.next"
+  mv "$lock.next" "$lock"
+fi
+[[ $pin =~ ^[0-9a-f]{64}$ ]] || { echo "unlocked archive $url; run thorn lock" >&2; exit 1; }
+echo "$pin"

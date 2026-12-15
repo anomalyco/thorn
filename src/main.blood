@@ -1,0 +1,85 @@
+namespace thorn;
+
+struct Problem { message: str }
+fn problem(message: str) -> Problem { Problem { message: message.clone() } }
+struct Config {
+    root: str
+    home: str
+    tmp: str
+    mode: str
+    platform: str
+}
+
+fn main() -> u8 {
+    provide { std.sys.Host, ps.NoHost, ps.InternalSecrets } {
+        try {
+            dispatch()?
+            0u8
+        } catch {
+            Problem { message } => { std.sys.Stdio.eprintln("thorn: $message"); 1u8 },
+        }
+    }
+}
+
+fn dispatch() needs { std.sys.Host, ps.Host, ps.Secrets } fails { Problem } {
+    let cfg = Config {
+        root: std.sys.Env.arg(0) ?? "",
+        home: std.sys.Env.arg(1) ?? "",
+        tmp: std.sys.Env.arg(2) ?? "",
+        mode: std.sys.Env.arg(3) ?? "",
+        platform: std.sys.Env.arg(4) ?? "",
+    }
+    let entry = std.sys.Env.arg(5) ?? ""
+    if cfg.tmp == "" || entry == "" { fail problem("use the thorn launcher") }
+    let graph = Graph { keys: [], names: [], active: [], code: read("${cfg.root}/src/prelude.js")? }
+    let root = load(mut graph, cfg, Module { file:entry.clone() })?
+    graph.code.push("\nreturn JSON.stringify(finish($root, ${std.json.encode(cfg.platform)}));")
+    let spec = ps.run_spec_default()
+    spec.purpose = ps.Purpose.Plan
+    spec.mode = ps.Mode.Plan { no_clock: "no clock in recipes", no_random: "no randomness in recipes" }
+    spec.limits.timeout_ms = .Some(5000u64)
+    let outcome = ps.run_pure(spec, ps.Script { name: entry.clone(), code: graph.code.clone() })
+    let plan: str = match outcome.result {
+        .Done(value) => ps.Value.text(value) ?? "",
+        .Failed(error) => fail problem("$entry: ${error.message}"),
+    }
+    execute(cfg, graph.names, plan)?
+}
+
+fn read(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    try { std.sys.Fs.read_text(path)? } catch { _ => fail problem("cannot read $path") }
+}
+
+fn write(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
+    try { std.sys.Fs.write(path, std.bytes.of_str(text))? } catch { _ => fail problem("cannot write $path") }
+}
+
+fn call(program: str, move args: Vec<str>) -> str needs { std.sys.Host } fails { Problem } {
+    let cmd = std.sys.command(program)
+    cmd.args = args
+    let result = try { std.sys.Process.run_status(cmd)? } catch { _ => fail problem("cannot launch $program") }
+    if result.stderr.len > 0 { std.sys.Stdio.eprintln(result.stderr.trim()) }
+    if result.status is .Code(code) {
+        if code == 0u8 { return result.stdout.trim().clone() }
+        fail problem("$program exited $code: ${result.stdout.trim()}")
+    }
+    fail problem("$program interrupted")
+}
+
+fn parent(path: str) -> str {
+    let end: u64 = 0
+    for i in 0..path.len { if path.byte(i) == '/' { end = i } }
+    if end == 0 { return "." }
+    path[0..end].clone()
+}
+
+fn sha(text: str) -> str {
+    let h = std.crypto.sha256(text)
+    let alphabet: str = "0123456789abcdef"
+    let b = std.bytes.Bytes.new()
+    for i in 0..32 {
+        b.push_byte(alphabet.byte((h[i] >> 4).to_u64()))
+        b.push_byte(alphabet.byte((h[i] & 15u8).to_u64()))
+    }
+    std.text.from_utf8_lossy(b.view_of())
+}

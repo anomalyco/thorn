@@ -1,0 +1,3 @@
+Workspace {
+    members: ["src", "psychoscript", "pkg/regex"]
+}

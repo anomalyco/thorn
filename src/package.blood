@@ -1,0 +1,7 @@
+Package {
+    name: "thorn"
+    entry: "thorn.main"
+    deps: [Dep { name: "psychoscript", caps: [.Fs, .Env, .Stdio, .Clock, .Time, .Random, .Net, .Process], allow_ffi: true }]
+    caps: [.Fs, .Env, .Stdio, .Clock, .Time, .Random, .Net, .Process, .Tty, .Zone, .Sleep]
+    ffi: .Some { value: Ffi {} }
+}
