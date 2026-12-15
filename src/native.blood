@@ -1,0 +1,36 @@
+namespace thorn;
+extern service Sys {
+    fn head(path: std.ffi.CStr) -> Option<str> = "thorn_head";
+    fn git(url: std.ffi.CStr, rev: std.ffi.CStr, db: std.ffi.CStr, dest: std.ffi.CStr, sub: std.ffi.CStr, ca: std.ffi.CStr, offline: i32) -> Option<str> = "thorn_git";
+    fn begin_log(path: std.ffi.CStr) -> i32 = "thorn_log";
+    fn end_log(failed: i32) -> i32 = "thorn_endlog";
+    fn version() -> Option<str> = "thorn_version";
+    fn assets() -> Option<str> = "thorn_assets";
+    fn error() -> Option<str> = "thorn_error";
+    fn lock(path: std.ffi.CStr) -> i32 = "thorn_lock";
+    fn exec(path: std.ffi.CStr, prompt: std.ffi.CStr, args: Vec<str>) -> i32 = "thorn_exec";
+    fn link(src: std.ffi.CStr, dst: std.ffi.CStr) -> i32 = "thorn_link";
+    fn exchange(a: std.ffi.CStr, b: std.ffi.CStr) -> i32 = "thorn_exchange";
+    fn resolve(path: std.ffi.CStr) -> Option<str> = "thorn_resolve";
+    fn executable(path: std.ffi.CStr) -> i32 = "thorn_executable";
+    fn sha(path: std.ffi.CStr) -> Option<str> = "thorn_sha";
+    fn download(url: std.ffi.CStr, dst: std.ffi.CStr, ca: std.ffi.CStr) -> i32 = "thorn_download";
+    fn unpack(path: std.ffi.CStr, dst: std.ffi.CStr, prefix: std.ffi.CStr) -> i32 = "thorn_unpack";
+    fn copy(src: std.ffi.CStr, dst: std.ffi.CStr) -> i32 = "thorn_copy";
+    fn merge(src: std.ffi.CStr, dst: std.ffi.CStr) -> i32 = "thorn_merge";
+    fn seal(path: std.ffi.CStr) -> i32 = "thorn_seal";
+    fn remove(path: std.ffi.CStr) -> i32 = "thorn_remove";
+    fn pack(path: std.ffi.CStr, dst: std.ffi.CStr) -> Option<str> = "thorn_pack";
+}
+layer Machine = { std.sys.Host, Sys, casket.Native, casket.CopySys, casket.DarwinSys, std.sys.ProcSys, std.mem.Arena }
+fn c(s: str) -> std.ffi.CStr needs { std.mem.Arena } fails { Problem } {
+    try { std.ffi.CStr.from_str(s)? } catch { _ => fail problem("invalid path or argument") }
+}
+
+fn ok(rc: i32) needs { Sys } fails { Problem } {
+    if rc < 0 { fail problem(Sys.error() ?? "native operation failed") }
+}
+
+fn digest(path: str) -> str needs { Machine } fails { Problem } {
+    Sys.pack(c(path)?, c"") ?? fail problem(Sys.error() ?? "tree digest failed")
+}

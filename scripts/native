@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Build-only, checksum-pinned static libraries. No system copy is consulted by the CLI.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .cache
+cd .cache
+fetch() {
+  if ! echo "$1  $2" | sha256sum -c --status; then
+    curl -qfsSL --retry 3 "$3" -o "$2"
+    echo "$1  $2" | sha256sum -c -
+  fi
+}
+prefix=$PWD/native/usr
+lib=$prefix/lib/x86_64-linux-gnu
+while read -r name hash url; do
+  fetch "$hash" "$name.deb" "https://deb.debian.org/debian/$url"
+  mkdir -p native
+  bsdtar -xOf "$name.deb" 'data.tar.*' | bsdtar -xf - -C native
+done < ../scripts/native.lock
+fetch db0dee91561cbd957689036a3a71281efefd131d35d1d98ebbc32720e4da58e2 libarchive-3.8.2.tar.xz https://www.libarchive.org/downloads/libarchive-3.8.2.tar.xz
+fetch 955f6e729ad6b3566260e8fef68620e76ba3c31acf0a18524416a185acf77992 curl-8.17.0.tar.xz https://curl.se/download/curl-8.17.0.tar.xz
+fetch 6f097c82fc06ece4f40539fb17e9d41baf1a5a2fc26b1b8562d21b89bc355fe6 v1.9.2 https://codeload.github.com/libgit2/libgit2/tar.gz/refs/tags/v1.9.2
+export CFLAGS="-Os -fdata-sections -ffunction-sections -I$prefix/include -I$prefix/include/x86_64-linux-gnu"
+compile() {
+  local src=$1 archive=$2 target=$3
+  shift 3
+  [[ -e $lib/lib$target.a ]] && return
+  tar xf "$archive"
+  cmake -S "$src" -B "$src/out" -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DCMAKE_PREFIX_PATH="$prefix" \
+    -DOPENSSL_ROOT_DIR="$prefix" -DOPENSSL_USE_STATIC_LIBS=ON -DOPENSSL_SSL_LIBRARY="$lib/libssl.a" \
+    -DOPENSSL_CRYPTO_LIBRARY="$lib/libcrypto.a" -DZLIB_LIBRARY="$lib/libz.a" "$@" > "$target.log" 2>&1 ||
+    { tail -35 "$target.log"; exit 1; }
+  cmake --build "$src/out" -j8 >> "$target.log" 2>&1 || { tail -20 "$target.log"; exit 1; }
+  cp "$(find "$src/out" -name "lib$target.a" | head -1)" "$lib/"
+}
+compile libarchive-3.8.2 libarchive-3.8.2.tar.xz archive -DENABLE_{MBEDTLS,NETTLE,OPENSSL,LIBB2,LZ4,LIBXML2,EXPAT,PCREPOSIX,PCRE2POSIX,TAR,CPIO,CAT,TEST,ACL,XATTR}=OFF
+compile curl-8.17.0 curl-8.17.0.tar.xz curl -DBUILD_CURL_EXE=OFF -DBUILD_EXAMPLES=OFF \
+ -DHTTP_ONLY=ON -DCURL_USE_OPENSSL=ON -DCURL_USE_{LIBPSL,LIBSSH2,LIBSSH,PKGCONFIG}=OFF \
+ -DUSE_{NGHTTP2,LIBIDN2}=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DCURL_DISABLE_LDAP=ON -DBUILD_LIBCURL_DOCS=OFF
+compile libgit2-1.9.2 v1.9.2 git2 -DBUILD_CLI=OFF -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DUSE_HTTPS=OpenSSL -DUSE_SSH=OFF -DUSE_NTLMCLIENT=OFF -DREGEX_BACKEND=builtin
+touch native/ready

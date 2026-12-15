@@ -1,9 +1,10 @@
+const cc = thorn.import("gcc")
 const greeting = thorn.import("./greeting.js")
 
 export default thorn.build({
   name: "hello-linked",
   source: "./app",
-  tools: ["cc"],
+  tools: [cc],
   env: {
     HEADERS: greeting.dev.path("include"),
     LIBS: greeting.path("lib"),

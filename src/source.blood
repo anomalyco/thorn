@@ -1,0 +1,88 @@
+namespace thorn;
+
+fn download(cfg: Config, url: str, path: str) needs { Machine } fails { Problem } {
+    if !url.starts_with("https://") { fail problem("expected HTTPS: $url") }
+    if cfg.offline { fail problem("offline: missing $url") }
+    if !url.starts_with("https://static.crates.io/") { log("download ${leaf(url)}") }
+    ok(Sys.download(c(url)?, c(path)?, c("${cfg.root}/ca.pem")?))?
+}
+
+fn fetch(cfg: Config, url: str, sum: str) -> str needs { Machine } fails { Problem } {
+    if !valid_hash(sum) { fail problem("invalid digest for $url") }
+    let blob = "${cfg.home}/sources/$sum"
+    if exists(blob) {
+        if file_hash(blob)? != sum { fail problem("corrupt source: $sum") }
+    } else {
+        let part = "${cfg.tmp}/part"
+        download(cfg, url, part)?
+        if file_hash(part)? != sum { fail problem("wrong checksum: $url") }
+        move_to(part, blob)?
+    }
+    blob
+}
+
+fn source_pin(cfg: Config, url: str, checksums: str) -> str needs { Machine } fails { Problem } {
+    let pin = string(pin(cfg, "sources", url)?)
+    if pin != "" { return pin }
+    if cfg.locked && !cfg.transient && cfg.mode != "lock" && cfg.mode != "update" { fail problem("unlocked archive $url; run thorn lock") }
+    let parts: Vec<str> = [url.clone(), checksums.clone()]
+    let cache = "${cfg.home}/sources/${sha(std.json.encode(parts))}.pin"
+    let sum = ""
+    if exists(cache) { sum = read(cache)?.trim() }
+    else {
+        let tmp = "${cfg.tmp}/source"
+        if checksums != "" {
+            download(cfg, checksums, tmp)?
+            let file = leaf(url)
+            for line in read(tmp)?.split("\n") {
+                let cols = std.text.split_whitespace(line)
+                if cols.len() == 2 && (cols[1] == file || cols[1] == "*$file" || cols[1] == "./$file") {
+                    if sum != "" { fail problem("duplicate checksum for $url") }
+                    sum = cols[0].clone()
+                }
+            }
+            if !valid_hash(sum) { fail problem("no checksum for $url") }
+        } else {
+            download(cfg, url, tmp)?
+            sum = file_hash(tmp)?
+            move_to(tmp, "${cfg.home}/sources/$sum")?
+        }
+        write(cache, sum)?
+    }
+    if cfg.mode == "lock" || cfg.mode == "update" { record(cfg, "sources", url, text(sum))? }
+    sum
+}
+
+fn vendor(cfg: Config, path: str) needs { Machine } fails { Problem } {
+    if kind("$path/Cargo.lock") != std.sys.FileKind.File || exists("$path/vendor") { fail problem("expected Cargo.lock and no vendor directory") }
+    log("prepare Rust dependencies")
+    let name = ""
+    let version = ""
+    let registry = false
+    for line in read("$path/Cargo.lock")?.split("\n") {
+        if line == "[[package]]" { name = ""; version = ""; registry = false }
+        let kv = line.split("\"")
+        if kv.len() != 3 { continue }
+        if kv[0] == "name = " { name = kv[1].clone() }
+        if kv[0] == "version = " { version = kv[1].clone() }
+        if kv[0] == "source = " {
+            if kv[1] != "registry+https://github.com/rust-lang/crates.io-index" { fail problem("only crates.io sources are supported") }
+            registry = true
+        }
+        if registry && kv[0] == "checksum = " {
+            if !valid_version(name) || !valid_version(version) { fail problem("invalid crate") }
+            let crate = "$name-$version"
+            let dest = "$path/vendor/$crate"
+            let sum = kv[1]
+            let blob = fetch(cfg, "https://static.crates.io/crates/$name/$crate.crate", sum)?
+            unpack(blob, dest, "*")?
+            write("$dest/.cargo-checksum.json", "{\"files\":{},\"package\":\"$sum\"}")?
+        }
+    }
+    let dir = "$path/.cargo"
+    mkdir(dir)?
+    if absolute(dir)? != dir { fail problem("invalid Cargo config") }
+    let file = "$dir/config.toml"
+    let prev = if kind(file) == std.sys.FileKind.File { read(file)? } else { "" }
+    write(file, "$prev\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n[source.vendored-sources]\ndirectory = \"vendor\"\n")?
+}

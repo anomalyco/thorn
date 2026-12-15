@@ -8,13 +8,20 @@ struct Source { @std.Json(omit_empty: true) git: str = "", url: str = "", sha256
 struct Arg { input: u64 = 0, text: str }
 
 @derive(std.Json)
+struct Tool { input: u64, sysroot: bool }
+
+@derive(std.Json)
 struct Binding { name: str, value: Arg }
 
 @derive(std.Json)
 struct Input { step: u64, slot: str }
 
 @derive(std.Json)
+struct Archive { url: str, sha256: str, prefix: str = "*" }
+@derive(std.Json)
 struct Action {
+    archives: Vec<Archive> = []
+    links: Vec<Binding> = []
     name: str
     platform: str
     runsOn: str
@@ -23,7 +30,7 @@ struct Action {
     vendor: str
     script: str
     argv: Vec<Arg>
-    tools: Vec<Arg>
+    tools: Vec<Tool>
     env: Vec<Binding>
     files: Vec<Binding>
 }
@@ -60,6 +67,17 @@ fn check(a: Action) fails { Problem } {
     if a.argv.len() > 0 { count += 1 }
     if a.script.len > 0 { count += 1 }
     if a.files.len() > 0 { count += 1 }
+    if a.archives.len() > 0 {
+        count += 1
+        if a.outputs.len() != 1 || a.outputs[0] != "out" { fail problem("archive expected one output") }
+        for ar in a.archives {
+            if !ar.url.starts_with("https://") || !valid_hash(ar.sha256) || !relative(ar.prefix) { fail problem("invalid pinned archive") }
+        }
+        for link in a.links {
+            if !relative(link.name) || !relative(link.value.text) || link.value.input != 0 { fail problem("invalid archive link") }
+        }
+    }
+    for tool in a.tools { if tool.input == 0 { fail problem("expected package tool") } }
     if count != 1 || a.outputs.len() == 0 { fail problem("${a.name}: expected one nonempty action and at least one output") }
     for i in 0..a.outputs.len() {
         let slot = a.outputs[i]

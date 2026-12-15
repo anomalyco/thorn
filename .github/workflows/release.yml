@@ -24,12 +24,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Check scripts and version selection
+      - name: Check maintainer scripts and recipe syntax
         run: |
-          for file in thorn build.sh scripts/{cache,catalog,git-module,profile,release,seed,source,store} tests/*.sh smoke.sh; do bash -n "$file"; done
-          ./thorn --version
-          echo '{"versions":["22.9.0","22.11.1","23.0.0"]}' |
-            jq -er --arg selector 22 --argjson list false -f scripts/index.jq | jq -e '.version=="22.11.1"'
+          for file in build.sh scripts/{link,native,release} tests/*.sh smoke.sh; do bash -n "$file"; done
+          for file in examples/*.js examples/*/*.js; do node --input-type=module --check < "$file"; done
+          node --check src/prelude.js
+          jq -e '.packages["root:gcc"].bundle and .packages["root:node@22"].version' examples/thorn.lock
   npm:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.repository == 'anomalyco/thorn'
     needs: check

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -eu
+if [[ " $* " != *" @"* ]]; then exec "$THORN_CC" "$@";fi
+exec "$THORN_CC" "$@" -static -no-pie "$THORN_BUILD/.cache/host.o" "$THORN_BUILD/.cache/assets.o" \
+ -L"$THORN_LIB" -Wl,--start-group -lgit2 -lcurl -larchive -lssl -lcrypto -lz -llzma -lzstd -lbz2 -lm -Wl,--end-group

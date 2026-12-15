@@ -1,4 +1,4 @@
-const cc = "cc"
+const cc = thorn.import("gcc")
 
 export default thorn.build({
   name: "greeting",

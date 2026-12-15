@@ -1,6 +1,14 @@
 # Third-party notices
 
-The Linux distribution includes [Casket 0.1.0](https://github.com/anomalyco/casket) and a native engine built with [Blood](https://github.com/anomalyco/blood) and [PsychoScript](https://github.com/anomalyco/psychoscript). The following MIT notice applies to Blood runtime and PsychoScript code:
+## Linux x86-64 runtime
+
+Thorn statically links [Casket](https://github.com/anomalyco/casket), [libarchive](https://www.libarchive.org/), [libgit2](https://libgit2.org/), [curl](https://curl.se/), [OpenSSL](https://openssl-library.org/), zlib, liblzma, bzip2, zstd and the build toolchain's libc. The native versions and source URLs are recorded in [scripts/native](scripts/native) and [scripts/native.lock](scripts/native.lock). The private Blood compiler and standard store are build inputs only.
+
+The embedded runtime archive includes the separate, unmodified Linux x86-64 executables for [GNU Bash](https://sources.debian.org/src/bash/) (GPL-3.0-or-later) and [BusyBox](https://sources.debian.org/src/busybox/) (GPL-2.0-only), plus the [Debian Mozilla CA certificate bundle](https://sources.debian.org/src/ca-certificates/). These are extracted to the user's data directory. See `licenses/` there for the Debian copyright notices. Archive filenames and SHA-256 hashes are in `scripts/native.lock`.
+
+## Blood and PsychoScript
+
+The following MIT notice applies to Blood runtime and PsychoScript code:
 
 MIT License
 

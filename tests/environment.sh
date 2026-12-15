@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "$PWD/.cache/acceptance.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-./thorn run examples/project.js -- bash -eo pipefail -c '
+./bin/thorn run examples/project.js -- bash -eo pipefail -c '
   cd "$1"
   for app in git rg node python postgres; do
     command -v "$app"

@@ -1,0 +1,223 @@
+namespace thorn;
+
+fn valid_version(s: str) -> bool {
+    if s.len == 0 || s.len > 160 || s.contains("..") { return false }
+    for i in 0..s.len {
+        let ch = s.byte(i)
+        if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') { continue }
+        if i == 0 || (ch != '.' && ch != '-' && ch != '_' && ch != '+') { return false }
+    }
+    true
+}
+
+fn named(s: str) -> bool {
+    let parts = s.split("@")
+    word(parts[0]) && (parts.len() == 1 || (parts.len() == 2 && valid_version(parts[1])))
+}
+
+fn numeric(s: str) -> bool {
+    for p in s.split(".") { if (std.text.parse_u64(p) ?? 0xffffffffffffffffu64) == 0xffffffffffffffffu64 { return false } }
+    true
+}
+
+fn newer(a: str, b: str) -> bool {
+    let left = a.split(".")
+    let right = b.split(".")
+    for i in 0..left.len() {
+        if i >= right.len() { return true }
+        let x = std.text.parse_u64(left[i]) ?? 0
+        let y = std.text.parse_u64(right[i]) ?? 0
+        if x != y { return x>y }
+    }
+    false
+}
+
+struct Release { version: str, recipe: str = "" }
+struct Index { releases: Vec<Release>, aliases: std.json.Value }
+fn index_data(file: str) -> Index needs { Machine } fails { Problem } {
+    let data = json(file)?
+    let idx = Index { releases: [], aliases: field(data, "aliases") }
+    let vs = field(data, "versions")
+    if vs is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let version = if row is .Str { .. } { string(row) } else { prop(row, "version") }
+            if !valid_version(version) { fail problem("invalid version in $file") }
+            for r in idx.releases { if r.version == version { fail problem("duplicate release: $version") } }
+            idx.releases.push(Release { version, recipe: prop(row, "recipe") })
+        }
+    } else { fail problem("invalid versions in $file") }
+    if idx.aliases is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let target = string(values.get(i))
+            let found = false
+            for r in idx.releases {
+                if r.version == keys.get(i) { fail problem("alias masks release: $target") }
+                if r.version == target { found = true }
+            }
+            if !found || !valid_version(keys.get(i)) { fail problem("invalid version alias in $file") }
+        }
+    } else if !(idx.aliases is .Null) { fail problem("invalid aliases in $file") }
+    idx
+}
+
+fn versions(reg: str, name: str) needs { Machine } fails { Problem } {
+    if !word(name) || !dir("$reg/$name") { fail problem("unknown package: $name") }
+    let file = "$reg/.index/$name.json"
+    let lines: Vec<str> = []
+    if exists(file) {
+        let idx = index_data(file)?
+        for row in idx.releases { lines.push(row.version.clone()) }
+        lines.sort_unstable_by(|a: str, b: str| -> std.Ordering {
+            if a == b { .Equal } else if numeric(a) && (!numeric(b) || newer(a, b)) { .Less }
+            else if numeric(b) { .Greater } else { std.Ord.cmp(b, a) }
+        })
+        if idx.aliases is .Object { keys, values } {
+            for i in 0..keys.len() { lines.push("${keys.get(i)} -> ${string(values.get(i))}") }
+        }
+    } else {
+        for f in names("$reg/$name")? {
+            if f.ends_with(".js") && f != "resolve.js" {
+                let stem = f[0..f.len-3].clone()
+                lines.push(if stem == "default" || stem == "thorn" { "latest" } else { stem.clone() })
+            }
+        }
+        if exists("$reg/$name/delegate.json") {
+            let rules = json("$reg/$name/delegate.json")?
+            if rules is .Object { keys, .. } { for i in 0..keys.len() { lines.push(keys.get(i).clone()) } }
+        }
+    }
+    say(std.text.join(lines, "\n"))
+}
+
+fn select_version(reg: str, name: str, selector: str) -> Release needs { Machine } fails { Problem } {
+    let file = "$reg/.index/$name.json"
+    if !exists(file) {
+        if selector != "latest" && selector != "lts" && !numeric(selector) { fail problem("unknown version $name@$selector") }
+        if exists("$reg/$name/resolve.js") && !exists("$reg/$name/delegate.json") && (selector == "latest" || selector == "lts" || exists("$reg/$name/$selector.js") || !selector.contains(".")) {
+            fail problem("missing index for $name; run ./registry index in thorn-packages")
+        }
+        return Release { version: selector.clone() }
+    }
+    let idx = index_data(file)?
+    let alias = prop(idx.aliases, selector)
+    let best = Release { version: "" }
+    let parts = selector.split(".").len()
+    let major = selector.split(".")[0].clone()
+    let exact = parts >= 3 || exists("$reg/$name/$selector.js")
+    for r in idx.releases {
+        if r.version == selector || r.version == alias { return Release { version: r.version.clone(), recipe: r.recipe.clone() } }
+        if !numeric(r.version) { continue }
+        if r.version.split(".").len() == parts && (parts == 1 || r.version.starts_with("$major.")) { exact = true }
+        if selector == "latest" || (numeric(selector) && r.version.starts_with("$selector.")) {
+            if best.version == "" || newer(r.version, best.version) { best = Release { version: r.version.clone(), recipe: r.recipe.clone() } }
+        }
+    }
+    if best.version != "" { return best }
+    if valid_version(selector) && selector.byte(0) >= '0' && selector.byte(0) <= '9' && (exact || !numeric(selector)) {
+        return Release { version: selector.clone() }
+    }
+    fail problem("no stable release for $name@$selector; try thorn versions $name")
+}
+
+fn route(reg: str, name: str, selector: str) -> std.json.Value needs { Machine } fails { Problem } {
+    let release = select_version(reg, name, selector)?
+    let dir = "$reg/$name"
+    let v = release.version
+    let pin = set(object(), "version", text(if v == "latest" || v == "lts" { "" } else { v.clone() }))
+    let entry = release.recipe
+    if entry == "" {
+        let rules = if exists("$dir/delegate.json") { json("$dir/delegate.json")? } else { object() }
+        let candidate = v.clone()
+        loop {
+            if exists("$dir/$candidate.js") { entry = "./$candidate.js"; break }
+            let pattern = if v == candidate { candidate.clone() } else { "$candidate.*" }
+            entry = prop(rules, pattern)
+            if entry != "" || !candidate.contains(".") { break }
+            candidate = parent(candidate.replace(".", "/")).replace("/", ".")
+        }
+        if entry == "" && numeric(v) { entry = prop(rules, "*") }
+        if entry == "" && exists("$dir/default.js") { entry = "./default.js" }
+        if entry == "" && v == "latest" && !exists("$dir/thorn.js") {
+            let high = ""
+            for f in names(dir)? {
+                if f.ends_with(".js") {
+                    let stem = f[0..f.len-3].clone()
+                    if numeric(stem) && (high == "" || newer(stem, high)) { high = stem.clone() }
+                }
+            }
+            if high != "" { entry = "./$high.js" }
+        }
+        if entry == "" && v == "lts" { fail problem("no lts alias for $name") }
+        if entry == "" { entry = "./thorn.js" }
+    }
+    if entry.starts_with("github.com/") && entry.contains("@") {
+        return set(pin, "repository", text(entry.replace("{version}", v)))
+    }
+    if !entry.starts_with("./") { fail problem("invalid recipe for $name@$v") }
+    set(pin, "recipe", text(entry[2..entry.len].clone()))
+}
+
+fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine } fails { Problem } {
+    if !named(address) { fail problem("invalid package name: $address") }
+    let parts = address.split("@")
+    let name = parts[0]
+    let selector = if parts.len() == 1 { "latest" } else { parts[1].clone() }
+    let owner = module_scope(cfg, file)
+    let key = "$owner:$address"
+    let refresh = updating(cfg, address)?
+    let selection = if refresh { std.json.Value.Null } else { pin(cfg, "packages", key)? }
+    let upstream = "${cfg.home}/git/$owner/thorn.lock"
+    if selection is .Null && owner != "root" && !refresh && kind(upstream) == std.sys.FileKind.File {
+        selection = field(field(json(upstream)?, "packages"), "root:$address")
+    }
+    if selection is .Null {
+        if cfg.locked && !cfg.transient && cfg.mode != "lock" && cfg.mode != "update" { fail problem("unlocked package $address; run thorn lock") }
+        selection = route(cfg.registry, name, selector)?
+    }
+    let repo = prop(selection, "repository")
+    let path = ""
+    if repo != "" {
+        if !repo.starts_with("github.com/") { fail problem("invalid delegation") }
+        path = git_module(cfg, file, repo, "delegate", refresh)?
+    } else {
+        let entry = prop(selection, "recipe")
+        if !valid_version(entry) || !entry.ends_with(".js") || entry == "resolve.js" { fail problem("invalid recipe name") }
+        let want = prop(selection, "bundle")
+        let reg = cfg.registry
+        if want != "" && !valid_hash(want) { fail problem("invalid recipe digest") }
+        let base = "${cfg.home}/recipes"
+        let bundle = want.clone()
+        if want == "" || !dir("$base/$want") {
+            let stage = temp(cfg.home)?
+            defer { if exists(stage) { clean(stage) } }
+            let revision = prop(selection, "revision")
+            let tree = "$stage/$name"
+            if dir("$reg/$name") { copy("$reg/$name", tree)? }
+            if exists("$tree/resolve.js") { remove("$tree/resolve.js")? }
+            if exists("$tree/delegate.json") { remove("$tree/delegate.json")? }
+            seal(stage)?
+            bundle = digest(stage)?
+            if want != "" && bundle != want && revision != "" && exists("$reg/.git") {
+                if !commit_id(revision) { fail problem("invalid registry revision") }
+                remove(stage)?
+                mkdir(stage)?
+                let _ = Sys.git(c(reg)?, c(revision)?, c"", c(tree)?, c(name)?, c"", 1) ?? fail problem("missing registry revision $revision")
+                if exists("$tree/resolve.js") { remove("$tree/resolve.js")? }
+                if exists("$tree/delegate.json") { remove("$tree/delegate.json")? }
+                seal(stage)?
+                bundle = digest(stage)?
+            }
+            if want != "" && bundle != want { fail problem("missing pinned recipe for $address; restore the snapshot or update explicitly") }
+            if !dir("$base/$bundle") { move_to(stage, "$base/$bundle")? }
+            selection = set(selection, "bundle", text(bundle))
+            if want == "" && exists("$reg/.git") {
+                if Sys.head(c(reg)?) is .Some { value } { selection = set(selection, "revision", text(value)) }
+            }
+        }
+        path = "$base/$bundle/$name/$entry"
+        if !exists(path) || absolute(path)? != path { fail problem("no recipe for $address") }
+    }
+    if cfg.mode == "lock" || cfg.mode == "update" { record(cfg, "packages", key, selection)? }
+    Module { file: path, version: prop(selection, "version"), request: key }
+}

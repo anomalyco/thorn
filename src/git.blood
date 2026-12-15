@@ -1,0 +1,88 @@
+namespace thorn;
+
+fn commit_id(s: str) -> bool { s.len == 40 && valid_hash("${s}000000000000000000000000") }
+
+/// Honor explicit Git URL rewrites (including local mirrors used by offline tests).
+fn mirror(repo: str) -> str needs { std.sys.Env } {
+    let count = std.text.parse_u64(env("GIT_CONFIG_COUNT")) ?? 0
+    for i in 0..count {
+        let k = env("GIT_CONFIG_KEY_$i")
+        let v = env("GIT_CONFIG_VALUE_$i")
+        if k.starts_with("url.") && k.ends_with(".insteadOf") && v != "" && repo.starts_with(v) {
+            return "${k[4..k.len-10]}${repo[v.len..repo.len]}"
+        }
+    }
+    repo.clone()
+}
+
+fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool) -> str needs { Machine } fails { Problem } {
+    let fields = address.split("@")
+    if fields.len() > 2 || address.contains("..") || address.contains("\\") || address.contains("\n") { fail problem("invalid git address") }
+    let spec = fields[0].clone()
+    let ref = if fields.len() == 2 { fields[1].clone() } else { "HEAD" }
+    let entry = "thorn.js"
+    if spec.contains(".git/") {
+        let p = spec.split(".git/")
+        entry = p[1].clone()
+        spec = "${p[0]}.git"
+    } else if spec.starts_with("github.com/") {
+        let p = spec.splitn("/", 4)
+        if p.len() == 4 { entry = p[3].clone(); spec = "github.com/${p[1]}/${p[2]}" }
+    }
+    if !relative(entry) || !entry.ends_with(".js") { fail problem("invalid module path") }
+    let owner = module_scope(cfg, file)
+    let source = kind_name == "source"
+    let key = if source { "source:$owner:$address" } else { "$owner:$address" }
+    let refresh = force || updating(cfg, address)?
+    let before = pin(cfg, "imports", key)?
+    let known = if refresh { std.json.Value.Null } else { before.clone() }
+    let upstream = "${cfg.home}/git/$owner/thorn.lock"
+    if known is .Null && !refresh && !source && owner != "root" && kind(upstream) == std.sys.FileKind.File {
+        known = field(field(json(upstream)?, "imports"), "root:$address")
+    }
+    if known is .Null && cfg.mode != "lock" && cfg.mode != "update" && !cfg.transient && kind_name != "delegate" {
+        fail problem("unlocked import $address; run thorn lock")
+    }
+    let raw = if spec.contains("://") { spec.clone() } else { "https://$spec" }
+    if owner != "root" && raw.starts_with("file:") { fail problem("transitive local git repository not allowed") }
+    let repo = mirror(raw)
+    if !repo.starts_with("https://") && !repo.starts_with("file:///") { fail problem("unsupported repository: $repo") }
+    if ref.starts_with("tag:") { ref = "refs/tags/${ref[4..ref.len]}" }
+    else if ref.starts_with("branch:") { ref = "refs/heads/${ref[7..ref.len]}" }
+    else if ref.starts_with("commit:") {
+        ref = ref[7..ref.len].clone()
+        if !commit_id(ref) { fail problem("use a full commit ID") }
+    }
+    let want = prop(known, "tree")
+    if !(known is .Null) {
+        ref = prop(known, "commit")
+        if !commit_id(ref) || !valid_hash(want) { fail problem("malformed git pin") }
+    }
+    let base = "${cfg.home}/git"
+    let tmp = "${cfg.tmp}/git-${casket.Native.random()}"
+    let db = "$base/${sha(repo)}.git"
+    let got = Sys.git(c(repo)?, c(ref)?, c(db)?, c(tmp)?, c"", c("${cfg.root}/ca.pem")?, if cfg.offline { 1 } else { 0 }) ?? fail problem(Sys.error() ?? "git export failed")
+    let rev = got[0..40].clone()
+    let selected = if want != "" { prop(known, "ref") } else { got[41..got.len].clone() }
+    if refresh && !(before is .Null) {
+        let old = prop(before, "ref")
+        if old != "" && old != selected { fail problem("ref kind changed for $address") }
+        if selected.starts_with("refs/tags/") && rev != prop(before, "commit") { fail problem("tag moved: $address; pin the intended commit explicitly") }
+    }
+    seal(tmp)?
+    let tree = digest(tmp)?
+    if want != "" && want != tree { fail problem("tree mismatch for $address") }
+    let root = "$base/$tree"
+    if exists(root) {
+        if digest(root)? != tree { fail problem("cached module differs from pin: $address") }
+        remove(tmp)?
+    } else { move_to(tmp, root)? }
+    if cfg.mode == "lock" || cfg.mode == "update" {
+        let data = set(set(set(object(), "commit", text(rev)), "tree", text(tree)), "ref", text(selected))
+        record(cfg, "imports", key, data)?
+    }
+    if source { return root }
+    if entry == "thorn.js" && !exists("$root/thorn.js") { entry = "package.js" }
+    if !exists("$root/$entry") || absolute("$root/$entry")? != "$root/$entry" { fail problem("missing module $entry in $address") }
+    "$root/$entry"
+}

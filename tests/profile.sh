@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cli=$PWD/thorn
+cli=$PWD/bin/thorn
 tmp=$(mktemp -d "$PWD/.cache/profile.XXXXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 export HOME=$tmp THORN_HOME=$tmp/data THORN_REGISTRY=$tmp/registry

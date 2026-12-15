@@ -1,6 +1,6 @@
 # thorn
 
-A package manager and build system for **Arch Linux x86-64**. Try a tool in a temporary shell, give your team the same tools, or write a package in JavaScript.
+A package manager and build system for **Linux x86-64**. Try a tool in a temporary shell, give your team the same tools, or write a package in JavaScript.
 
 ```sh
 thorn run node@22.14.0 -- node --version
@@ -12,18 +12,22 @@ thorn run node@24.11.1 -- node --version
 
 ## Install
 
-This is a development preview. Use the [Linux x64 release](https://github.com/anomalyco/thorn/releases/latest). It includes the locally compiled Blood engine, Casket, and a snapshot of the package registry. You don't need the Blood compiler to use it.
+Thorn ships as one statically linked executable for Linux x86-64. Put it on your `PATH`:
 
 ```sh
-mkdir -p ~/.local/opt/thorn ~/.local/bin
-curl -fL https://github.com/anomalyco/thorn/releases/download/v0.1.2/thorn-0.1.2-linux-x64.tar.gz |
-  tar xz -C ~/.local/opt/thorn --strip-components=1
-ln -s ~/.local/opt/thorn/thorn ~/.local/bin/thorn
+mkdir -p ~/.local/bin
+curl -fL https://github.com/anomalyco/thorn/releases/download/v0.2.0/thorn-linux-x64 -o ~/.local/bin/thorn.new
+chmod +x ~/.local/bin/thorn.new
+mv -f ~/.local/bin/thorn.new ~/.local/bin/thorn
 export PATH="$HOME/.local/bin:$PATH"
 thorn --version
 ```
 
-You'll need Bash, Git, curl, jq, GNU tar, zstd, coreutils, util-linux and an Arch kernel with unprivileged user namespaces. The first build snapshots installed tools with `pacman`. Node just needs the basic shell environment. For packages built from source, see [Build tools](#build-tools).
+You can also copy the executable from another machine. It includes the registry snapshot, shell, basic utilities, TLS roots and sandbox. On first use, Thorn unpacks its runtime under `~/.local/share/thorn`. It fetches the build tools a recipe imports, verifying the pinned archives before extraction.
+
+The sandbox needs Linux user namespaces and permission to create nested mounts. Restricted containers may block these operations. Thorn itself has no dynamic dependencies; individual programs such as Node target glibc Linux.
+
+Upgrading from 0.1? Run `thorn update` and review the new lock. Recipe snapshots and cache records now use a portable archive format. Replace bootstrap strings like `"cc"` with package imports as shown below.
 
 ## Try a tool without installing it globally
 
@@ -105,10 +109,12 @@ printf '#include <stdio.h>\nint main(void) { puts("hello"); }\n' > src/hello.c
 Write `thorn.js`:
 
 ```js
+const gcc = thorn.import("gcc")
+
 export default thorn.build({
   name: "hello",
   source: "./src",
-  tools: ["cc"],
+  tools: [gcc],
   script: `
     mkdir -p "$out/bin"
     cc hello.c -o "$out/bin/hello"
@@ -123,7 +129,7 @@ thorn run -- hello
 # hello
 ```
 
-`tools` lists the programs the script needs while it runs. Here `"cc"` makes a C compiler available on `PATH`. The finished `hello` does not need the compiler.
+`tools` lists the programs the script needs while it runs. Here `gcc` makes a C compiler available on `PATH`. The finished `hello` does not need the compiler.
 
 `thorn.build()` returns a description. `plan` shows the graph. `build` executes the work and prints the output path. Run it again and look for `reuse`. Change `hello.c` and build again: you get a new path and the original stays intact.
 
@@ -135,10 +141,12 @@ Say a library produces compiled code and development headers. Name the outputs y
 
 ```js
 // greeting.js
+const gcc = thorn.import("gcc")
+
 export default thorn.build({
   name: "greeting",
   source: "./lib",
-  tools: ["cc"],
+  tools: [gcc],
   outputs: ["out", "dev"],
   script: `
     mkdir -p "$out/lib" "$dev/include"
@@ -152,12 +160,13 @@ Import it in another recipe. `.path()` names a file or directory that may not ex
 
 ```js
 // binary.js
+const gcc = thorn.import("gcc")
 const greeting = thorn.import("./greeting.js")
 
 export default thorn.build({
   name: "hello",
   source: "./app",
-  tools: ["cc"],
+  tools: [gcc],
   env: {
     HEADERS: greeting.dev.path("include"),
     LIBS: greeting.path("lib"),
@@ -248,34 +257,43 @@ thorn restore ./cache "$digest"
 THORN_OFFLINE=1 thorn run examples/project.js -- rg --version
 ```
 
-The digest verifies the cache bytes. It doesn't authenticate the publisher. This preview needs matching absolute store paths, seed identities and compatible host libraries. It packs build dependencies conservatively. There is no automatic remote lookup yet.
+The digest verifies the cache bytes. It doesn't authenticate the publisher. This preview needs matching absolute store paths and compatible host libraries. It packs build dependencies conservatively. There is no automatic remote lookup yet.
 
 ## Build tools
 
-The temporary `"sdk"` tool is a snapshot of Arch’s development kit: compiler, linker, headers, libraries and utilities. It is a build input, not a program named `sdk`. To reproduce the full development environment, install the packages used by [scripts/seed](scripts/seed) and a Rust toolchain:
+```js
+const gcc = thorn.import("gcc")
+const make = thorn.import("make")
 
-```sh
-sudo pacman -S --needed base-devel bash coreutils glibc linux-api-headers libgcc libstdc++ \
-  grep sed diffutils findutils gawk tar gzip xz bzip2 bison flex m4 perl pkgconf zlib \
-  openssl curl expat libxcrypt libffi sqlite ncurses readline jq zstd git go rustup
-rustup default stable
-# On hosts with OpenSSL 4, also install openssl-3 for Python 3.13.
+export default thorn.build({
+  name: "example",
+  source: "./src",
+  tools: [gcc, make],
+  script: `
+    make
+    make install PREFIX="$out"
+  `,
+})
 ```
 
-- `tools: ["cc"]`, `["make"]` and `["sdk"]` select the larger SDK. `rust` and `go` add language tools. Scripts get Bash and Coreutils by default. `run: [tool.path("bin/program"), "arg"]` runs a program directly.
+`tools` takes packages. They are ordinary graph inputs: locking, replacement and cache identity work the same as for any other dependency. Scripts start with the bundled Bash and a small set of BusyBox commands. `run: [tool.path("bin/program"), "arg"]` runs a program directly without a shell.
+
+`thorn.unpack()` creates a package from checksum-pinned archives without needing a compiler first. For instance, the Go recipe unpacks an upstream release. GCC, Make, libc and other build inputs use a pinned set of Debian archives, read directly without installing packages on the host. Packages with `sysroot: true` contribute their files to a private `/usr` inside the sandbox. Only the declared tools and their `requires` are included.
+
 - `source: "."` snapshots the recipe directory. A Git address as a source fetches files without adopting the upstream recipe. HTTPS archives must contain one top-level directory. Specify `{ url, sha256 }` to verify the first download. Otherwise `thorn lock` can record a first-use digest.
 - `THORN_HOME` selects the store (default `~/.local/share/thorn`). `THORN_REGISTRY` selects another registry checkout. `THORN_OFFLINE=1` requires all inputs to be cached.
 - Only use trusted recipes. The sandbox isolates build inputs; it isn't a boundary for hostile programs.
 
 ## Working on Thorn
 
-[Blood](src) links the modules, evaluates them through PsychoScript and schedules Casket actions. The launcher and file adapters are Bash. Building the engine currently requires a private local Blood 0.0.2 compiler and matching standard store, plus a sibling `thorn-packages` checkout. The public release contains the resulting executable, not the compiler.
+[Blood](src) links the modules, evaluates them through PsychoScript and schedules Casket actions. The CLI, resolver, store, cache and user profiles are written in Blood. [Native bindings](native) handle filesystem operations, HTTPS, Git and archive codecs. Building requires a private Blood 0.0.2 compiler with its standard store, Clang/LLD, CMake, Ninja, Git, bsdtar, GNU tar, curl and a sibling `thorn-packages` checkout with generated indexes. The public release contains the resulting executable, not the compiler.
 
 ```sh
 ./build.sh
 ./smoke.sh
 tests/releases.sh
 tests/profile.sh
+tests/portable.sh
 tests/acceptance.sh
 ```
 

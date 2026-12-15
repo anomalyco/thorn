@@ -8,7 +8,7 @@ export THORN_HOME="$testdir/home" THORN_REGISTRY="$testdir/registry"
 unset THORN_OFFLINE
 project=$testdir/project
 repo=$testdir/owned
-cli=$PWD/thorn
+cli=$PWD/bin/thorn
 mkdir -p "$project" "$THORN_REGISTRY/probe"
 cp "$PWD/../thorn-packages/registry" "$THORN_REGISTRY/"
 cd "$THORN_REGISTRY"

@@ -82,7 +82,7 @@ struct Module {
     request: str = ""
 }
 
-fn resolve_module(cfg: Config, file: str, address: str) -> Module needs { std.sys.Host } fails { Problem } {
+fn resolve_module(cfg: Config, file: str, address: str) -> Module needs { Machine } fails { Problem } {
     if address.starts_with("./") || address.starts_with("../lib/") {
         let p: str = if address.starts_with("../lib/") {
             if !file.starts_with("${cfg.home}/recipes/") || !relative(address[3..address.len]) {
@@ -98,14 +98,12 @@ fn resolve_module(cfg: Config, file: str, address: str) -> Module needs { std.sy
         return Module { file:p }
     }
     if !address.contains("/") {
-        let json = call("${cfg.root}/scripts/catalog",[address.clone(),file.clone()])?
-        return try { std.json.decode<Module>(json)? } catch { _ => fail problem("bad catalog entry: $address") }
+        return catalog(cfg,file,address)?
     }
-    let p = call("${cfg.root}/scripts/git-module",[file.clone(),address.clone()])?
-    Module { file:p }
+    Module { file:git_module(cfg,file,address,"module",false)? }
 }
 
-fn load(mut g: Graph, cfg: Config, m: Module) -> u64 needs { std.sys.Host } fails { Problem } {
+fn load(mut g: Graph, cfg: Config, m: Module) -> u64 needs { Machine } fails { Problem } {
     let file = m.file
     for p in g.active { if p == file { fail problem("import cycle: ${std.text.join(g.active, " -> ")} -> $file") } }
     let key = std.json.encode(m)

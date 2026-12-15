@@ -1,11 +1,5 @@
 namespace thorn;
 
-fn task(cfg: Config, op: str, move args: Vec<str>) -> str needs { std.sys.Host } fails { Problem } {
-    let words: Vec<str> = [op.clone()]
-    for a in args { words.push(a.clone()) }
-    call("${cfg.root}/scripts/store",words)?
-}
-
 struct Built { dest: str, outputs: Vec<str>, digest: str }
 
 fn reference(b: Built, slot: str) -> str fails { Problem } {
@@ -15,99 +9,126 @@ fn reference(b: Built, slot: str) -> str fails { Problem } {
     fail problem("unknown output '$slot' in ${b.dest}")
 }
 
-fn assemble(cfg: Config, a: Action, refs: Vec<str>, result: str) needs { std.sys.Host } fails { Problem } {
+fn assemble(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
     for f in a.files {
-        let _ = resolve_arg(f.value,refs)?
-        let _ = task(cfg,"copy",[refs[f.value.input-1].clone(),f.value.text.clone(),"$result/out/${f.name}"])?
+        let _ = resolve_arg(f.value, refs)?
+        let base = refs[f.value.input-1]
+        let src = absolute("$base/${f.value.text}")?
+        if src != base && !src.starts_with("$base/") { fail problem("path escapes output: $src") }
+        let target = "$result/out/${f.name}"
+        mkdir(parent(target))?
+        copy(src, target)?
     }
 }
 
-fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index: u64) -> Built needs { std.sys.Host } fails { Problem } {
+fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index: u64) -> Built needs { Machine } fails { Problem } {
     let a = s.action
-    if s.module >= modules.len() { fail problem("unknown recipe") }
     let work = "${cfg.tmp}/$index"
+    mkdir(work)?
     let refs: Vec<str> = []
     let identities: Vec<str> = []
     for input in s.inputs {
         if input.step >= index { fail problem("invalid build graph") }
         let b = built[input.step]
-        refs.push(reference(b,input.slot)?)
+        refs.push(reference(b, input.slot)?)
         identities.push(b.digest.clone())
     }
-    let seed = seeds(cfg,a)?
     let src = a.source
-    if src.git != "" {
-        let path = call("${cfg.root}/scripts/git-module",[modules[s.module].clone(),src.git.clone(),"source"])?
-        identities.push(task(cfg,"snapshot",[path.clone(),"$work/src"])?)
-    } else if src.local == "." {
-        identities.push(task(cfg,"snapshot",[parent(modules[s.module]),"$work/src"])?)
-    } else if src.local != "" {
+    let path = ""
+    if src.git != "" { path = git_module(cfg, modules[s.module], src.git, "source", false)? }
+    else if src.local == "." { path = parent(modules[s.module]) }
+    else if src.local != "" {
         if !src.local.starts_with("./") || !relative(src.local[2..src.local.len]) { fail problem("invalid source: ${src.local}") }
-        let path = "${parent(modules[s.module])}/${src.local[2..src.local.len]}"
-        if (std.sys.Fs.resolve(path) ?? "") != path { fail problem("source missing or not canonical: $path") }
-        identities.push(task(cfg,"snapshot",[path.clone(),"$work/src"])?)
+        path = "${parent(modules[s.module])}/${src.local[2..src.local.len]}"
+        if absolute(path)? != path { fail problem("noncanonical source: $path") }
     }
-    // The local step number and importing module's filename must not affect this hash.
-    let policy = "thorn:casket-0.1.0:linux-v1"
-    let inputs: Vec<str> = [policy.clone(),cfg.home.clone(),seed_id(seed.sys),seed_id(seed.rust),seed_id(seed.go),std.json.encode(a),std.json.encode(refs),std.json.encode(identities)]
+    if path != "" {
+        if !dir(path) || work.starts_with("$path/") { fail problem("source must be a directory outside the workspace") }
+        copy(path, "$work/src")?
+        identities.push(digest("$work/src")?)
+    }
+    let policy = "thorn:linux-v2"
+    if a.script != "" { identities.push(digest("${cfg.root}/bin")?) }
+    let inputs: Vec<str> = [policy.clone(), cfg.home.clone(), std.json.encode(a), std.json.encode(refs), std.json.encode(identities)]
     let key = sha(std.json.encode(inputs))
     let dest = "${cfg.home}/store/$key-${a.name}"
     let short = key[0..12].clone()
-    let digest: str = ""
-    if std.sys.Fs.exists(dest) ?? false {
-        digest = task(cfg,"verify",[dest.clone()])?
-        std.sys.Stdio.eprintln("reuse ${a.name} $short")
+    let sum = ""
+    if exists(dest) {
+        sum = verify(dest)?
+        log("reuse ${a.name} $short")
     } else {
-        std.sys.Stdio.eprintln("build ${a.name} $short")
+        log("build ${a.name} $short")
         let result = "$work/result"
-        if a.files.len() != 0 {
-            assemble(cfg,a,refs,result)?
+        if a.files.len() != 0 { assemble(a, refs, result)? }
+        else if a.archives.len() != 0 {
+            for ar in a.archives { unpack(fetch(cfg, ar.url, ar.sha256)?, "$result/out", ar.prefix)? }
+            for link in a.links { link_to(link.value.text, "$result/out/${link.name}")? }
         } else {
             if a.runsOn != "linux-amd64" { fail problem("${a.name}: no ${a.runsOn} builder available") }
-            let _ = task(cfg,"prepare",[work.clone(),src.url.clone(),src.sha256.clone(),a.vendor.clone()])?
-            let action = job(a,seed,refs,"$dest/files","$work/src")?
-            write("$work/action.json",std.json.encode(action))?
-            let _ = task(cfg,"run",[work.clone(),std.json.encode(a.outputs),a.name.clone()])?
+            mkdir("$work/src")?
+            if src.url != "" { unpack(fetch(cfg, src.url, src.sha256)?, "$work/src", "*")? }
+            if a.vendor == "cargo" { vendor(cfg, "$work/src")? }
+            let action = job(cfg, a, work, refs, "$dest/files", "$work/src")?
+            log("running build script for ${a.name}")
+            sandbox(action, work)?
+            for slot in a.outputs { move_to("$result/output_$slot", "$result/$slot")? }
         }
-        write("$work/plan.json",std.json.encode(a))?
-        write("$work/inputs.json",std.json.encode(refs))?
-        digest = task(cfg,"publish",[work.clone(),dest.clone()])?
+        let record = "$work/record"
+        mkdir(record)?
+        move_to(result, "$record/files")?
+        write("$record/plan.json", std.json.encode(a))?
+        write("$record/inputs.json", std.json.encode(refs))?
+        seal("$record/files")?
+        sum = digest("$record/files")?
+        write("$record/digest", "$sum\n")?
+        move_to(record, dest)?
     }
-    Built { dest:"$dest/files",outputs:a.outputs.clone(),digest:digest }
+    Built { dest: "$dest/files", outputs: a.outputs.clone(), digest: sum }
 }
 
-fn seed_id(path: str) -> str {
-    if path == "" { return "" }
-    path[(path.len-64)..path.len].clone()
+fn explain(p: Plan, id: u64, wanted: str, prefix: str) needs { std.sys.Stdio } fails { Problem } {
+    if id >= p.steps.len() { fail problem("invalid graph") }
+    let s = p.steps[id]
+    let name = s.action.name
+    if name == wanted { say("$prefix$name"); return }
+    for input in s.inputs {
+        if input.step >= id { fail problem("invalid graph") }
+        explain(p, input.step, wanted, "$prefix$name -> ")?
+    }
 }
 
-fn execute(cfg: Config, modules: Vec<str>, plan: str) needs { std.sys.Host } fails { Problem } {
+fn execute(cfg: Config, modules: Vec<str>, plan: str, wanted: str) -> Vec<str> needs { Machine } fails { Problem } {
     let p = try { std.json.decode<Plan>(plan)? } catch {
-        std.json.Bad { at,field, .. } => fail problem("invalid plan: $field at byte $at"),
+        std.json.Bad { at, field, .. } => fail problem("invalid plan: $field at byte $at"),
     }
     for i in 0..p.steps.len() {
         let s = p.steps[i].clone()
         if s.module >= modules.len() { fail problem("unknown recipe module") }
         let src = s.action.source
         if src.url != "" && src.sha256 == "" {
-            p.steps[i].action.source.sha256 = call("${cfg.root}/scripts/source",[src.url.clone(),s.checksums.clone()])?
+            p.steps[i].action.source.sha256 = source_pin(cfg, src.url, s.checksums)?
         }
         check(p.steps[i].action)?
         if src.git != "" && (cfg.mode == "lock" || cfg.mode == "update" || cfg.mode == "plan") {
-            let _ = call("${cfg.root}/scripts/git-module",[modules[s.module].clone(),src.git.clone(),"source"])?
+            let _ = git_module(cfg, modules[s.module], src.git, "source", false)?
         }
     }
     if cfg.mode == "lock" || cfg.mode == "update" || cfg.mode == "install" {
         write("${cfg.tmp}/evaluated", plan)?
-        if cfg.mode != "install" { return }
+        if cfg.mode != "install" { return [] }
     }
-    if cfg.mode == "plan" || cfg.mode == "why" {
-        let _ = try std.sys.Stdio.write_out("${std.json.encode(p)}\n")
-        return
+    if cfg.mode == "plan" { let body = std.json.encode(p); say(std.json.format_pretty(body) ?? body.clone()); return [] }
+    if cfg.mode == "why" {
+        let found = false
+        for s in p.steps { if s.action.name == wanted { found = true } }
+        if !found { fail problem("$wanted is not in this graph") }
+        for id in p.roots { explain(p, id, wanted, "")? }
+        return []
     }
     let built: Vec<Built> = []
     for i in 0..p.steps.len() {
-        let b = build_step(cfg,modules,p.steps[i],built,i)?
+        let b = build_step(cfg, modules, p.steps[i], built, i)?
         built.push(b)
     }
     let lines: Vec<str> = []
@@ -115,11 +136,11 @@ fn execute(cfg: Config, modules: Vec<str>, plan: str) needs { std.sys.Host } fai
         if id >= built.len() { fail problem("unknown root") }
         let b = built[id]
         if cfg.mode == "build" && b.outputs.len() > 1 {
-            for slot in b.outputs { lines.push(reference(b,slot)?) }
+            for slot in b.outputs { lines.push(reference(b, slot)?) }
         } else {
             let slot = if b.outputs.contains("out") { "out" } else { b.outputs[0].clone() }
-            lines.push(reference(b,slot)?)
+            lines.push(reference(b, slot)?)
         }
     }
-    let _ = try std.sys.Stdio.write_out("${std.text.join(lines,"\n")}\n")
+    lines
 }

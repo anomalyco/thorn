@@ -1,0 +1,148 @@
+namespace thorn;
+
+fn owned(bin: str, base: str, cmd: str) -> bool needs { std.sys.Fs } {
+    (std.sys.Fs.read_link("$bin/$cmd") ?? "") == "$base/bin/$cmd"
+}
+
+/// Build the replacement profile privately. Only links pointing into our profile are ours.
+/// The exchange commits all packages at once, including across version switches.
+fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>) needs { Machine } fails { Problem } {
+    let base = "$home/profile"
+    let bin = "${env("HOME")}/.local/bin"
+    let stage = "$tmp/profile"
+    if mode == "list" {
+        if packages.len() != 0 { fail problem("usage: thorn list") }
+        if dir("$base/packages") {
+            for name in names("$base/packages")? { say(read("$base/packages/$name")?.trim()) }
+        }
+        return
+    }
+    if packages.len() == 0 || (mode == "install" && packages.len() != outputs.len()) { fail problem("expected a package") }
+    mkdir(bin)?
+    mkdir("$base/packages")?
+    mkdir("$base/bin")?
+    mkdir("$base/outputs")?
+    copy(base, stage)?
+    let seen: Vec<str> = []
+    for spec in packages {
+        let fields = spec.split("@"); let name = fields[0].clone()
+        if !word(name) || (mode == "uninstall" && spec != name) { fail problem("expected a package name: $spec") }
+        if seen.contains(name) { fail problem("choose one version of $name") }
+        seen.push(name.clone())
+        if exists("$stage/packages/$name") {
+            for cmd in names("$stage/bin")? {
+                let target = std.sys.Fs.read_link("$stage/bin/$cmd") ?? ""
+                if target.starts_with("../outputs/$name/bin/") { remove("$stage/bin/$cmd")? }
+            }
+            remove("$stage/packages/$name")?
+            remove("$stage/outputs/$name")?
+        } else if mode == "uninstall" { fail problem("$name is not installed") }
+    }
+    if mode == "install" {
+        let versions = field(json("$tmp/evaluated")?, "resolved")
+        for i in 0..outputs.len() {
+            let out = outputs[i]
+            let name = seen[i]
+            let version = prop(versions, "root:${packages[i]}")
+            let label = if version == "" { name.clone() } else { "$name@$version" }
+            write("$stage/packages/$name", "$label\n")?
+            link_to(out, "$stage/outputs/$name")?
+            let found = false
+            if dir("$out/bin") {
+                for cmd in names("$out/bin")? {
+                    if cmd.starts_with(".") || Sys.executable(c("$out/bin/$cmd")?) == 0 { continue }
+                    if exists("$stage/bin/$cmd") { fail problem("another package provides $cmd") }
+                    link_to("../outputs/$name/bin/$cmd", "$stage/bin/$cmd")?
+                    found = true
+                }
+            }
+            if !found { fail problem("no executable commands in $name") }
+        }
+    }
+    let added: Vec<str> = []
+    let committed = false
+    defer {
+        if !committed {
+            for cmd in added.clone() { if owned(bin, base, cmd) { clean("$bin/$cmd") } }
+        }
+    }
+    for cmd in names("$stage/bin")? {
+        if !owned(bin, base, cmd) {
+            link_to("$base/bin/$cmd", "$bin/$cmd")?
+            added.push(cmd.clone())
+        }
+    }
+    ok(Sys.exchange(c(stage)?, c(base)?))?
+    committed = true
+    for cmd in names("$stage/bin")? {
+        if !exists("$base/bin/$cmd") && owned(bin, base, cmd) { remove("$bin/$cmd")? }
+    }
+    for name in seen {
+        if mode == "install" { say("installed ${read("$base/packages/$name")?.trim()}") }
+        else { say("uninstalled $name") }
+    }
+    if mode == "install" && !env("PATH").split(":").contains(bin) { log("thorn: add $bin to PATH") }
+}
+
+@derive(std.Json)
+struct Record { id: str, blob: str }
+@derive(std.Json)
+struct Cache { version: u64, prefix: str, records: Vec<Record> }
+
+fn verify(path: str) -> str needs { Machine } fails { Problem } {
+    let got = digest("$path/files")?
+    if got != read("$path/digest")?.trim() { fail problem("cache verification failed: $path") }
+    got
+}
+
+fn add_record(mut cache: Cache, dir: str, path: str) needs { Machine } fails { Problem } {
+    let id = leaf(path)
+    if path != "${cache.prefix}/$id" || id.len < 66 || !valid_hash(id[0..64]) { fail problem("invalid record $path") }
+    for r in cache.records { if r.id == id { return } }
+    let _ = verify(path)?
+    let input = read("$path/inputs.json")?
+    let deps = try { std.json.decode<Vec<str>>(input)? } catch { _ => fail problem("invalid inputs for $id") }
+    for d in deps { add_record(mut cache, dir, parent(parent(d)))? }
+    let stage = "$dir/.pack-${casket.Native.random()}"
+    let blob = Sys.pack(c(path)?, c(stage)?) ?? fail problem(Sys.error() ?? "pack failed")
+    move_to(stage, "$dir/$blob.tar.zst")?
+    cache.records.push(Record { id, blob })
+}
+
+fn pack(cfg: Config, dir: str, outputs: Vec<str>) needs { Machine } fails { Problem } {
+    mkdir(dir)?
+    let cache = Cache { version: 2, prefix: "${cfg.home}/store", records: [] }
+    for path in outputs { add_record(mut cache, dir, parent(parent(path)))? }
+    let body = std.json.encode(cache)
+    let sum = sha(body)
+    write("$dir/$sum.json", body)?
+    say(sum)
+}
+
+fn cache_file(root: str, tmp: str, dir: str, hash: str, ext: str) -> str needs { Machine } fails { Problem } {
+    if !valid_hash(hash) { fail problem("expected a SHA-256 digest") }
+    let path = "$dir/$hash.$ext"
+    if dir.starts_with("https://") {
+        if env("THORN_OFFLINE") == "1" { fail problem("offline: missing $path") }
+        ok(Sys.download(c(path)?, c("$tmp/download")?, c("$root/ca.pem")?))?
+        path = "$tmp/download"
+    }
+    if file_hash(path)? != hash { fail problem("cache digest mismatch: $path") }
+    path
+}
+
+fn restore(home: str, tmp: str, root: str, dir: str, hash: str) needs { Machine } fails { Problem } {
+    let body = read(cache_file(root, tmp, dir, hash, "json")?)?
+    let cache = try { std.json.decode<Cache>(body)? } catch { _ => fail problem("invalid cache index") }
+    if cache.version != 2 || cache.prefix != "$home/store" || cache.records.len() == 0 { fail problem("incompatible cache index or prefix") }
+    for item in cache.records {
+        let id = item.id
+        if id.len < 66 || !valid_hash(id[0..64]) || id.byte(64) != '-' || !word(id[65..id.len]) { fail problem("invalid record: $id") }
+        let path = "$home/store/$id"
+        if exists(path) { let _ = verify(path)?; continue }
+        unpack(cache_file(root, tmp, dir, item.blob, "tar.zst")?, "$tmp/new", "")?
+        let _ = verify("$tmp/new")?
+        move_to("$tmp/new", path)?
+        log("restored $id")
+    }
+}

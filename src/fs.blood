@@ -1,0 +1,115 @@
+namespace thorn;
+
+fn env(key: str) -> str needs { std.sys.Env } { std.sys.Env.var(key) ?? "" }
+fn say(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("$text\n") }
+fn log(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+fn kind(path: str) -> std.sys.FileKind needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.kind } catch { _ => std.sys.FileKind.Other }
+}
+
+fn dir(path: str) -> bool needs { std.sys.Fs } { kind(path) == std.sys.FileKind.Dir }
+fn mkdir(path: str) needs { std.sys.Fs } fails { Problem } {
+    try { std.sys.Fs.make_dir_all(path)? } catch { _ => fail problem("cannot create $path") }
+}
+
+fn move_to(from: str, to: str) needs { Machine } fails { Problem } {
+    // Moving a sealed directory across parents also changes its '..' entry.
+    let sealed = dir(from) && ((try { std.sys.Fs.stat(from)?.mode } catch { _ => 0u16 }) & 128u16) == 0u16
+    if sealed { let _ = try casket.CopySys.chmod(c(from)?, 493u32) }
+    try { std.sys.Fs.rename(from, to)? } catch { _ => fail problem("rename $from to $to") }
+    if sealed { let _ = try casket.CopySys.chmod(c(to)?, 365u32) }
+}
+
+fn names(path: str) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+    let files = try { std.sys.Fs.list(path)? } catch { _ => fail problem("cannot list $path") }
+    let out: Vec<str> = []
+    for e in files { out.push(e.name.clone()) }
+    out.sort_by_key(|s: str| -> str { s.clone() })
+    out
+}
+
+fn absolute(path: str) -> str needs { Machine } fails { Problem } {
+    Sys.resolve(c(path)?) ?? fail problem("missing path: $path")
+}
+
+fn leaf(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len()-1].clone()
+}
+
+fn remove(path: str) needs { Machine } fails { Problem } { ok(Sys.remove(c(path)?))? }
+fn clean(path: str) needs { Machine } {
+    try { remove(path)? } catch { Problem { message } => log(message) }
+}
+
+fn copy(src: str, dst: str) needs { Machine } fails { Problem } { ok(Sys.copy(c(src)?, c(dst)?))? }
+fn seal(path: str) needs { Machine } fails { Problem } { ok(Sys.seal(c(path)?))? }
+fn link_to(src: str, dst: str) needs { Machine } fails { Problem } { ok(Sys.link(c(src)?, c(dst)?))? }
+fn file_hash(path: str) -> str needs { Machine } fails { Problem } {
+    Sys.sha(c(path)?) ?? fail problem(Sys.error() ?? "hash failed")
+}
+
+fn unpack(path: str, dst: str, prefix: str) needs { Machine } fails { Problem } {
+    mkdir(dst)?
+    ok(Sys.unpack(c(path)?, c(dst)?, c(prefix)?))?
+}
+
+fn temp(home: str) -> str needs { Machine } fails { Problem } {
+    let path = "$home/tmp/run-${casket.Native.random()}-${casket.Native.random()}"
+    try { std.sys.Fs.create_dir_mode(path, 448u32)? } catch { _ => fail problem("cannot create $path") }
+    path
+}
+
+fn runtime(home: str, tmp: str) -> str needs { Machine } fails { Problem } {
+    let path = "$home/runtime/${Sys.assets() ?? ""}"
+    if !dir(path) {
+        mkdir("$home/runtime")?
+        unpack("", "$tmp/runtime", "")?
+        seal("$tmp/runtime")?
+        move_to("$tmp/runtime", path)?
+    }
+    path
+}
+
+fn object() -> std.json.Value { std.json.object().finish() }
+fn field(obj: std.json.Value, key: str) -> std.json.Value { obj.get(key) ?? std.json.Value.Null }
+fn string(v: std.json.Value) -> str { if v is .Str { value } { return value.clone() }; "" }
+fn prop(obj: std.json.Value, key: str) -> str { string(field(obj, key)) }
+fn text(s: str) -> std.json.Value { std.json.Value.Str { value: s.clone() } }
+fn set(obj: std.json.Value, key: str, v: std.json.Value) -> std.json.Value {
+    let b = std.json.object()
+    if obj is .Object { keys, values } {
+        for i in 0..keys.len() { if keys.get(i) != key { b.add(keys.get(i), values.get(i)) } }
+    }
+    b.add(key, v)
+    b.finish()
+}
+
+fn json(path: str) -> std.json.Value needs { std.sys.Fs } fails { Problem } {
+    let s = read(path)?
+    try { std.json.decode<std.json.Value>(s)? } catch { _ => fail problem("invalid JSON: $path") }
+}
+
+fn pin(cfg: Config, section: str, key: str) -> std.json.Value needs { std.sys.Fs } fails { Problem } {
+    field(field(json("${cfg.tmp}/lock")?, section), key)
+}
+
+fn record(cfg: Config, section: str, key: str, value: std.json.Value) needs { std.sys.Fs } fails { Problem } {
+    let lock = "${cfg.tmp}/lock"
+    let old = json(lock)?
+    write(lock, std.json.encode(set(old, section, set(field(old, section), key, value))))?
+}
+
+fn module_scope(cfg: Config, path: str) -> str {
+    let prefix = "${cfg.home}/git/"
+    if path.starts_with(prefix) { let parts = path[prefix.len..path.len].clone().split("/"); return parts[0].clone() }
+    "root"
+}
+
+fn updating(cfg: Config, address: str) -> bool needs { std.sys.Fs } fails { Problem } {
+    if cfg.mode != "update" { return false }
+    if cfg.only != "" && cfg.only != address && cfg.only != address.split("@")[0] { return false }
+    write("${cfg.tmp}/updated", "")?
+    true
+}

@@ -78,6 +78,11 @@ function evaluate(id, platform, redirects, config) {
       if ((spec.script !== undefined) === (spec.run !== undefined)) throw new Error("expected exactly one of script or run")
       return declare(id, platform, spec)
     },
+    unpack(spec) {
+      checkKeys(spec, ["name","version","archives","links","sysroot","requires"])
+      if (platform !== "linux-amd64") throw new Error("no archive for " + platform)
+      return declare(id, platform, spec)
+    },
     compose(files) {
       return declare(id, platform, { name: "layout", files })
     },
@@ -132,7 +137,17 @@ function finish(entry, platform) {
     function entries(obj) {
       return Object.keys(obj).sort().map(name => ({ name, value: arg(obj[name]) }))
     }
-    const tools = (spec.tools ?? []).map(tool => typeof tool === "string" ? arg(tool) : arg(tool.path("bin")))
+    const tools = []
+    const included = new Set()
+    function addTool(tool) {
+      if (included.has(tool)) return
+      const dep = packages.get(tool)
+      if (!dep) throw new Error("tools must contain packages only; use thorn.import()")
+      included.add(tool)
+      for (const requirement of dep.spec.requires ?? []) addTool(requirement)
+      tools.push({ input: arg(tool.path()).input, sysroot: dep.spec.sysroot ?? false })
+    }
+    for (const tool of spec.tools ?? []) addTool(tool)
     const env = entries(spec.env ?? {})
     const files = entries(spec.files ?? {})
     const argv = (spec.run ?? []).map(arg)
@@ -147,6 +162,7 @@ function finish(entry, platform) {
     const { checksums = "", ...material } = source
     const step = steps.length
     steps.push({ module, inputs, checksums, version: def.version ?? spec.version ?? "", action: {
+      archives: spec.archives ?? [], links: entries(spec.links ?? {}),
       name: spec.name, platform, runsOn: spec.runsOn ?? platform, outputs, source: material,
       vendor: spec.vendor ?? "", script: spec.script ?? "", argv, tools, env, files,
     } })
