@@ -12,12 +12,27 @@ fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>
     let stage = "$tmp/profile"
     if mode == "list" {
         if packages.len() != 0 { fail problem("usage: thorn list") }
-        if dir("$base/packages") {
-            for name in names("$base/packages")? { say(read("$base/packages/$name")?.trim()) }
+        let packages_dir = "$base/packages"
+        let installed: Vec<str> = if dir(packages_dir) { names(packages_dir)? } else { [] }
+        if terminal(1) {
+            if installed.len() == 0 {
+                say("  No packages installed.\n  ${ink(color(1),"36","thorn install node@lts")}")
+                return
+            }
+            heading("Installed","~/.local/bin")
         }
+        for name in installed {
+            let spec = read("$packages_dir/$name")?.trim()
+            let parts = spec.split("@")
+            if terminal(1) {
+                let version = if parts.len() == 2 { parts[1].clone() } else { "" }
+                say("    ${ink(color(1),"36",pad(name,16))}$version")
+            } else { say(spec) }
+        }
+        if terminal(1) { say("") }
         return
     }
-    if packages.len() == 0 || (mode == "install" && packages.len() != outputs.len()) { fail problem("expected a package") }
+    if packages.len() == 0 || (mode == "install" && packages.len() != outputs.len()) { fail problem("expected a package; try thorn help $mode") }
     mkdir(bin)?
     mkdir("$base/packages")?
     mkdir("$base/bin")?
@@ -78,7 +93,17 @@ fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>
         if !exists("$base/bin/$cmd") && owned(bin, base, cmd) { remove("$bin/$cmd")? }
     }
     for name in seen {
-        if mode == "install" { say("installed ${read("$base/packages/$name")?.trim()}") }
+        if mode == "install" {
+            let spec = read("$base/packages/$name")?.trim()
+            if terminal(1) {
+                let old = "$stage/packages/$name"
+                if exists(old) {
+                    let previous = read(old)?.trim()
+                    if previous == spec { event(1,"·","2","current",spec) }
+                    else { event(1,"↔","36","switched","$previous → $spec") }
+                } else { event(1,"+","32","installed",spec) }
+            } else { say("installed $spec") }
+        } else if terminal(1) { event(1,"−","33","removed",name) }
         else { say("uninstalled $name") }
     }
     if mode == "install" && !env("PATH").split(":").contains(bin) { log("thorn: add $bin to PATH") }
@@ -104,6 +129,7 @@ fn add_record(mut cache: Cache, dir: str, path: str) needs { Machine } fails { P
     let deps = try { std.json.decode<Vec<str>>(input)? } catch { _ => fail problem("invalid inputs for $id") }
     for d in deps { add_record(mut cache, dir, parent(parent(d)))? }
     let stage = "$dir/.pack-${casket.Native.random()}"
+    if terminal(2) { progress("pack", id[65..id.len]) }
     let blob = Sys.pack(c(path)?, c(stage)?) ?? fail problem(Sys.error() ?? "pack failed")
     move_to(stage, "$dir/$blob.tar.zst")?
     cache.records.push(Record { id, blob })
@@ -113,9 +139,15 @@ fn pack(cfg: Config, dir: str, outputs: Vec<str>) needs { Machine } fails { Prob
     mkdir(dir)?
     let cache = Cache { version: 2, prefix: "${cfg.home}/store", records: [] }
     for path in outputs { add_record(mut cache, dir, parent(parent(path)))? }
+    clear_progress()
     let body = std.json.encode(cache)
     let sum = sha(body)
     write("$dir/$sum.json", body)?
+    if terminal(1) {
+        let count = cache.records.len()
+        let size = if count == 1 { "1 entry" } else { "$count entries" }
+        event(1,"✓","32","packed","$size in $dir")
+    }
     say(sum)
 }
 
@@ -135,14 +167,19 @@ fn restore(home: str, tmp: str, root: str, dir: str, hash: str) needs { Machine 
     let body = read(cache_file(root, tmp, dir, hash, "json")?)?
     let cache = try { std.json.decode<Cache>(body)? } catch { _ => fail problem("invalid cache index") }
     if cache.version != 2 || cache.prefix != "$home/store" || cache.records.len() == 0 { fail problem("incompatible cache index or prefix") }
+    let count: u64 = 0
     for item in cache.records {
         let id = item.id
         if id.len < 66 || !valid_hash(id[0..64]) || id.byte(64) != '-' || !word(id[65..id.len]) { fail problem("invalid record: $id") }
         let path = "$home/store/$id"
         if exists(path) { let _ = verify(path)?; continue }
+        if terminal(2) { progress("restore", id[65..id.len]) }
         unpack(cache_file(root, tmp, dir, item.blob, "tar.zst")?, "$tmp/new", "")?
         let _ = verify("$tmp/new")?
         move_to("$tmp/new", path)?
-        log("restored $id")
+        count += 1
+        if !terminal(2) { log("restored $id") }
     }
+    clear_progress()
+    if terminal(2) { event(2,"✓","32","restored","$count new · ${cache.records.len()-count} cached") }
 }

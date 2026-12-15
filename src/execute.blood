@@ -1,6 +1,6 @@
 namespace thorn;
 
-struct Built { dest: str, outputs: Vec<str>, digest: str }
+struct Built { dest: str, outputs: Vec<str>, digest: str, reused: bool }
 
 fn reference(b: Built, slot: str) -> str fails { Problem } {
     for output in b.outputs {
@@ -54,11 +54,14 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
     let dest = "${cfg.home}/store/$key-${a.name}"
     let short = key[0..12].clone()
     let sum = ""
-    if exists(dest) {
+    let reused = exists(dest)
+    if reused {
         sum = verify(dest)?
-        log("reuse ${a.name} $short")
+        if !terminal(2) { log("reuse ${label(s)} $short") }
+        else if env("THORN_VERBOSE") == "1" { event(2,"·","2","reuse","${label(s)}  $short") }
     } else {
-        log("build ${a.name} $short")
+        if a.archives.len() > 0 { progress("unpack",label(s)) }
+        else if a.files.len() > 0 { progress("compose",label(s)) }
         let result = "$work/result"
         if a.files.len() != 0 { assemble(a, refs, result)? }
         else if a.archives.len() != 0 {
@@ -70,7 +73,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
             if src.url != "" { unpack(fetch(cfg, src.url, src.sha256)?, "$work/src", "*")? }
             if a.vendor == "cargo" { vendor(cfg, "$work/src")? }
             let action = job(cfg, a, work, refs, "$dest/files", "$work/src")?
-            log("running build script for ${a.name}")
+            progress("build",label(s))
             sandbox(action, work)?
             for slot in a.outputs { move_to("$result/output_$slot", "$result/$slot")? }
         }
@@ -84,17 +87,18 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
         write("$record/digest", "$sum\n")?
         move_to(record, dest)?
     }
-    Built { dest: "$dest/files", outputs: a.outputs.clone(), digest: sum }
+    Built { dest: "$dest/files", outputs: a.outputs.clone(), digest: sum, reused }
 }
 
-fn explain(p: Plan, id: u64, wanted: str, prefix: str) needs { std.sys.Stdio } fails { Problem } {
+fn explain(p: Plan, id: u64, wanted: str, prefix: str) needs { Machine } fails { Problem } {
     if id >= p.steps.len() { fail problem("invalid graph") }
     let s = p.steps[id]
     let name = s.action.name
-    if name == wanted { say("$prefix$name"); return }
+    if name == wanted { say("$prefix${ink(color(1),"36",name)}"); return }
     for input in s.inputs {
         if input.step >= id { fail problem("invalid graph") }
-        explain(p, input.step, wanted, "$prefix$name -> ")?
+        let arrow = if terminal(1) { ink(color(1),"2"," → ") } else { " -> " }
+        explain(p, input.step, wanted, "$prefix$name$arrow")?
     }
 }
 
@@ -114,23 +118,31 @@ fn execute(cfg: Config, modules: Vec<str>, plan: str, wanted: str) -> Vec<str> n
             let _ = git_module(cfg, modules[s.module], src.git, "source", false)?
         }
     }
+    clear_progress()
     if cfg.mode == "lock" || cfg.mode == "update" || cfg.mode == "install" {
         write("${cfg.tmp}/evaluated", plan)?
         if cfg.mode != "install" { return [] }
     }
+    if cfg.mode == "plan" && !cfg.raw && terminal(1) { show_plan(p); return [] }
     if cfg.mode == "plan" { let body = std.json.encode(p); say(std.json.format_pretty(body) ?? body.clone()); return [] }
     if cfg.mode == "why" {
         let found = false
         for s in p.steps { if s.action.name == wanted { found = true } }
-        if !found { fail problem("$wanted is not in this graph") }
+        if !found { fail problem("$wanted is not in this graph; try thorn plan") }
         for id in p.roots { explain(p, id, wanted, "")? }
         return []
     }
     let built: Vec<Built> = []
+    let reused: u64 = 0
     for i in 0..p.steps.len() {
-        let b = build_step(cfg, modules, p.steps[i], built, i)?
+        if color(2) && env("THORN_VERBOSE") != "1" { progress("check","${label(p.steps[i])}  ${i+1}/${p.steps.len()}") }
+        let b = try { build_step(cfg, modules, p.steps[i], built, i)? } catch {
+            Problem { message } => fail problem("${label(p.steps[i])}: $message"),
+        }
+        if b.reused { reused += 1 }
         built.push(b)
     }
+    clear_progress()
     let lines: Vec<str> = []
     for id in p.roots {
         if id >= built.len() { fail problem("unknown root") }
@@ -142,5 +154,34 @@ fn execute(cfg: Config, modules: Vec<str>, plan: str, wanted: str) -> Vec<str> n
             lines.push(reference(b, slot)?)
         }
     }
+    if cfg.mode == "shell" || cfg.mode == "run" { lines = command_dirs(lines)? }
+    if terminal(2) && (cfg.mode == "run" || cfg.mode == "shell" || cfg.mode == "build") {
+        let summary = if reused == built.len() { "cached" } else if reused == 0 { "${built.len()} built" } else { "${built.len()-reused} built · $reused cached" }
+        let labels: Vec<str> = []
+        for id in p.roots {
+            labels.push(label(p.steps[id]))
+        }
+        let shell = cfg.mode == "shell"
+        let status = if shell { "shell" } else { "ready" }
+        let note = if shell { "$summary · exit to leave" } else { summary.clone() }
+        event(2,"✓","32",status,"${std.text.join(labels,", ")}  ${ink(color(2),"2",note)}")
+    }
     lines
+}
+
+fn command_dirs(outputs: Vec<str>) -> Vec<str> needs { Machine } fails { Problem } {
+    let dirs: Vec<str> = []
+    let commands: Vec<str> = []
+    for out in outputs {
+        let bin = "$out/bin"
+        if !dir(bin) { fail problem("no bin directory: $bin") }
+        if dirs.contains(bin) { continue }
+        for name in names(bin)? {
+            if Sys.executable(c("$bin/$name")?) == 0 { continue }
+            if commands.contains(name) { fail problem("ambiguous command $name; select only one package that provides it") }
+            commands.push(name.clone())
+        }
+        dirs.push(bin)
+    }
+    dirs
 }

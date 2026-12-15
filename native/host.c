@@ -6,6 +6,7 @@
 #include <git2.h>
 #include <openssl/evp.h>
 #include <sys/file.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <fts.h>
@@ -38,12 +39,37 @@ static int fail(const char *fmt, ...) {
     return -1;
 }
 const char *thorn_error(void) { return error; }
+// One transient line on stderr. Never wrap it: the next update only clears one line.
+static volatile sig_atomic_t active;
+void thorn_status(const char *s, size_t n) {
+    if (active)
+        fputs("\r\033[K", stderr);
+    active = n != 0;
+    if (!active) return;
+    struct winsize size = {0};
+    ioctl(2, TIOCGWINSZ, &size);
+    unsigned cols = size.ws_col ? size.ws_col : 80;
+    if (cols > 28) cols -= 13; // Reserve room for the elapsed time.
+    // The only escape sequences emitted by the renderer are SGR.
+    unsigned width = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] == '\033') {
+            size_t start = i;
+            while (i < n && s[i] != 'm') i++;
+            if (i < n) fwrite(s + start, 1, i - start + 1, stderr);
+        } else {
+            if ((s[i] & 0xc0) != 0x80 && ++width >= cols) break;
+            fputc(s[i], stderr);
+        }
+    }
+    fputs("\033[0m", stderr);
+}
 int thorn_lock(const char *path) {
     int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (fd < 0)
         return fail("%s: %s", path, strerror(errno));
     if (flock(fd, LOCK_EX | LOCK_NB)) {
-        fputs("thorn: waiting for another Thorn process to release the store lock\n", stderr);
+        fputs("  …  waiting    another Thorn process is using the store\n", stderr);
         if (flock(fd, LOCK_EX)) {
             close(fd);
             return fail("locking %s", path);
@@ -140,11 +166,27 @@ int thorn_download(const char *url, const char *dst, const char *ca) {
 // Casket inherits stdout and stderr. Keep the command's stdout machine-readable,
 // and retain the tail of a failed build without buffering compiler output in RAM.
 static int console[2] = {-1, -1};
+static volatile sig_atomic_t elapsed;
 static void pulse(int signum) {
     int saved = errno;
-    static const char msg[] = "thorn: build still running\n";
-    if (console[1] >= 0)
-        (void)write(console[1], msg, sizeof msg - 1);
+    elapsed += 10;
+    char msg[] = "  …  building   000000s elapsed\n";
+    char *p = msg + sizeof(msg) - sizeof("s elapsed\n");
+    unsigned value = elapsed;
+    for (int i = 0; i < 6; i++) {
+        *--p = value ? '0' + value % 10 : ' ';
+        value /= 10;
+    }
+    if (console[1] >= 0) {
+        if (active) {
+            while (*p == ' ') p++;
+            (void)write(console[1], "\033[s  ·  ", sizeof("\033[s  ·  ") - 1);
+            (void)write(console[1], p, msg + sizeof(msg) - sizeof(" elapsed\n") - p);
+            (void)write(console[1], "\033[u", 3);
+        } else {
+            (void)write(console[1], msg, sizeof msg - 1);
+        }
+    }
     alarm(10);
     errno = saved;
 }
@@ -157,6 +199,7 @@ int thorn_log(const char *path) {
     dup2(fd, 1);
     dup2(fd, 2);
     close(fd);
+    elapsed = 0;
     signal(SIGALRM, pulse);
     alarm(10);
     return 0;
@@ -164,6 +207,7 @@ int thorn_log(const char *path) {
 int thorn_endlog(int failed) {
     alarm(0);
     if (failed) {
+        if (active) { (void)write(console[1], "\r\033[K", 4); active = 0; }
         off_t end = lseek(2, 0, SEEK_END);
         char buf[4096];
         ssize_t n = pread(2, buf, sizeof buf, end > 4096 ? end - 4096 : 0);

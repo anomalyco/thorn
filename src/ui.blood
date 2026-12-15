@@ -1,0 +1,199 @@
+namespace thorn;
+
+/// Use the terminal's own palette. stdout and stderr may be redirected independently.
+fn terminal(fd: i32) -> bool needs { Machine } {
+    std.sys.Stdio.is_tty(fd) && env("TERM") != "dumb"
+}
+
+fn color(fd: i32) -> bool needs { Machine } {
+    terminal(fd) && env("NO_COLOR") == ""
+}
+
+fn ink(on: bool, code: str, value: str) -> str {
+    if on { "\x1b[${code}m$value\x1b[0m" } else { value.clone() }
+}
+
+fn pad(value: str, width: u64) -> str {
+    if value.len >= width { return "$value " }
+    "$value${std.text.repeat(" ", width-value.len)}"
+}
+
+fn heading(title: str, detail: str) needs { Machine } {
+    let on = color(1)
+    say("\n  ${ink(on,"1",title)}  ${ink(on,"2",detail)}\n")
+}
+
+fn event(fd: i32, symbol: str, tone: str, verb: str, value: str) needs { Machine } {
+    let on = color(fd)
+    let row = "  ${ink(on,tone,symbol)}  ${pad(verb,11)}$value"
+    if fd == 1 { say(row) } else { log(row) }
+}
+
+fn progress(verb: str, value: str) needs { Machine } {
+    let on = color(2)
+    if on && env("THORN_VERBOSE") != "1" {
+        let row = "  ${ink(on,"36","›")}  ${pad(verb,11)}$value"
+        Sys.status(std.bytes.of_str(row))
+    } else if terminal(2) { event(2,"›","36",verb,value) }
+    else { log("$verb $value") }
+}
+
+fn clear_progress() needs { Machine } { Sys.status(std.bytes.of_str("")) }
+
+fn report(message: str) needs { Machine } {
+    clear_progress()
+    let on = color(2)
+    let pieces = message.splitn("; ", 2)
+    let hint = if pieces.len() == 2 { pieces[1].clone() } else { "" }
+    if message.ends_with("is not installed") { hint = "see installed packages with thorn list" }
+    else if message.contains("offline:") { hint = "unset THORN_OFFLINE to allow downloads" }
+    if !terminal(2) { log("thorn: $message"); return }
+    log("  ${ink(on,"1;31","error")}  ${pieces[0]}")
+    if hint != "" { log("         ${ink(on,"36",hint)}") }
+}
+
+/// A command's short description is shared between the overview and its own help.
+struct Guide { group: str, name: str, summary: str, usage: str, detail: str, examples: Vec<str> }
+
+fn guides() -> Vec<Guide> {
+    [
+        Guide { group:"Environments", name:"run", summary:"Run one command and exit",
+            usage:"[package… | file.js] -- command [args…]",
+            detail:"Everything after -- goes to the command, including flags.\nWithout a package or file, use the current project.",
+            examples:["node@25 -- node --version", "-- node test.js"] },
+        Guide { group:"Environments", name:"shell", summary:"Open a temporary shell",
+            usage:"[package… | file.js]", detail:"Use the current project or name the packages you need.\nType exit to return to your usual shell.",
+            examples:["postgres node@25", ""] },
+        Guide { group:"Environments", name:"versions", summary:"Find releases and aliases",
+            usage:"name [--all]", detail:"Browse recent releases, grouped by major for long lists.\n--all  Show every release. Pipes always get the full list.",
+            examples:["node", "node --all"] },
+        Guide { group:"Packages", name:"install", summary:"Install or switch a package",
+            usage:"name[@version]…", detail:"Link commands into ~/.local/bin for your user.\nInstalling a new version replaces the previous selection.",
+            examples:["postgres node@25", "node@lts"] },
+        Guide { group:"Packages", name:"list", summary:"Show installed versions",
+            usage:"", detail:"List packages installed for your user in this store.", examples:[""] },
+        Guide { group:"Packages", name:"uninstall", summary:"Remove installed commands",
+            usage:"name…", detail:"Remove links from ~/.local/bin. Cached builds stay available.",
+            examples:["node", "postgres ripgrep"] },
+        Guide { group:"Project", name:"plan", summary:"Inspect the build graph",
+            usage:"[file.js | package…] [--json]", detail:"Show inputs in build order without building them.\n--json  Print the full plan. Pipes always get JSON.",
+            examples:["", "node@25 --json"] },
+        Guide { group:"Project", name:"build", summary:"Build and print output paths",
+            usage:"[file.js | package…] [--platform target]", detail:"Build the selected outputs or reuse verified store entries.\n--platform  Set the target, for example linux-arm64.",
+            examples:["", "package.js --platform linux-arm64"] },
+        Guide { group:"Project", name:"why", summary:"Trace a dependency to its root",
+            usage:"name [file.js]", detail:"Show each path from a project output to the named input.",
+            examples:["gcc", "greeting package.js"] },
+        Guide { group:"Project", name:"lock", summary:"Pin project inputs",
+            usage:"[file.js]", detail:"Record exact versions, recipe snapshots and source digests\nin thorn.lock. Commit it with your project.",
+            examples:["", "project.js"] },
+        Guide { group:"Project", name:"update", summary:"Refresh locked inputs",
+            usage:"[file.js] [--only address]", detail:"Update within the versions requested by your project.\n--only  Refresh just one package or import address.",
+            examples:["--only node", ""] },
+        Guide { group:"Cache", name:"pack", summary:"Export builds to a directory",
+            usage:"directory [file.js | package…]", detail:"Write verified builds and their dependencies to a cache.\nThe printed SHA-256 identifies the cache index.",
+            examples:["./cache project.js"] },
+        Guide { group:"Cache", name:"restore", summary:"Import a verified cache",
+            usage:"directory-or-url sha256", detail:"Use a local directory or HTTPS URL and a trusted digest.\nThe store path must match the original machine.",
+            examples:["./cache \"${"$"}digest\""] },
+    ]
+}
+
+/// Only suggest a command when there is a single nearby spelling.
+fn near(a: str, b: str) -> bool {
+    if a.len < 3 || a.len > b.len + 1 || b.len > a.len + 1 { return false }
+    for j in 0..a.len { if a.byte(j) >= 128 { return false } }
+    let i: u64 = 0
+    while i < a.len && i < b.len && a.byte(i) == b.byte(i) { i += 1 }
+    if i == a.len || i == b.len { return true }
+    if a.len > b.len { return a[i+1..a.len] == b[i..b.len] }
+    if b.len > a.len { return a[i..a.len] == b[i+1..b.len] }
+    if a[i+1..a.len] == b[i+1..b.len] { return true }
+    i+1 < a.len && a.byte(i) == b.byte(i+1) && a.byte(i+1) == b.byte(i) && a[i+2..a.len] == b[i+2..b.len]
+}
+
+fn unknown(mode: str) -> Problem {
+    let matches: Vec<str> = []
+    for guide in guides() {
+        if near(mode,guide.name) { matches.push(guide.name.clone()) }
+    }
+    let hint = if matches.len() == 1 { "did you mean thorn ${matches[0]}?" } else { "try thorn --help" }
+    problem("unknown command: $mode; $hint")
+}
+fn help(topic: str) needs { Machine } fails { Problem } {
+    let on = color(1)
+    if topic == "" || topic == "help" {
+        heading("thorn", Sys.version() ?? "")
+        say("  ${ink(on,"36","thorn")} <command> ${ink(on,"2","[arguments]")}")
+        let group = ""
+        for g in guides() {
+            if group != g.group {
+                group = g.group.clone()
+                say("\n  ${ink(on,"1",group)}")
+            }
+            say("    ${ink(on,"36",pad(g.name,13))}${g.summary}")
+        }
+        say("\n  ${ink(on,"2","Try")}   thorn shell postgres node@25")
+        say("  ${ink(on,"2","Help")}  thorn help <command>    -h, --help    -V, --version\n")
+        return
+    }
+    for g in guides() {
+        if g.name != topic { continue }
+        heading("thorn $topic",g.summary)
+        let usage = "thorn $topic ${g.usage}"
+        say("  ${ink(on,"36",usage.trim())}\n")
+        for line in g.detail.split("\n") { say("  $line") }
+        say("\n  ${ink(on,"1","Examples")}")
+        for args in g.examples {
+            let example = "thorn $topic $args"
+            say("    ${ink(on,"2","›")} ${example.trim()}")
+        }
+        say("")
+        return
+    }
+    fail unknown(topic)
+}
+
+fn label(step: Step) -> str {
+    if step.version == "" { step.action.name.clone() } else { "${step.action.name}@${step.version}" }
+}
+
+fn show_plan(p: Plan) needs { Machine } {
+    let on = color(1)
+    let count = p.steps.len()
+    heading("Build plan", if count == 1 { "1 step" } else { "$count steps" })
+    for i in 0..count {
+        let step = p.steps[i]
+        let a = step.action
+        let kind = if a.files.len() > 0 { "compose" } else if a.archives.len() > 0 { "unpack" } else { "build" }
+        let root = p.roots.contains(i)
+        let mark = if root { ink(on,"36","◆") } else { ink(on,"2","·") }
+        let name = ink(on && root,"1",label(step))
+        let target = if root { "  ${ink(on,"2",a.platform)}" } else { "" }
+        say("  $mark  ${ink(on,"2",pad(kind,9))}$name$target")
+    }
+    say("\n  ${ink(on,"2","◆ output    · input    --json for details")}\n")
+}
+
+/// Only print version changes, never the internal registry keys or bundle hashes.
+fn lock_result(path: str, previous: str, current: str, mode: str) needs { Machine } {
+    if !terminal(1) { say(path); return }
+    let old = std.json.decode<std.json.Value>(previous) ?? object()
+    let new = std.json.decode<std.json.Value>(current) ?? object()
+    let pins = field(new,"packages")
+    let changed = previous == "" || std.json.encode(old) != std.json.encode(new)
+    let verb = if !changed { "current" } else if mode == "lock" { "locked" } else { "updated" }
+    let target = if parent(path) == (Sys.resolve(c".") ?? "") { "thorn.lock" } else { path.clone() }
+    event(1,"✓","32",verb,target)
+    if pins is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let key = keys.get(i)
+            if !key.starts_with("root:") { continue }
+            let before = prop(field(field(old,"packages"), key),"version")
+            let after = prop(values.get(i),"version")
+            if before == "" || after == "" || before == after { continue }
+            let spec = key[5..key.len].clone()
+            say("     ${pad(spec,11)}${ink(color(1),"2",before)} → ${ink(color(1),"36",after)}")
+        }
+    }
+}

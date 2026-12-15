@@ -13,6 +13,7 @@ struct Config {
     locked: bool
     transient: bool
     offline: bool
+    raw: bool
 }
 
 fn main() -> u8 {
@@ -24,22 +25,35 @@ fn main() -> u8 {
             cli()?
             0u8
         } catch {
-            Problem { message } => { log("thorn: $message"); 1u8 },
+            Problem { message } => { report(message); 1u8 },
         }
     }
 }
 
 fn cli() needs { Machine, ps.Host, ps.Secrets } fails { Problem } {
     let mode = std.sys.Env.arg(0) ?? "--help"
-    if mode == "--help" || mode == "-h" {
-        say("usage: thorn plan|build|lock|update|shell [recipe.js] [--platform linux-arm64]")
-        say("       thorn shell [package ...] | thorn run [recipe.js | package ...] -- command [args...]")
-        say("       thorn install NAME[@VERSION] ... | thorn list | thorn uninstall NAME ...")
-        say("       thorn versions NAME | thorn why NAME [recipe.js] | thorn update [recipe.js] --only ADDRESS")
-        say("       thorn pack DIR [recipe.js] | thorn restore DIR INDEX_SHA256")
+    if mode == "--help" || mode == "-h" || mode == "help" {
+        help(std.sys.Env.arg(1) ?? "")?
         return
     }
     if mode == "-V" || mode == "--version" { say("thorn ${Sys.version() ?? ""}"); return }
+    let known = false
+    for guide in guides() { if guide.name == mode { known = true } }
+    if !known { fail unknown(mode) }
+    let args: Vec<str> = []
+    let i: u64 = 1
+    let flags = true
+    let raw = false
+    let all = false
+    while std.sys.Env.arg(i) is .Some { value } {
+        i += 1
+        if value == "--" { flags = false }
+        if flags && (value == "-h" || value == "--help") { help(mode)?; return }
+        if flags && mode == "plan" && value == "--json" { raw = true; continue }
+        if flags && mode == "versions" && value == "--all" { all = true; continue }
+        args.push(value.clone())
+    }
+    if mode == "versions" && args.len() != 1 { fail problem("expected one package; try thorn versions node") }
     let user = env("HOME")
     if user == "" && (env("THORN_HOME") == "" || mode == "install" || mode == "uninstall") { fail problem("HOME is not set") }
     let data = std.sys.Env.var("XDG_DATA_HOME") ?? "$user/.local/share"
@@ -55,20 +69,15 @@ fn cli() needs { Machine, ps.Host, ps.Secrets } fails { Problem } {
     defer { if exists(tmp) { clean(tmp) } }
     let root = runtime(home, tmp)?
     let registry = std.sys.Env.var("THORN_REGISTRY") ?? "$root/registry"
-    if mode == "versions" { versions(registry, std.sys.Env.arg(1) ?? "")?; return }
-    let args: Vec<str> = []
-    let i: u64 = 1
-    while std.sys.Env.arg(i) is .Some { value } { args.push(value.clone()); i += 1 }
+    if mode == "versions" { versions(registry, args[0], all)?; return }
     if mode == "list" || mode == "uninstall" { profile(home, tmp, mode, args, [])?; return }
     if mode == "restore" {
-        if args.len() != 2 { fail problem("expected cache and index digest") }
+        if args.len() != 2 { fail problem("expected cache and index digest; try thorn help restore") }
         restore(home, tmp, root, args[0], args[1])?
         return
     }
-    let modes: Vec<str> = ["build", "plan", "why", "shell", "run", "lock", "update", "install", "pack"]
-    if !modes.contains(mode) { fail problem("unknown command: $mode") }
     let first = mode == "why" || mode == "pack"
-    if first && args.len() == 0 { fail problem("missing argument for $mode") }
+    if first && args.len() == 0 { fail problem("missing argument for $mode; try thorn help $mode") }
     let key = if first { args[0].clone() } else { "" }
     let packages: Vec<str> = []
     let command: Vec<str> = []
@@ -90,11 +99,11 @@ fn cli() needs { Machine, ps.Host, ps.Secrets } fails { Problem } {
         } else if named(a) && (mode == "install" || kind(a) != std.sys.FileKind.File) {
             packages.push(a.clone())
         } else if entry == "" && mode != "install" && !a.starts_with("-") { entry = a.clone() }
-        else { fail problem("unexpected argument $a") }
+        else { fail problem("unexpected argument $a; try thorn help $mode") }
     }
-    if mode == "run" && command.len() == 0 { fail problem("expected -- command") }
+    if mode == "run" && command.len() == 0 { fail problem("expected -- command; try thorn run node -- node --version") }
     let transient = packages.len() > 0
-    if mode == "install" && !transient { fail problem("expected a package name") }
+    if mode == "install" && !transient { fail problem("expected a package name; try thorn install node@lts") }
     let project = absolute(".")?
     if transient {
         if entry != "" { fail problem("choose a recipe or a list of packages") }
@@ -110,17 +119,19 @@ fn cli() needs { Machine, ps.Host, ps.Secrets } fails { Problem } {
         write(entry, source)?
     } else {
         if entry == "" { entry = if exists("project.js") { "project.js" } else if exists("thorn.js") { "thorn.js" } else { "package.js" } }
+        if !exists(entry) && entry == "package.js" { fail problem("no recipe in this directory; pass a package or create thorn.js") }
         entry = absolute(entry)?
         project = parent(entry)
     }
     let lock = "$project/thorn.lock"
     let locked = exists(lock)
-    let cfg = Config { root: root.clone(), home: home.clone(), tmp: tmp.clone(), mode: mode.clone(), platform, registry: absolute(registry)?, only: only.clone(), locked, transient, offline: env("THORN_OFFLINE") == "1" }
-    write("$tmp/lock", if locked { read(lock)? } else { "{\"version\":1,\"imports\":{}}" })?
-    if mode == "shell" { log("resolving ${if transient { std.text.join(packages," ") } else { leaf(entry) }}") }
+    let cfg = Config { root: root.clone(), home: home.clone(), tmp: tmp.clone(), mode: mode.clone(), platform, registry: absolute(registry)?, only: only.clone(), locked, transient, raw, offline: env("THORN_OFFLINE") == "1" }
+    let previous = if locked { read(lock)? } else { "" }
+    write("$tmp/lock", if locked { previous.clone() } else { "{\"version\":1,\"imports\":{}}" })?
+    if mode == "shell" || (terminal(2) && !raw) { progress("resolve", if transient { std.text.join(packages," ") } else { leaf(entry) }) }
     let outputs = dispatch(cfg, entry, key)?
     if mode == "lock" || mode == "update" {
-        if only != "" && !exists("$tmp/updated") { fail problem("no import matched $only") }
+        if only != "" && !exists("$tmp/updated") { fail problem("no import matched $only; check the address in your project file") }
         let resolved = field(json("$tmp/evaluated")?, "resolved")
         if resolved is .Object { keys, values } {
             for j in 0..keys.len() {
@@ -134,29 +145,17 @@ fn cli() needs { Machine, ps.Host, ps.Secrets } fails { Problem } {
         let formatted = std.json.format_pretty(body) ?? body.clone()
         write(next, "$formatted\n")?
         move_to(next, lock)?
-        say(lock)
+        lock_result(lock, previous, body, mode)
     } else if mode == "build" { for path in outputs { say(path) } }
     else if mode == "pack" { pack(cfg, key, outputs)? }
     else if mode == "install" { profile(home, tmp, mode, packages, outputs)? }
     else if mode == "run" || mode == "shell" {
-        let dirs: Vec<str> = []
-        let commands: Vec<str> = []
-        for out in outputs {
-            let bin = "$out/bin"
-            if !dir(bin) { fail problem("no bin directory: $bin") }
-            if dirs.contains(bin) { continue }
-            for name in names(bin)? {
-                if Sys.executable(c("$bin/$name")?) == 0 { continue }
-                if commands.contains(name) { fail problem("ambiguous command $name") }
-                commands.push(name.clone())
-            }
-            dirs.push(bin)
-        }
+        let dirs = outputs.clone()
         dirs.push("$root/bin")
         let prompt = ""
         if mode == "shell" {
-            log("thorn: shell ready · type exit to leave")
-            prompt = "(thorn) \\w \\$ "
+            if !terminal(2) { log("thorn: shell ready · type exit to leave") }
+            prompt = if color(2) { "\\[\x1b[36m\\](thorn)\\[\x1b[0m\\] \\w \\$ " } else { "(thorn) \\w \\$ " }
             command = ["bash", "--noprofile", "--norc", "-i"]
         }
         remove(tmp)?

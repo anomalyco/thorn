@@ -61,7 +61,7 @@ fn index_data(file: str) -> Index needs { Machine } fails { Problem } {
     idx
 }
 
-fn versions(reg: str, name: str) needs { Machine } fails { Problem } {
+fn versions(reg: str, name: str, all: bool) needs { Machine } fails { Problem } {
     if !word(name) || !dir("$reg/$name") { fail problem("unknown package: $name") }
     let file = "$reg/.index/$name.json"
     let lines: Vec<str> = []
@@ -72,6 +72,44 @@ fn versions(reg: str, name: str) needs { Machine } fails { Problem } {
             if a == b { .Equal } else if numeric(a) && (!numeric(b) || newer(a, b)) { .Less }
             else if numeric(b) { .Greater } else { std.Ord.cmp(b, a) }
         })
+        if terminal(1) {
+            let on = color(1)
+            let count = lines.len()
+            heading(name, if count == 1 { "1 release" } else { "$count releases" })
+            let majors: Vec<str> = []
+            for line in lines {
+                let parts = line.split(".")
+                if numeric(line) && !majors.contains(parts[0]) { majors.push(parts[0].clone()) }
+            }
+            let compact = !all && count > 12
+            let group = compact && majors.len() > 1
+            let seen: Vec<str> = []
+            let shown: u64 = 0
+            for i in 0..count {
+                let parts = lines[i].split(".")
+                let tags: Vec<str> = []
+                if i == 0 && numeric(lines[i]) && prop(idx.aliases,"latest") == "" { tags.push("latest") }
+                if idx.aliases is .Object { keys, values } {
+                    for j in 0..keys.len() {
+                        if string(values.get(j)) == lines[i] { tags.push(keys.get(j).clone()) }
+                    }
+                }
+                if compact && tags.len() == 0 {
+                    if group && seen.contains(parts[0]) { continue }
+                    if !group && shown >= 10 { continue }
+                }
+                let major = if group { ink(on,"2",pad("${parts[0]}.x",9)) } else { "" }
+                let release = if tags.len() == 0 { lines[i].clone() } else { pad(lines[i],14) }
+                say("    $major$release${ink(on,"36",std.text.join(tags," · "))}")
+                seen.push(parts[0].clone())
+                shown += 1
+            }
+            if count > shown {
+                say("\n    ${ink(on,"2","${count-shown} more")}  thorn versions $name --all")
+            }
+            say("")
+            return
+        }
         if idx.aliases is .Object { keys, values } {
             for i in 0..keys.len() { lines.push("${keys.get(i)} -> ${string(values.get(i))}") }
         }
@@ -87,7 +125,8 @@ fn versions(reg: str, name: str) needs { Machine } fails { Problem } {
             if rules is .Object { keys, .. } { for i in 0..keys.len() { lines.push(keys.get(i).clone()) } }
         }
     }
-    say(std.text.join(lines, "\n"))
+    if terminal(1) { heading(name,"recipe selectors") }
+    for line in lines { if terminal(1) { say("    $line") } else { say(line) } }
 }
 
 fn select_version(reg: str, name: str, selector: str) -> Release needs { Machine } fails { Problem } {
@@ -121,6 +160,7 @@ fn select_version(reg: str, name: str, selector: str) -> Release needs { Machine
 }
 
 fn route(reg: str, name: str, selector: str) -> std.json.Value needs { Machine } fails { Problem } {
+    if !dir("$reg/$name") { fail problem("unknown package: $name; check the name or use a Git import") }
     let release = select_version(reg, name, selector)?
     let dir = "$reg/$name"
     let v = release.version

@@ -29,6 +29,17 @@ The sandbox needs Linux user namespaces and permission to create nested mounts. 
 
 Upgrading from 0.1? Run `thorn update` and review the new lock. Recipe snapshots and cache records now use a portable archive format. Replace bootstrap strings like `"cc"` with package imports as shown below.
 
+## Find a command
+
+```sh
+thorn                     # all commands
+thorn help install        # usage and examples
+thorn run --help          # same as thorn help run
+thorn run node -- node --help
+```
+
+In a terminal, `thorn plan` shows build order and `thorn versions node` groups releases by major. Use `thorn plan --json` or `thorn versions node --all` for full output. Pipes get JSON and full version lists automatically. Progress goes to stderr. Set `NO_COLOR=1` for plain text or `THORN_VERBOSE=1` to keep each step in the log.
+
 ## Try a tool without installing it globally
 
 ```sh
@@ -131,7 +142,7 @@ thorn run -- hello
 
 `tools` lists the programs the script needs while it runs. Here `gcc` makes a C compiler available on `PATH`. The finished `hello` does not need the compiler.
 
-`thorn.build()` returns a description. `plan` shows the graph. `build` executes the work and prints the output path. Run it again and look for `reuse`. Change `hello.c` and build again: you get a new path and the original stays intact.
+`thorn.build()` returns a description. `plan` shows the graph. `build` executes the work and prints the output path. Run it again and look for `cached`. Change `hello.c` and build again: you get a new path and the original stays intact.
 
 The script runs inside Casket with a writable copy of `src`, an empty home, temporary storage and no external network. Only declared outputs survive. Interactive shells and `thorn run` have ordinary host access.
 
@@ -291,6 +302,7 @@ export default thorn.build({
 ```sh
 ./build.sh
 ./smoke.sh
+tests/cli.sh
 tests/releases.sh
 tests/profile.sh
 tests/portable.sh
