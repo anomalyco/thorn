@@ -16,6 +16,7 @@ done
 cat > "$work/link.sh" <<'SH'
 host=$(uname -sm)
 sha=(sha256sum)
+commit=test registry_revision=test
 prepare() { "$blood" load .; }
 SH
 sed -n '/^export THORN_BUILD=/,$p' build.sh >> "$work/link.sh"
@@ -55,7 +56,7 @@ def replace(file, old, new):
 
 pub = subprocess.check_output(["openssl","pkey","-in","signer.key","-pubout","-outform","DER"])[-32:]
 replace("src/upgrade.blood", re.search(r'let release_key = "[0-9a-f]{64}"', Path("src/upgrade.blood").read_text()).group(), 'let release_key = "' + pub.hex() + '"')
-replace("native/upgrade.c", 'CURLOPT_CAINFO, ca', 'CURLOPT_CAINFO, "server.crt"')
+replace("native/upgrade.c", 'CURLOPT_CAINFO_BLOB, &blob', 'CURLOPT_CAINFO, "server.crt"')
 replace("src/upgrade.blood", "https://anoma.ly", f"https://127.0.0.1:{server.server_port}")
 subprocess.run(["bash","-eu","link.sh"], check=True)
 
@@ -93,19 +94,28 @@ def target(data):
     return dict(url=url, sha256=sha, size=len(data))
 
 manifest = "/release/thorn/cli/stable.json"
-def publish(binary, **extra):
-    r = dict(version="0.1.0", rollout_percent=100, distributions=[dict(kind="direct")], targets={"linux-x64": binary})
+def publish(binary, sequence=5, **extra):
+    r = dict(version="9.0.0", rollout_percent=100, distributions=[dict(kind="direct")], targets={"linux-x64": binary})
     r.update(extra)
     files[manifest] = json.dumps(dict(schema=1, app="thorn", artifact="cli", channel="stable",
-        sequence=1, published_at="2026-10-01T00:00:00Z", release=r)).encode()
+        sequence=sequence, published_at="2026-10-01T00:00:00Z", release=r)).encode()
+
+def sign(text):
+    Path("message").write_text(text)
+    return subprocess.check_output(["openssl","pkeyutl","-sign","-rawin","-inkey","signer.key","-in","message"])
 
 run("HTTP 404", "upgrade")
 publish(target(original))
 run("up to date", "upgrade", ok=True)
-payload = b'#!/bin/sh\n[ "$1" = --version ] && echo thorn 0.1.0\n'
+assert json.loads((root/"release.json").read_text())["sequence"] == 5
+publish(target(original), sequence=4)
+run("older than #5", "upgrade")
+payload = b'#!/bin/sh\n[ "$1" = --version ] && echo thorn 9.0.0\n'
 binary = target(payload)
 publish(binary, rollout_percent=0)
+(root/".rollout").write_text("corrupt")
 run("not yet available", "upgrade", ok=True)
+assert int((root/".rollout").read_text()) < 100
 (root/".rollout").write_text("25")
 publish(binary, rollout_percent=25)
 run("not yet available", "upgrade", ok=True)
@@ -113,26 +123,39 @@ publish(dict(binary, url="https://invalid.example/other"))
 run("invalid linux-x64 release target", "upgrade")
 assert all(path == manifest for path, _ in requests)
 publish(binary)
-run("linux-x64-sig", "upgrade")
+run("missing linux-x64-sig-v2", "upgrade")
 files[manifest] = files[manifest].replace(b'"stable"', b'"dev"')
 run("unexpected", "upgrade")
-publish(binary, targets={"linux-x64":binary, "linux-x64-sig":target(bytes(64))})
+def v2(version, channel="stable"):
+    return target(sign(f"anomaly.thorn.{channel}.linux-artifact.v2\n{version}\n{binary['sha256']}\n"))
+publish(binary, targets={"linux-x64":binary, "linux-x64-sig-v2":target(bytes(64))})
+run("invalid Thorn release signature", "upgrade")
+publish(binary, targets={"linux-x64":binary, "linux-x64-sig-v2":v2("9.0.0", "dev")})
+run("invalid Thorn release signature", "upgrade")
+publish(binary, targets={"linux-x64":binary, "linux-x64-sig-v2":v2("9.0.1")})
 run("invalid Thorn release signature", "upgrade")
 assert binary["url"] not in [path for path, _ in requests]
-Path("message").write_text("anomaly.thorn.linux-artifact.v1\n" + binary["sha256"] + "\n")
-sig = subprocess.check_output(["openssl","pkeyutl","-sign","-rawin","-inkey","signer.key","-in","message"])
-targets = {"linux-x64":binary, "linux-x64-sig":target(sig)}
-publish(binary, targets=targets, version="0.1.1")
+v1 = {"linux-x64":binary, "linux-x64-sig":target(sign("anomaly.thorn.linux-artifact.v1\n" + binary["sha256"] + "\n"))}
+publish(binary, targets=v1)
+run("missing linux-x64-sig-v2", "upgrade")
+publish(binary, targets=v1, version="0.0.1")
+run("older than the installed", "upgrade")
+run("version check", "upgrade", "--allow-downgrade")
+targets = {"linux-x64":binary, "linux-x64-sig-v2":v2("9.0.0")}
+publish(binary, targets=targets, revoked_versions=["9.0.0"])
+run("revoked", "upgrade")
+publish(binary, targets={"linux-x64":binary, "linux-x64-sig-v2":v2("9.0.1")}, version="9.0.1")
 run("version check", "upgrade")
-publish(binary, targets=targets, required=True, rollout_percent=0)
+publish(binary, targets=targets, required=True, rollout_percent=0, sequence=7)
 files[binary["url"]] = payload[:-1]
 run("size", "upgrade")
 files[binary["url"]] = b'x' * len(payload)
 run("checksum", "upgrade")
 assert exe.read_bytes() == original
 files[binary["url"]] = payload
-run("upgraded to 0.1.0", "upgrade", ok=True)
+run("upgraded to 9.0.0", "upgrade", ok=True)
 assert exe.read_bytes() == payload and Path("alias").is_symlink()
+assert json.loads((root/"release.json").read_text()) == dict(channel="stable", sequence=7, version="9.0.0")
 assert {agent for _, agent in requests} == {"thorn/stable/" + Path("VERSION").read_text().strip()}
 print("thorn upgrade: ok")
 PY

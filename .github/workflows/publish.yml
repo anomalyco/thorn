@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       channel:
-        description: Release channel
+        description: Release channel the files were signed for (THORN_CHANNEL)
         required: true
         type: choice
         options: [dev, stable]
@@ -39,20 +39,35 @@ jobs:
           gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p SHA256SUMS -p 'thorn-linux-x64*' -p 'thorn-macos-arm64*'
           echo "$SUM  SHA256SUMS" | sha256sum -c -
           echo 302a300506032b6570032100283b72400871191a76edd2680d03ce48df5969ae4259ab4494481694532f9441 | xxd -r -p > key.der
+          targets=()
           for platform in linux-x64 macos-arm64; do
             file=thorn-$platform
-            for target in "$file" "$file.sig"; do
-              grep -Fx "$(sha256sum "$target")" SHA256SUMS
-            done
-            printf 'anomaly.thorn.%s-artifact.v1\n%s\n' "${platform%-*}" "$(sha256sum "$file" | cut -d' ' -f1)" > message
-            openssl pkeyutl -verify -pubin -keyform DER -inkey key.der -rawin -in message -sigfile "$file.sig"
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            grep -Fx "$hash  $file" SHA256SUMS
+            grep -Fx "$(sha256sum "$file.v2.sig")" SHA256SUMS
+            printf 'anomaly.thorn.%s.%s-artifact.v2\n%s\n%s\n' "$CHANNEL" "${platform%-*}" "$VERSION" "$hash" > message
+            openssl pkeyutl -verify -pubin -keyform DER -inkey key.der -rawin -in message -sigfile "$file.v2.sig"
+            targets+=(--target "$platform=$file" --target "$platform-sig-v2=$file.v2.sig")
+            # Clients before v2 follow stable with the digest-only signature. Dev builds never get one.
+            if [[ $CHANNEL == stable ]]; then
+              grep -Fx "$(sha256sum "$file.sig")" SHA256SUMS
+              printf 'anomaly.thorn.%s-artifact.v1\n%s\n' "${platform%-*}" "$hash" > message
+              openssl pkeyutl -verify -pubin -keyform DER -inkey key.der -rawin -in message -sigfile "$file.sig"
+              targets+=(--target "$platform-sig=$file.sig")
+            elif [[ -e $file.sig ]]; then
+              echo "dev release v$VERSION must not carry $file.sig" >&2
+              exit 1
+            fi
           done
+          printf '%s\n' "${targets[@]}" > targets
       - name: Publish to Anomaly Release
         run: |
           set -euo pipefail
+          # Pinned client. Review https://anoma.ly/release/client.sh before changing the digest.
+          curl -fsSL https://anoma.ly/release/client.sh -o client.sh
+          echo "1bd87dd8ee6249d7d2ace5c407edd79b9e5d667814eae4b508d5b28c355c630c  client.sh" | sha256sum -c -
           jq -n --arg channel "$CHANNEL" --arg version "$VERSION" \
             '{channel:$channel, version:$version, notes_url:("https://github.com/anomalyco/thorn/releases/tag/v"+$version), distributions:[{kind:"direct"}]}' > release.json
-          curl -fsSL https://anoma.ly/release/client.sh | bash -s -- publish --app thorn --artifact cli \
-            --release release.json --verify-downloads --out manifest.json \
-            --target linux-x64=thorn-linux-x64 --target linux-x64-sig=thorn-linux-x64.sig \
-            --target macos-arm64=thorn-macos-arm64 --target macos-arm64-sig=thorn-macos-arm64.sig
+          mapfile -t targets < targets
+          bash client.sh publish --app thorn --artifact cli \
+            --release release.json --verify-downloads --out manifest.json "${targets[@]}"

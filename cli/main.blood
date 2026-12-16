@@ -57,17 +57,19 @@ fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.Proble
     let flags = true
     let raw = false
     let all = false
+    let downgrade = false
     while std.sys.Env.arg(i) is .Some { value } {
         i += 1
         if value == "--" { flags = false }
         if flags && (value == "-h" || value == "--help") { help(mode)?; return }
         if flags && mode == "plan" && value == "--json" { raw = true; continue }
         if flags && mode == "versions" && value == "--all" { all = true; continue }
+        if flags && mode == "upgrade" && value == "--allow-downgrade" { downgrade = true; continue }
         args.push(value.clone())
     }
     if mode == "upgrade" {
         if args.len() != 0 { fail thorn.problem("expected no arguments; try thorn help upgrade") }
-        match thorn.upgrade(env("THORN_OFFLINE") == "1")? {
+        match thorn.upgrade(env("THORN_OFFLINE") == "1", downgrade)? {
             .Current { version } => say("thorn $version is up to date"),
             .Deferred { version } => say("thorn $version is not yet available for this install"),
             .Updated { version } => say("thorn upgraded to $version"),

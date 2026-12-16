@@ -94,7 +94,7 @@ fn guides() -> Vec<Guide> {
             usage:"name…", detail:"Remove links from ~/.local/bin. Cached builds stay available.",
             examples:["node", "postgres ripgrep"] },
         Guide { group:"Packages", name:"upgrade", summary:"Update Thorn itself",
-            usage:"", detail:"Check Anomaly Release for an update to a direct install.\nThorn never checks in the background.",
+            usage:"[--allow-downgrade]", detail:"Check Anomaly Release for an update to a direct install.\nThorn never checks in the background.\n--allow-downgrade  Accept an older release or manifest.",
             examples:[""] },
         Guide { group:"Project", name:"plan", summary:"Inspect the build graph",
             usage:"[file.js | package…] [--json]", detail:"Show inputs in build order without building them.\n--json  Print the full plan. Pipes always get JSON.",
