@@ -8,11 +8,12 @@ trap 'chmod -R u+w "$testdir"; rm -rf "$testdir"' EXIT
 export THORN_HOME="$testdir/home" THORN_REGISTRY="$testdir/registry" THORN_OFFLINE=1
 cli=$PWD/bin/thorn
 mkdir -p "$THORN_HOME/sources" "$THORN_REGISTRY"/{probe,other,dep,linuxonly,sneaky} "$testdir/project"
+sha() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1; }
 # Seed source_pin's cache so per-platform archives resolve without a network.
 seed() {
   local key
-  key=$(printf '["%s",""]' "$1" | sha256sum | cut -d' ' -f1)
-  printf '%s' "$(printf '%s' "$1" | sha256sum | cut -d' ' -f1)" > "$THORN_HOME/sources/$key.pin"
+  key=$(printf '["%s",""]' "$1" | sha)
+  printf '%s' "$(printf '%s' "$1" | sha)" > "$THORN_HOME/sources/$key.pin"
 }
 for name in probe other; do
   for platform in linux darwin; do seed "https://example.invalid/$name-$platform.tar.gz"; done
@@ -82,13 +83,16 @@ JS
 jq -e '(.packages | has("root:probe@1") or has("root:other") | not) and .packages["root:probe@2"] and
   (.sources | keys) == ["https://example.invalid/probe-darwin.tar.gz","https://example.invalid/probe-linux.tar.gz"]' thorn.lock >/dev/null
 # A recipe that rejects a platform still locks the others.
-cat > project.js <<'JS'
-const tool = thorn.import("linuxonly")
-export default [tool]
+# Only a Linux host can lock a recipe that rejects the other platform.
+if [[ $(uname -s) == Linux ]]; then
+  cat > project.js <<'JS'
+  const tool = thorn.import("linuxonly")
+  export default [tool]
 JS
-"$cli" lock 2>error
-grep -q 'does not cover darwin-arm64' error
-jq -e '.packages["root:linuxonly"]' thorn.lock >/dev/null
+  "$cli" lock 2>error
+  grep -q 'does not cover darwin-arm64' error
+  jq -e '.packages["root:linuxonly"]' thorn.lock >/dev/null
+fi
 # A registry recipe may not pull in a local repository.
 cat > project.js <<'JS'
 const s = thorn.import("sneaky")
@@ -98,7 +102,7 @@ if "$cli" lock 2>error; then exit 1; fi
 grep -q 'transitive local git repository not allowed' error
 # Malformed and future locks name the project's lock file.
 cp saved thorn.lock
-sed -i 's/"version": *1/"version": 2/' thorn.lock
+perl -pi -e 's/"version": *1/"version": 2/' thorn.lock
 if "$cli" plan 2>error; then exit 1; fi
 grep -q "unsupported lock version in $testdir/project/thorn.lock" error
 echo broken > thorn.lock
