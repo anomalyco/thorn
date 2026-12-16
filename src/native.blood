@@ -7,13 +7,13 @@ extern service Sys {
     fn worker(step: u64) -> i32 = "thorn_worker";
     fn finished() -> i64 = "thorn_finished";
     fn drain() = "thorn_drain";
-    fn step_lock(path: std.ffi.CStr) -> i32 = "thorn_step_lock";
     fn head(path: std.ffi.CStr) -> Option<str> = "thorn_head";
     fn git(url: std.ffi.CStr, rev: std.ffi.CStr, db: std.ffi.CStr, dest: std.ffi.CStr, sub: std.ffi.CStr, ca: std.ffi.CStr, offline: i32) -> Option<str> = "thorn_git";
     fn version() -> Option<str> = "thorn_version";
     fn assets() -> Option<str> = "thorn_assets";
     fn error() -> Option<str> = "thorn_error";
-    fn lock(path: std.ffi.CStr) -> i32 = "thorn_lock";
+    fn lock(path: std.ffi.CStr, flags: i32) -> i32 = "thorn_lock";
+    fn sync(path: std.ffi.CStr) -> i32 = "thorn_sync";
     fn link(src: std.ffi.CStr, dst: std.ffi.CStr) -> i32 = "thorn_link";
     fn exchange(a: std.ffi.CStr, b: std.ffi.CStr) -> i32 = "thorn_exchange";
     fn resolve(path: std.ffi.CStr) -> Option<str> = "thorn_resolve";

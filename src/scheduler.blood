@@ -1,31 +1,20 @@
 namespace thorn;
 
-fn step_lock(path: str) -> i32 needs { Machine } fails { Problem } {
-    let fd = Sys.step_lock(c(path)?)
-    ok(fd)?
-    fd
-}
-
-// Git shares bare repositories and a tree cache. Release this lock before
-// building so only the export is serialized.
-fn build_git(cfg: Config, file: str, address: str) -> str needs { Machine } fails { Problem } {
-    let fd = step_lock("${cfg.tmp}/git.lock")?
-    defer { casket.close_fd(fd) }
-    git_module(cfg, file, address, "source", false)?
-}
-
 fn run_step(cfg: Config, modules: Vec<str>, p: Plan, built: Vec<Built>, i: u64) -> Built needs { Machine } fails { Problem } {
     step_event(.Check, p.steps[i], "", i+1, p.steps.len())
     try { build_step(cfg, modules, p.steps[i], built, i)? } catch {
-        Problem { message, diagnostic, exit_code, .. } => fail Problem {
-            step: label(p.steps[i]), message: message.clone(), diagnostic: diagnostic.clone(), exit_code: exit_code.clone(),
+        err => {
+            let failed = err.clone()
+            failed.step = label(p.steps[i])
+            fail failed
         },
     }
 }
 
 fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machine } fails { Problem } {
     let jobs = cfg.options.jobs
-    // Darwin system libraries don't support general work after fork without exec.
+    // Workers fork without exec: only single-threaded hosts may ask for more
+    // than one job, and Darwin system libraries don't support it at all.
     if !std.os.linux() { jobs = 1 }
     let built: Vec<Built> = []
     let started: Vec<bool> = []
@@ -83,8 +72,7 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
                     notify(.Clear, "")
                     casket.Native.end(0)
                 } catch {
-                    Problem { message, step, diagnostic, exit_code } => {
-                        let err = Problem { message: message.clone(), step: step.clone(), diagnostic: diagnostic.clone(), exit_code: exit_code.clone() }
+                    err => {
                         try { write("${cfg.tmp}/failed-$i", std.json.encode(err))? } catch { _ => casket.Native.end(1) }
                         notify(.Clear, "")
                         casket.Native.end(0)
@@ -100,6 +88,9 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
             if exists("${cfg.tmp}/failed-$i") {
                 let err = read("${cfg.tmp}/failed-$i")?
                 fail std.json.decode<Problem>(err) ?? problem("invalid worker error")
+            }
+            if !exists("${cfg.tmp}/built-$i") {
+                fail Problem { step: label(p.steps[i]), message: Sys.error() ?? "build worker failed" }
             }
             let data = read("${cfg.tmp}/built-$i")?
             built[i] = try { std.json.decode<Built>(data)? } catch { _ => fail problem("invalid worker result") }

@@ -23,14 +23,35 @@ struct Config {
     full: bool = false
 }
 
+// Steps of one run wait for each other silently.
+fn step_lock(path: str) -> i32 needs { Machine } fails { Problem } {
+    let fd = Sys.lock(c(path)?, 0)
+    ok(fd)?
+    fd
+}
+
+fn store_lock(path: str, shared: bool) -> i32 needs { Machine } fails { Problem } {
+    let mode: i32 = if shared { 1 } else { 0 }
+    let fd = Sys.lock(c(path)?, mode | 2)
+    if fd == -2 {
+        notify(.Waiting, path)
+        fd = Sys.lock(c(path)?, mode)
+    }
+    ok(fd)?
+    fd
+}
+
 // Hold the store lock for an operation, not the lifetime of an Engine.
 // Even a failed operation releases it and discards its temporary tree.
+// Readers of the registry, profile or store share the lock; writers take it alone.
 struct Session { fd: i32, cfg: Config }
-fn begin(engine: Engine) -> Session needs { Machine } fails { Problem } {
+fn begin(engine: Engine) -> Session needs { Machine } fails { Problem } { open_session(engine, false)? }
+fn begin_read(engine: Engine) -> Session needs { Machine } fails { Problem } { open_session(engine, true)? }
+
+fn open_session(engine: Engine, shared: bool) -> Session needs { Machine } fails { Problem } {
     let opts = engine.options
     let home = opts.home
-    let fd = Sys.lock(c("$home/lock")?)
-    ok(fd)?
+    let fd = store_lock("$home/lock", shared)?
     let ready = false
     let tmp = ""
     defer {
@@ -39,6 +60,7 @@ fn begin(engine: Engine) -> Session needs { Machine } fails { Problem } {
             casket.close_fd(fd)
         }
     }
+    if !shared { sweep(home)? }
     tmp = temp(home)?
     let root = runtime(home, tmp)?
     let cfg = Config {

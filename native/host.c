@@ -38,17 +38,49 @@ static int fail(const char *fmt, ...) {
     return -1;
 }
 const char *thorn_error(void) { return error; }
-int thorn_lock(const char *path) {
+// Flags: 1 takes a shared lock, 2 returns -2 instead of waiting for a holder.
+int thorn_lock(const char *path, int flags) {
     int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (fd < 0)
         return fail("%s: %s", path, strerror(errno));
-    if (flock(fd, LOCK_EX | LOCK_NB)) {
-        if (flock(fd, LOCK_EX)) {
-            close(fd);
-            return fail("locking %s", path);
-        }
+    int op = (flags & 1 ? LOCK_SH : LOCK_EX) | (flags & 2 ? LOCK_NB : 0);
+    while (flock(fd, op)) {
+        if (errno == EINTR)
+            continue;
+        int busy = errno == EWOULDBLOCK;
+        close(fd);
+        return busy ? -2 : fail("locking %s: %s", path, strerror(errno));
     }
     return fd;
+}
+// Make a tree durable before publishing it by rename.
+int thorn_sync(const char *path) {
+#ifdef __linux__
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return fail("%s: %s", path, strerror(errno));
+    int rc = syncfs(fd);
+    close(fd);
+    return rc ? fail("sync %s: %s", path, strerror(errno)) : 0;
+#else
+    char *paths[] = {(char *)path, NULL};
+    FTS *tree = fts_open(paths, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
+    if (!tree)
+        return fail("%s: %s", path, strerror(errno));
+    int rc = 0;
+    FTSENT *p;
+    while (!rc && (p = fts_read(tree))) {
+        if (p->fts_info != FTS_F && p->fts_info != FTS_D)
+            continue;
+        int fd = open(p->fts_path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0 || fsync(fd))
+            rc = fail("sync %s: %s", p->fts_path, strerror(errno));
+        if (fd >= 0)
+            close(fd);
+    }
+    fts_close(tree);
+    return rc;
+#endif
 }
 int thorn_link(const char *src, const char *dst) {
     return symlink(src, dst) ? fail("%s: %s", dst, strerror(errno)) : 0;

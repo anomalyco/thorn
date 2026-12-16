@@ -17,6 +17,7 @@ layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
             .Running => Console.pulse(1),
             .Finished => Console.pulse(0),
             .Warning => log(detail),
+            .Waiting => log("waiting for another Thorn process to release $detail"),
             .Miss => if verbose { log("cache miss: $detail") },
             .Check => if color(2) && !verbose { progress("check","$detail  ${update.position}/${update.total}") },
             .Resolve => if terminal(2) { progress("resolve",detail) },
