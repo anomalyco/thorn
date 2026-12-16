@@ -13,11 +13,20 @@ Missing hints and cache misses use the normal dependency-first build. `thorn pac
 always includes the full build graph.
 
 The key hashes the local v3 identity, including platform, builder policy, action,
-shell, inputs and their canonical digests. Each pinned Ed25519 key authenticates
+shell, inputs and their canonical digests. A pinned Ed25519 key authenticates
 `anomaly.thorn.cache.v1\n<build-key>\n<blob-sha256><tree-sha256>\n`.
 The client checks the `.tar.zst` hash before extraction and the tree digest before
-atomic installation, using portable restore's relocation path. Any remote failure
-falls back to building. Local corruption still fails verification.
+atomic installation, using portable restore's relocation path. Each key is looked
+up once per run. A missing entry falls back to building silently; an entry that
+fails a signature, metadata, transfer or digest check is reported and also falls
+back. Local corruption still fails verification. `tests/cache-trust.sh` serves
+forged entries to a client that pins a disposable key.
+
+The client pins two keys and trusts them equally: the reviewed local publisher
+and the on-demand builder below. Nothing reviews the builder's output before it
+is signed, and clients can't tell the signers apart. Signed entries are
+immutable and there is no revocation list. Removing a compromised key requires
+a client release without its pin.
 
 ## Build on a cache miss
 
