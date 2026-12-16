@@ -115,7 +115,7 @@ fn gc(cfg: Config, apply: bool) -> Vec<str> needs { Machine } fails { Problem } 
         }
     }
     // Pins are tiny and record where a blob came from; keep them.
-    for name in names("$home/sources")? {
+    for name in if dir("$home/sources") { names("$home/sources")? } else { [] } {
         let blob = valid_hash(name) || (name.len == 128 && valid_hash(name[0..64]) && valid_hash(name[64..128]))
         if blob && !sources.contains(name) { unused.push("sources/$name") }
     }
