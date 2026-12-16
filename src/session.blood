@@ -6,6 +6,9 @@ priv fn step_event(phase: Phase, step: Step, key: str, position: u64, total: u64
 priv fn notify(phase: Phase, subject: str) needs { Events } {
     Events.emit(Progress { phase, subject: subject.clone() })
 }
+priv fn notice(phase: Phase, subject: str, message: str) needs { Events } {
+    Events.emit(Progress { phase, subject: subject.clone(), message: message.clone() })
+}
 
 priv copy enum Pins { Read, Write, Update }
 priv struct Config {

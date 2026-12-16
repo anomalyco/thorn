@@ -94,9 +94,6 @@ pub struct Progress {
 }
 pub service Events { fn emit(update: Progress); }
 pub layer Silent: Events { fn emit(update: Progress) { () } }
-priv fn notice(phase: Phase, subject: str, message: str) needs { Events } {
-    Events.emit(Progress { phase, subject: subject.clone(), message: message.clone() })
-}
 pub fn version() -> str needs { Sys } { Sys.version() ?? "" }
 
 pub fn Step.label(step: Step) -> str { step_label(step) }
