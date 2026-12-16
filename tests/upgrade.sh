@@ -2,7 +2,7 @@
 # Run after ./build.sh. Compile an isolated copy with a loopback origin and disposable trust roots.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ $(uname -sm) == "Linux x86_64" ]] || { echo 'upgrade fixture requires Linux x64'; exit 0; }
+[[ $(uname -sm) == "Linux x86_64" ]] || { echo 'skip: upgrade fixture requires Linux x64'; exit 77; }
 mkdir -p .cache/upgrade-check
 work=$(mktemp -d "$PWD/.cache/upgrade-check/test.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
