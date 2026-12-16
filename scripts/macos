@@ -1,0 +1,38 @@
+# Sourced by build.sh on Apple silicon. Only the named OS tools belong on PATH.
+cp "$THORN_OPT/openssl@3/LICENSE.txt" "$stage/licenses/openssl"
+cp "$THORN_OPT/xz/COPYING" "$stage/licenses/xz"
+cp "$THORN_OPT/zstd/LICENSE" "$stage/licenses/zstd"
+for tool in /bin/{bash,cat,chmod,cp,date,dd,echo,expr,ln,ls,mkdir,mv,pwd,realpath,rm,rmdir,sh,sleep,test} \
+            /usr/bin/{awk,basename,cmp,cut,diff,dirname,env,false,find,grep,gzip,head,id,mktemp,od,printf,readlink,sed,seq,sort,tail,tar,tee,touch,tr,true,uname,uniq,wc,which,xargs}; do
+  [[ -x $tool ]] || { echo "missing $tool" >&2; exit 1; }
+  ln -s "$tool" "$stage/bin/"
+done
+
+# Apple tar lacks --sort and --mtime. Keep the asset identity independent of
+# local usernames, directory order, timestamps and extended attributes.
+python3 - "$stage" <<'PY' | gzip -n -9 > .cache/runtime.tgz
+import sys, tarfile
+def normalize(entry):
+    entry.uid = entry.gid = entry.mtime = 0
+    entry.uname = entry.gname = ""
+    return entry
+with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as tar:
+    tar.add(sys.argv[1], arcname=".", filter=normalize)
+PY
+
+link_macos() {
+  local ir=${THORN_MACOS_IR:-"$stage/ir"}
+  if [[ -z ${THORN_MACOS_IR:-} ]]; then
+    prepare
+    "$blood" build thorn.main --target aarch64-apple-darwin --emit-ir -o "$ir"
+  fi
+  grep -qx 'entry: thorn.main' "$ir/MANIFEST.txt"
+  grep -qx 'target: aarch64-apple-darwin' "$ir/MANIFEST.txt"
+  CC="$PWD/scripts/link" sh "$ir/bootstrap.sh"
+  otool -L "$ir/blood0"
+  if otool -L "$ir/blood0" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+    echo 'unexpected non-system dependency' >&2
+    exit 1
+  fi
+  install -m755 "$ir/blood0" bin/thorn
+}

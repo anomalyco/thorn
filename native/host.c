@@ -1,4 +1,4 @@
-// Linux / native library boundaries. Package selection and execution policy live in Blood.
+// Native library boundaries. Package selection and execution policy live in Blood.
 #define _GNU_SOURCE
 #include <archive.h>
 #include <archive_entry.h>
@@ -13,12 +13,20 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <nss.h>
 #include <locale.h>
-// Keep name resolution inside static libc, even with systemd NSS plugins installed.
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#else
+#include <nss.h>
+#endif
 __attribute__((constructor)) static void resolver(void) {
+#ifdef __APPLE__
+    setlocale(LC_CTYPE, "UTF-8");
+#else
+    // Keep name resolution inside static libc, even with systemd NSS plugins installed.
     __nss_configure_lookup("hosts", "files dns");
     setlocale(LC_CTYPE, "C.UTF-8");
+#endif
 }
 #include <signal.h>
 #include <stdarg.h>
@@ -81,9 +89,21 @@ int thorn_link(const char *src, const char *dst) {
     return symlink(src, dst) ? fail("%s: %s", dst, strerror(errno)) : 0;
 }
 int thorn_exchange(const char *a, const char *b) {
-    return renameat2(AT_FDCWD, a, AT_FDCWD, b, RENAME_EXCHANGE)
-               ? fail("switching profile: %s", strerror(errno))
-               : 0;
+#ifdef __APPLE__
+    int rc = renamex_np(a, b, RENAME_SWAP);
+#else
+    int rc = renameat2(AT_FDCWD, a, AT_FDCWD, b, RENAME_EXCHANGE);
+#endif
+    return rc ? fail("switching profile: %s", strerror(errno)) : 0;
+}
+const char *thorn_self(void) {
+#ifdef __APPLE__
+    char path[PATH_MAX];
+    uint32_t size = sizeof path;
+    return _NSGetExecutablePath(path, &size) ? NULL : realpath(path, result);
+#else
+    return "/proc/self/exe";
+#endif
 }
 const char *thorn_resolve(const char *p) { return realpath(p, result); }
 int thorn_executable(const char *p) {
@@ -162,6 +182,8 @@ int thorn_download(const char *url, const char *dst, const char *ca) {
 }
 #include "archive.c"
 #include "git.c"
+#include "scheduler.c"
+#include "upgrade.c"
 
 // Casket inherits stdout and stderr. Keep the command's stdout machine-readable,
 // and retain the tail of a failed build without buffering compiler output in RAM.

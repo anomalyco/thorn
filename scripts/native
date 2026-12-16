@@ -1,21 +1,43 @@
 #!/usr/bin/env bash
-# Build-only, checksum-pinned static libraries. No system copy is consulted by the CLI.
+# Build pinned static libraries; on Darwin use Apple SDK and Homebrew dependencies.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .cache
 cd .cache
-fetch() {
-  if ! echo "$1  $2" | sha256sum -c --status; then
-    curl -qfsSL --retry 3 "$3" -o "$2"
-    echo "$1  $2" | sha256sum -c -
-  fi
-}
+host=$(uname -s)
+sha=(sha256sum)
+tar=bsdtar
+generator=Ninja
 prefix=$PWD/native/usr
 lib=$prefix/lib/x86_64-linux-gnu
+openssl=$prefix
+crypto=$lib
+options=(-DZLIB_LIBRARY="$lib/libz.a")
+if [[ $host == Darwin ]]; then
+  sha=(shasum -a 256)
+  tar=/usr/bin/tar
+  generator='Unix Makefiles'
+  lib=$prefix/lib
+  mkdir -p "$lib"
+  brew_prefix=$(brew --prefix)
+  openssl=$brew_prefix/opt/openssl@3
+  crypto=$openssl/lib
+  options=(-DCMAKE_PREFIX_PATH="$openssl;$brew_prefix/opt/xz;$brew_prefix/opt/zstd")
+  for dep in openssl@3 xz zstd; do
+    [[ -d $brew_prefix/opt/$dep ]] || { echo "brew install $dep" >&2; exit 1; }
+  done
+fi
+fetch() {
+  if ! echo "$1  $2" | "${sha[@]}" -c --status; then
+    curl -qfsSL --retry 3 "$3" -o "$2"
+    echo "$1  $2" | "${sha[@]}" -c -
+  fi
+}
 while read -r name hash url; do
+  if [[ $host == Darwin && $name != ca-certificates ]]; then continue; fi
   fetch "$hash" "$name.deb" "https://deb.debian.org/debian/$url"
   mkdir -p native
-  bsdtar -xOf "$name.deb" 'data.tar.*' | bsdtar -xf - -C native
+  "$tar" -xOf "$name.deb" 'data.tar.*' | "$tar" -xf - -C native
 done < ../scripts/native.lock
 fetch db0dee91561cbd957689036a3a71281efefd131d35d1d98ebbc32720e4da58e2 libarchive-3.8.2.tar.xz https://www.libarchive.org/downloads/libarchive-3.8.2.tar.xz
 fetch 955f6e729ad6b3566260e8fef68620e76ba3c31acf0a18524416a185acf77992 curl-8.17.0.tar.xz https://curl.se/download/curl-8.17.0.tar.xz
@@ -26,10 +48,10 @@ compile() {
   shift 3
   [[ -e $lib/lib$target.a ]] && return
   tar xf "$archive"
-  cmake -S "$src" -B "$src/out" -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  cmake -S "$src" -B "$src/out" -G "$generator" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DCMAKE_PREFIX_PATH="$prefix" \
-    -DOPENSSL_ROOT_DIR="$prefix" -DOPENSSL_USE_STATIC_LIBS=ON -DOPENSSL_SSL_LIBRARY="$lib/libssl.a" \
-    -DOPENSSL_CRYPTO_LIBRARY="$lib/libcrypto.a" -DZLIB_LIBRARY="$lib/libz.a" "$@" > "$target.log" 2>&1 ||
+    -DOPENSSL_ROOT_DIR="$openssl" -DOPENSSL_USE_STATIC_LIBS=ON -DOPENSSL_SSL_LIBRARY="$crypto/libssl.a" \
+    -DOPENSSL_CRYPTO_LIBRARY="$crypto/libcrypto.a" "${options[@]}" "$@" > "$target.log" 2>&1 ||
     { tail -35 "$target.log"; exit 1; }
   cmake --build "$src/out" -j8 >> "$target.log" 2>&1 || { tail -20 "$target.log"; exit 1; }
   cp "$(find "$src/out" -name "lib$target.a" | head -1)" "$lib/"
@@ -39,4 +61,8 @@ compile curl-8.17.0 curl-8.17.0.tar.xz curl -DBUILD_CURL_EXE=OFF -DBUILD_EXAMPLE
  -DHTTP_ONLY=ON -DCURL_USE_OPENSSL=ON -DCURL_USE_{LIBPSL,LIBSSH2,LIBSSH,PKGCONFIG}=OFF \
  -DUSE_{NGHTTP2,LIBIDN2}=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DCURL_DISABLE_LDAP=ON -DBUILD_LIBCURL_DOCS=OFF
 compile libgit2-1.9.2 v1.9.2 git2 -DBUILD_CLI=OFF -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DUSE_HTTPS=OpenSSL -DUSE_SSH=OFF -DUSE_NTLMCLIENT=OFF -DREGEX_BACKEND=builtin
+for codec in LIBZ LIBBZ2 LIBLZMA LIBZSTD; do
+  grep -q "^#define HAVE_${codec} 1" libarchive-3.8.2/out/config.h ||
+    { echo "libarchive missing $codec" >&2; exit 1; }
+done
 touch native/ready

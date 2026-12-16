@@ -2,6 +2,7 @@
 static struct archive *reader(void) {
     struct archive *a = archive_read_new();
     archive_read_support_format_tar(a);
+    archive_read_support_format_zip(a);
     archive_read_support_format_ar(a);
     archive_read_support_filter_gzip(a);
     archive_read_support_filter_bzip2(a);
