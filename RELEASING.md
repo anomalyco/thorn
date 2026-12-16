@@ -6,7 +6,7 @@ Thorn is built locally with the private Blood 0.0.2 compiler: Linux x86-64 on a 
 
 1. Set `VERSION`, commit it on `dev` and tag that commit: `git tag vVERSION`. Use a trusted sibling `thorn-packages` checkout (or `THORN_REGISTRY`) with `./registry index` run with Node 22.18+ and everything committed. `build.sh` refuses any Blood other than 0.0.2 and records the registry as `dirty` unless its tree is clean.
 2. Run `./build.sh && ./smoke.sh && tests/releases.sh && tests/profile.sh && tests/portable.sh && tests/acceptance.sh && tests/upgrade.sh`. `build.sh` writes `bin/thorn.build`: the binary's SHA-256, the Thorn commit (with `-dirty` for local changes), the registry revision, the Blood version, the native library stamp and, on a Mac, the Homebrew OpenSSL, xz and zstd versions. The commit is also embedded in the binary.
-3. On the Mac, check out the same tag and registry revision, install the Homebrew versions pinned in `scripts/native.lock` and run `./build.sh` ([MACOS.md](MACOS.md)), or link IR from `./build.sh --emit-macos-ir`; the Mac link refuses IR from another or a dirty commit. Run the Mac checks, then copy `bin/thorn` and `bin/thorn.build` to the Linux host as `<file>` and `<file>.build`.
+3. On the Mac, check out the same tag and registry revision, install the Homebrew versions pinned in `scripts/native.lock` and run `./build.sh` ([MACOS.md](MACOS.md)), or link IR from `./build.sh --emit-macos-ir`; the Mac link refuses IR generated from another commit. Run the Mac checks, then copy `bin/thorn` and `bin/thorn.build` to the Linux host as `<file>` and `<file>.build`.
 4. On Linux, with npm, makepkg, Ruby and binutils available, run:
 
    ```sh

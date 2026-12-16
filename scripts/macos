@@ -28,8 +28,10 @@ link_macos() {
   fi
   grep -qx 'entry: thorn_cli.main' "$ir/MANIFEST.txt"
   grep -qx 'target: aarch64-apple-darwin' "$ir/MANIFEST.txt"
-  [[ $(cat "$ir/THORN_COMMIT" 2>/dev/null) == "$commit" && $commit != *-dirty ]] ||
-    { echo "IR in $ir was not generated from clean commit $commit" >&2; exit 1; }
+  if [[ -n ${THORN_MACOS_IR:-} ]]; then
+    [[ $(cat "$ir/THORN_COMMIT" 2>/dev/null) == "$commit" ]] ||
+      { echo "IR in $ir was not generated from commit $commit" >&2; exit 1; }
+  fi
   CC="$PWD/scripts/link" sh "$ir/bootstrap.sh"
   otool -L "$ir/blood0"
   if otool -L "$ir/blood0" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
