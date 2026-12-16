@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 set -eu
+# Only the final link (an output without -c, -S or -E) gets the host and static libraries.
+final=0
+for arg; do
+  case $arg in
+    -c|-S|-E) final=0; break ;;
+    -o) final=1 ;;
+  esac
+done
+if [[ $final == 0 ]]; then exec "$THORN_CC" "$@"; fi
 if [[ ${THORN_DARWIN:-} == 1 ]]; then
-  # Blood's IR bootstrap uses the same compiler for shards and the final link.
-  if [[ $1 == -c ]]; then exec "$THORN_CC" "$@"; fi
   exec "$THORN_CC" "$@" -Wl,-dead_strip \
     "$THORN_BUILD/.cache/host.o" "$THORN_BUILD/.cache/assets.o" \
     "$THORN_LIB"/lib{git2,curl,archive}.a "$THORN_OPT"/openssl@3/lib/lib{ssl,crypto}.a \
     "$THORN_OPT/xz/lib/liblzma.a" "$THORN_OPT/zstd/lib/libzstd.a" \
     -lz -lbz2 -liconv -framework Security -framework CoreFoundation -framework SystemConfiguration
 fi
-if [[ " $* " != *" @"* ]]; then exec "$THORN_CC" "$@";fi
 exec "$THORN_CC" "$@" -static -no-pie "$THORN_BUILD/.cache/host.o" "$THORN_BUILD/.cache/assets.o" \
  -L"$THORN_LIB" -Wl,--start-group -lgit2 -lcurl -larchive -lssl -lcrypto -lz -llzma -lzstd -lbz2 -lm -Wl,--end-group

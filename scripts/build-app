@@ -5,7 +5,8 @@ set -euo pipefail
 [[ $# == 2 ]] || { echo 'usage: thorn/build-app <package.main> <output>' >&2; exit 1; }
 export THORN_BUILD=$(cd "$(dirname "$0")" && pwd)
 export THORN_LIB=$THORN_BUILD/lib
-export THORN_CC=$(command -v clang)
+THORN_CC=$(command -v clang) || { echo 'clang required' >&2; exit 1; }
+export THORN_CC
 export PATH="$PATH:$HOME/.local/blood"
 blood=${BLOOD:-blood}
 "$blood" load .
