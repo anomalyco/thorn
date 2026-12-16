@@ -90,6 +90,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
             if a.runsOn != host { fail problem("${a.name}: no ${a.runsOn} builder available") }
             mkdir("$work/src")?
             if src.url != "" { stage_source(cfg, src, "$work/src")? }
+            if a.vendor == "bun" { vendor_bun(cfg, a, work, refs)? }
             if a.vendor == "cargo" { vendor(cfg, "$work/src")? }
             let action = job(cfg, a, work, refs, "${store_prefix()}/$key-${a.name}/files", "$work/src")?
             progress("build",label(s))

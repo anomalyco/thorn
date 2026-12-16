@@ -35,6 +35,7 @@ struct Action {
     outputs: Vec<str>
     source: Source
     vendor: str
+    @std.Json(omit_empty: true) workspaces: Vec<str> = []
     script: str
     argv: Vec<Arg>
     tools: Vec<Tool>
@@ -93,7 +94,8 @@ fn check(a: Action) fails { Problem } {
             if a.outputs[j] == slot { fail problem("duplicate output $slot") }
         }
     }
-    if a.vendor != "" && a.vendor != "cargo" { fail problem("unknown vendor: ${a.vendor}") }
+    if a.vendor != "" && a.vendor != "cargo" && a.vendor != "bun" { fail problem("unknown vendor: ${a.vendor}") }
+    if (a.vendor == "bun") != (a.workspaces.len() > 0) { fail problem("expected Bun workspace selection") }
     if a.source.strip > 1 || (a.source.file != "" && (!relative(a.source.file) || a.source.file.contains("/") || a.source.url == "")) { fail problem("invalid source file or strip count") }
     if a.source.git != "" && (a.source.local != "" || a.source.url != "" || a.source.sha256 != "") { fail problem("ambiguous source") }
     if a.source.url != "" || a.source.sha256 != "" {

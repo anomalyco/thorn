@@ -41,7 +41,7 @@ registry=${THORN_REGISTRY:-"$PWD/../thorn-packages"}
 stage=$(mktemp -d "$PWD/.cache/embedded.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage"/{registry,bin}
-cp src/prelude.js "$stage/"
+cp src/prelude.js src/bun-lock.js "$stage/"
 if [[ -e $registry/.git && -z $(git -C "$registry" status --porcelain) ]]; then
   git -C "$registry" rev-parse HEAD > "$stage/registry/.revision"
 fi

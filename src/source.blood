@@ -3,7 +3,7 @@ namespace thorn;
 fn download(cfg: Config, url: str, path: str) needs { Machine } fails { Problem } {
     if !url.starts_with("https://") { fail problem("expected HTTPS: $url") }
     if cfg.offline { fail problem("offline: missing $url") }
-    if !url.starts_with("https://static.crates.io/") { progress("download", leaf(url)) }
+    if !url.starts_with("https://static.crates.io/") && !url.starts_with("https://registry.npmjs.org/") { progress("download", leaf(url)) }
     ok(Sys.download(c(url)?, c(path)?, c("${cfg.root}/ca.pem")?))?
 }
 

@@ -162,10 +162,15 @@ function finish(entry, platform) {
     if (source.file !== undefined && source.strip !== undefined) throw new Error("choose source.file or source.strip")
     const { checksums = "", ...material } = source
     const step = steps.length
+    const bun = spec.vendor?.bun
+    if (bun !== undefined) {
+      checkKeys(spec.vendor, ["bun"])
+      if (!Array.isArray(bun) || !bun.length || bun.some(x => typeof x !== "string" || !x)) throw new Error("expected Bun workspace paths")
+    }
     steps.push({ module, inputs, checksums, version: def.version ?? spec.version ?? "", action: {
       archives: spec.archives ?? [], links: entries(spec.links ?? {}),
       name: spec.name, platform, runsOn: spec.runsOn ?? platform, outputs, source: material,
-      vendor: spec.vendor ?? "", script: spec.script ?? "", argv, tools, env, files,
+      vendor: bun ? "bun" : spec.vendor ?? "", workspaces: bun ?? [], script: spec.script ?? "", argv, tools, env, files,
     } })
     seen.set(pkg, step)
     return step

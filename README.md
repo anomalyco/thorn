@@ -11,7 +11,7 @@ brew install anomalyco/tap/thorn
 Or use the direct installer. It checks the executable's SHA-256, installs under `~/.local/share/thorn-cli` and adds a link in `~/.local/bin`.
 
 ```sh
-curl -fsSL https://github.com/anomalyco/thorn/releases/download/v0.3.2/install.sh -o install-thorn.sh
+curl -fsSL https://github.com/anomalyco/thorn/releases/download/v0.3.3/install.sh -o install-thorn.sh
 bash install-thorn.sh
 export PATH="$HOME/.local/bin:$PATH"
 thorn --version
@@ -29,6 +29,26 @@ thorn run node@24.11.1 -- node --version
 ```
 
 Upgrading from 0.1? Run `thorn update` and review the new lock. Recipe snapshots and cache records now use a portable archive format. Replace bootstrap strings like `"cc"` with package imports as shown below.
+
+
+### Bun workspaces
+
+Use a pinned Bun tool with `vendor: { bun: [".", "packages/cli"] }` to select
+workspace paths from a v1 text `bun.lock`. For a single package use `["."]`.
+Thorn resolves the lock in an isolated step, downloads public npm tarballs
+and verifies their SHA-512 integrity before populating `.thorn-bun` in the
+build directory. In the recipe, run the matching install without network
+access or lifecycle hooks:
+
+```sh
+export BUN_INSTALL_CACHE_DIR="$PWD/.thorn-bun"
+bun install --frozen-lockfile --offline --ignore-scripts --filter ./ --filter ./packages/cli
+```
+
+The cache layout targets Bun 1.4.4. Selected Git dependencies and custom
+registries are unsupported. See [OpenCode's recipe](https://github.com/anomalyco/opencode/blob/a7686d081a6279275266e2e75e8f97f0d3da2c2a/thorn.js)
+for the headless CLI build. A cold install needs space for the source tree,
+dependency cache and compiler output.
 
 ## Find a command
 
@@ -367,6 +387,7 @@ tests/cli.sh
 tests/releases.sh
 tests/profile.sh
 tests/private.sh
+tests/bun.sh
 tests/sysroot.sh
 tests/portable.sh
 tests/catalog.sh

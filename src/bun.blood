@@ -1,0 +1,67 @@
+namespace thorn;
+
+@derive(std.Json)
+struct BunPackage { name: str, version: str, cache: str, digest: str }
+
+fn npm_digest(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let bytes = std.bytes.Bytes.new()
+    let hash = std.crypto.Sha512.new()
+    let offset: u64 = 0
+    loop {
+        bytes.clear()
+        let n = std.sys.Fs.read_at(fd, offset, 65536, mut bytes)?
+        if n == 0 { break }
+        hash.update(bytes.view_of())
+        offset += n
+    }
+    std.enc.hex_str(hash.finish())
+}
+
+// Treat the resolver output as untrusted. Only npm tarballs with a complete
+// SHA-512 integrity hash can cross the sandbox boundary.
+fn bun_package(cfg: Config, pkg: BunPackage, base: str) needs { Machine } fails { Problem } {
+    let parts = pkg.name.split("/")
+    let scoped = parts.len() == 2 && parts[0].starts_with("@") && valid_version(parts[0][1..parts[0].len])
+    let name = parts[parts.len()-1]
+    let sum = pkg.digest
+    if (parts.len() != 1 && !scoped) || !valid_version(name) || !valid_version(pkg.version) ||
+        !valid_version(pkg.cache) || sum.len != 128 || !valid_hash(sum[0..64]) || !valid_hash(sum[64..128]) {
+        fail problem("invalid npm dependency: ${pkg.name}")
+    }
+    let url = "https://registry.npmjs.org/${pkg.name}/-/$name-${pkg.version}.tgz"
+    let blob = "${cfg.home}/sources/$sum"
+    let fd = step_lock("${cfg.tmp}/source-$sum")?
+    defer { casket.close_fd(fd) }
+    let present = exists(blob)
+    let path = if present { blob.clone() } else { "${cfg.tmp}/part-$sum" }
+    if !present { download(cfg, url, path)? }
+    let actual = npm_digest(path) ?? fail problem("cannot hash $url")
+    if actual != sum { fail problem("wrong checksum: $url") }
+    if !present { move_to(path, blob)? }
+    unpack(blob, "$base/${pkg.name}@${pkg.cache}@@@1", "*")?
+}
+
+fn vendor_bun(cfg: Config, a: Action, work: str, refs: Vec<str>) needs { Machine } fails { Problem } {
+    let lock = "$work/src/bun.lock"
+    let cache = "$work/src/.thorn-bun"
+    if kind(lock) != std.sys.FileKind.File || exists(cache) { fail problem("expected bun.lock and no .thorn-bun directory") }
+    progress("vendor", "Bun dependencies")
+    // The resolver sees only the lockfile, never the host or project hooks.
+    let dir = "$work/resolve"
+    mkdir("$dir/src")?
+    copy(lock, "$dir/src/bun.lock")?
+    copy("${cfg.root}/bun-lock.js", "$dir/src/bun-lock.js")?
+    let resolver = a.clone()
+    resolver.script = "bun ./bun-lock.js"
+    resolver.outputs = ["out"]
+    resolver.env = [Binding { name: "ROOTS", value: Arg { text: std.json.encode(a.workspaces) } }]
+    let spec = job(cfg, resolver, dir, refs, "/thorn/dependencies", "$dir/src")?
+    sandbox(spec, dir)?
+    let result = "$dir/result/output_out/packages.json"
+    if kind(result) != std.sys.FileKind.File { fail problem("missing Bun dependency list") }
+    let packages = std.json.decode<Vec<BunPackage>>(read(result)?) ?? fail problem("invalid Bun dependency list")
+    mkdir(cache)?
+    for pkg in packages { bun_package(cfg, pkg, cache)? }
+}
