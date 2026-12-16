@@ -6,7 +6,7 @@ export async function enqueue(db, key, now = Date.now()) {
     if (current && (!current.cooldown || current.due > now)) return false
     await tx.put(key, { due: now, failures: 0 })
     const next = await tx.getAlarm()
-    if (!next || next > now + 1000) await tx.setAlarm(now)
+    if (!next || next > now + 10_000) await tx.setAlarm(now)
     return true
   })
 }
@@ -30,6 +30,7 @@ export async function drainOne(db, run, now = Date.now()) {
     await db.put(key, job)
     console.error("build failed", key, job.failures, error.message)
   } finally {
-    await db.setAlarm(Date.now() + 500)
+    // Cloudflare releases the single VM slot asynchronously after destroy.
+    await db.setAlarm(Date.now() + 10_000)
   }
 }
