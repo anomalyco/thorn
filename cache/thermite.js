@@ -1,6 +1,6 @@
 if (thermite.stage !== "production") throw new Error("use --stage production")
 
-const cf = thermite.plugin("cloudflare", { accountId: "15d29c8639fd3733b1b5486a2acfd968" })
+const cf = thermite.plugin("github.com/anomalyco/thermite/plugins/cloudflare@cdf23f6282a770307c2e441a2bddd00e19e9dbf6", { accountId: "15d29c8639fd3733b1b5486a2acfd968" })
 const zone = cf.zones.getZone({ name: "anoma.ly" })
 const pattern = "anoma.ly/labs/thorn-cache/*"
 const route = cf.workers.findRoutes({ zoneId: zone.id }).find(r => r.pattern === pattern)
