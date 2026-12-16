@@ -51,6 +51,8 @@ done
 # Registry recipes pin their own imports apart from the project's.
 jq -e '.version == 1 and (.packages | has("root:dep") | not) and
   ([.packages | keys[] | select(startswith("registry:") and endswith(":dep"))] | length) == 2' thorn.lock >/dev/null
+# Both scopes resolve the same recipe version, so it is one module and one step.
+"$cli" plan --json | jq -e '[.steps[] | select(.action.name == "dep")] | length == 1' >/dev/null
 for section in imports packages sources; do
   jq -e --arg s "$section" '(.[$s] // {}) | keys_unsorted == keys' thorn.lock >/dev/null
 done
