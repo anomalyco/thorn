@@ -13,7 +13,7 @@ app=$stage/$name
 mkdir -p "$app"
 install -m755 bin/thorn "$app/"
 install -m755 bin/thorn "$dest/thorn-linux-x64"
-install -m644 README.md THIRD_PARTY.md "$app/"
+install -m644 README.md DOGFOOD.md UPGRADE.md MACOS.md THIRD_PARTY.md "$app/"
 export THORN_HOME="$stage/home" THORN_OFFLINE=1
 unset THORN_REGISTRY
 [[ $("$app/thorn" --version) == "thorn $v" ]]
@@ -59,16 +59,51 @@ package() {
 }
 PKG
 (cd "$dest" && makepkg --printsrcinfo > .SRCINFO)
+# The Mac binary was linked and tested on an Apple Silicon host.
+: "${THORN_MAC_BINARY:?set THORN_MAC_BINARY to the tested Apple Silicon executable}"
+: "${THORN_RELEASE_KEY:?set THORN_RELEASE_KEY to the Ed25519 release key file}"
+file "$THORN_MAC_BINARY" | grep -q 'Mach-O 64-bit arm64'
+mac=thorn-$v-macos-arm64
+mkdir -p "$stage/$mac"
+install -m755 "$THORN_MAC_BINARY" "$dest/thorn-macos-arm64"
+install -m755 "$THORN_MAC_BINARY" "$stage/$mac/thorn"
+install -m644 README.md DOGFOOD.md UPGRADE.md MACOS.md THIRD_PARTY.md "$stage/$mac/"
+tar -C "$stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "$mac" | gzip -n -9 > "$dest/$mac.tar.gz"
+macsha=$(sha256sum < "$dest/$mac.tar.gz" | cut -d' ' -f1)
+macurl=https://github.com/anomalyco/thorn/releases/download/v$v/$mac.tar.gz
+openssl pkey -in "$THORN_RELEASE_KEY" -pubout -outform DER > "$stage/public.der"
+key=$(tail -c 32 "$stage/public.der" | od -An -tx1 | tr -d ' \n')
+grep -Fq "let release_key = \"$key\"" src/upgrade.blood
+grep -Fq "302a300506032b6570032100$key" .github/workflows/publish.yml
+for platform in linux-x64 macos-arm64; do
+  file=$dest/thorn-$platform
+  hash=$(sha256sum < "$file" | cut -d' ' -f1)
+  printf 'anomaly.thorn.%s-artifact.v1\n%s\n' "${platform%-*}" "$hash" > "$stage/message"
+  openssl pkeyutl -sign -rawin -inkey "$THORN_RELEASE_KEY" -in "$stage/message" -out "$file.sig"
+  openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$stage/public.der" -in "$stage/message" -sigfile "$file.sig"
+  printf '%s' "$hash" > "$stage/$platform.sha"
+done
+sed -e "s/@VERSION@/$v/g" -e "s/@LINUX@/$(cat "$stage/linux-x64.sha")/" \
+  -e "s/@MACOS@/$(cat "$stage/macos-arm64.sha")/" scripts/install.sh > "$dest/install.sh"
+bash -n "$dest/install.sh"
 cat > "$dest/thorn.rb" <<RB
 class Thorn < Formula
-  desc "Package manager and build system with JavaScript recipes for Linux x86-64"
+  desc "Package manager and build system with JavaScript recipes"
   homepage "https://github.com/anomalyco/thorn"
-  url "$url"
   version "$v"
-  sha256 "$sha"
 
-  depends_on arch: :x86_64
-  depends_on :linux
+  on_macos do
+    depends_on arch: :arm64
+    depends_on macos: :tahoe
+    url "$macurl"
+    sha256 "$macsha"
+  end
+
+  on_linux do
+    depends_on arch: :x86_64
+    url "$url"
+    sha256 "$sha"
+  end
 
   def install
     bin.install "thorn"
@@ -81,4 +116,4 @@ class Thorn < Formula
 end
 RB
 ruby -c "$dest/thorn.rb"
-(cd "$dest" && cp .SRCINFO thorn-bin.SRCINFO && sha256sum thorn-linux-x64 thorn-bin.SRCINFO PKGBUILD thorn.rb "$name.tar.gz" "anomaly-thorn-$v.tgz" > SHA256SUMS)
+(cd "$dest" && cp .SRCINFO thorn-bin.SRCINFO && sha256sum thorn-{linux-x64,macos-arm64}{,.sig} install.sh thorn-bin.SRCINFO PKGBUILD thorn.rb "$name.tar.gz" "$mac.tar.gz" "anomaly-thorn-$v.tgz" > SHA256SUMS)

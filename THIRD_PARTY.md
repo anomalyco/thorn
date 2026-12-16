@@ -6,6 +6,10 @@ Thorn statically links [Casket](https://github.com/anomalyco/casket), [libarchiv
 
 The embedded runtime archive includes the separate, unmodified Linux x86-64 executables for [GNU Bash](https://sources.debian.org/src/bash/) (GPL-3.0-or-later) and [BusyBox](https://sources.debian.org/src/busybox/) (GPL-2.0-only), plus the [Debian Mozilla CA certificate bundle](https://sources.debian.org/src/ca-certificates/). These are extracted to the user's data directory. See `licenses/` there for the Debian copyright notices. Archive filenames and SHA-256 hashes are in `scripts/native.lock`.
 
+## Apple Silicon runtime
+
+The Mac build uses the same statically linked Casket, libarchive, curl and libgit2, with OpenSSL, xz and zstd. It calls Apple system utilities instead of distributing Linux Bash and BusyBox. See `scripts/macos` for included notices.
+
 ## Blood and PsychoScript
 
 The following MIT notice applies to Blood runtime and PsychoScript code:

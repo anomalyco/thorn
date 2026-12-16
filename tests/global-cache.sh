@@ -41,7 +41,7 @@ THORN_OFFLINE=1 "$thorn" gc --apply
 [[ $(THORN_OFFLINE=1 "$thorn" run jq -- jq -n '6 * 7' 2>"$tmp/log") == 42 ]]
 
 # A transitive recipe change invalidates the lookup even with old hints.
-cp -R ../thorn-packages/{jq,make,gcc-bootstrap,coreutils-bin,libc,cxxruntime,cache.json,.index} "$tmp/registry/"
+cp -R ../thorn-packages/{jq,jq-bin,make,gcc-bootstrap,coreutils-bin,libc,cxxruntime,cache.json,.index} "$tmp/registry/"
 sed -i 's/sh build.sh/true; sh build.sh/' "$tmp/registry/make/default.js"
 if THORN_REGISTRY="$tmp/registry" THORN_OFFLINE=1 "$thorn" run jq -- jq --version 2>"$tmp/log"; then exit 1; fi
 grep -q 'offline: missing' "$tmp/log"

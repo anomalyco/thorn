@@ -1,0 +1,58 @@
+name: Publish signed CLI
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing GitHub release version without v
+        required: true
+        type: string
+      sha256:
+        description: Reviewed SHA-256 of the release SHA256SUMS file
+        required: true
+        type: string
+      channel:
+        description: Release channel
+        required: true
+        type: choice
+        options: [dev, stable]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    if: github.repository == 'anomalyco/thorn' && github.ref == 'refs/heads/dev'
+    environment: release
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ inputs.version }}
+      SUM: ${{ inputs.sha256 }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - name: Verify locally signed release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $SUM =~ ^[a-f0-9]{64}$ ]]
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p SHA256SUMS -p 'thorn-linux-x64*' -p 'thorn-macos-arm64*'
+          echo "$SUM  SHA256SUMS" | sha256sum -c -
+          echo 302a300506032b6570032100283b72400871191a76edd2680d03ce48df5969ae4259ab4494481694532f9441 | xxd -r -p > key.der
+          for platform in linux-x64 macos-arm64; do
+            file=thorn-$platform
+            for target in "$file" "$file.sig"; do
+              grep -Fx "$(sha256sum "$target")" SHA256SUMS
+            done
+            printf 'anomaly.thorn.%s-artifact.v1\n%s\n' "${platform%-*}" "$(sha256sum "$file" | cut -d' ' -f1)" > message
+            openssl pkeyutl -verify -pubin -keyform DER -inkey key.der -rawin -in message -sigfile "$file.sig"
+          done
+      - name: Publish to Anomaly Release
+        run: |
+          set -euo pipefail
+          jq -n --arg channel "$CHANNEL" --arg version "$VERSION" \
+            '{channel:$channel, version:$version, notes_url:("https://github.com/anomalyco/thorn/releases/tag/v"+$version), distributions:[{kind:"direct"}]}' > release.json
+          curl -fsSL https://anoma.ly/release/client.sh | bash -s -- publish --app thorn --artifact cli \
+            --release release.json --verify-downloads --out manifest.json \
+            --target linux-x64=thorn-linux-x64 --target linux-x64-sig=thorn-linux-x64.sig \
+            --target macos-arm64=thorn-macos-arm64 --target macos-arm64-sig=thorn-macos-arm64.sig

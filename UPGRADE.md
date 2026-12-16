@@ -1,36 +1,39 @@
 # Thorn self-upgrade
 
 `thorn upgrade` explicitly follows Anomaly Release's `thorn/cli/stable`
-manifest on Linux x64. `thorn update` updates a lockfile. No other command
-checks for a Thorn release. `THORN_OFFLINE=1` refuses the check.
+manifest on Linux x64 and Apple Silicon. `thorn update` updates a lockfile.
+No other command checks for a Thorn release. `THORN_OFFLINE=1` refuses the check.
 
-**Not live:** the Release registry entry, signing key, signed targets and
-direct installer are prerequisites. Current source builds and package-manager
-installs have no direct receipt. Upgrade those using their original method.
+The direct installer writes an `install.json` receipt beside the executable in
+a private user-owned directory. Thorn checks the owner, permissions, running
+executable and receipt before updating. Homebrew users run `brew upgrade thorn`.
 
-## Direct-install contract
+## Publishing
 
-- Install the raw executable as `thorn` in a dedicated user-owned directory
-  not writable by group or others. A symlink on PATH is fine. The installer
-  writes `install.json` there, owned by the same user, with `root` set to
-  the canonical absolute directory, for example:
+1. Build Linux locally and [link the matching Apple Silicon executable](MACOS.md).
+   Set `THORN_MAC_BINARY` to that file and `THORN_RELEASE_KEY` to the private
+   Ed25519 signing key, outside the repository. Run `scripts/release` on Linux.
+   This key is separate from the cache signing key.
+2. Upload the files listed by `dist/SHA256SUMS` and the checksum file to
+   the corresponding `vVERSION` GitHub release. The installer embeds the
+   exact hashes and version.
+3. Dispatch `.github/workflows/publish.yml` from `dev` with `version`, the
+   reviewed SHA-256 of `SHA256SUMS` and `channel` (`dev` or `stable`). The
+   workflow verifies both signatures and hashes before publishing through
+   Anomaly Release using GitHub OIDC. It never receives the signing key.
+4. Test the direct installer with an empty home and run `thorn upgrade`.
+   Publish the generated `dist/thorn.rb` to the Homebrew tap.
 
-  ```json
-  {"app":"thorn","artifact":"cli","channel":"stable","method":"direct","root":"/home/me/.local/share/thorn-cli"}
-  ```
+The client fetches `https://anoma.ly/release/thorn/cli/stable.json` and
+follows `linux-x64` or `macos-arm64` plus the corresponding `-sig` target.
+Sign the bytes `anomaly.thorn.<os>-artifact.v1\n<lowercase sha256>\n` where
+`<os>` is `linux` or `macos`. Each signature is 64 raw bytes. Keep the
+public key in `src/upgrade.blood` and the publish workflow in sync.
 
-- Pin the 32-byte Ed25519 public key in `native/upgrade.c` as a C string
-  of `\xNN` escapes. The empty pin currently fails closed. Never ship a
-  fixture key or embed a private key.
-- The schema-1 manifest at `https://anoma.ly/release/thorn/cli/stable.json`
-  must include `linux-x64` (raw executable) and `linux-x64-sig` (64 raw
-  signature bytes). Following Hex's Linux convention, sign the exact bytes
-  `anomaly.thorn.linux-artifact.v1\n<lowercase executable sha256>\n` with
-  Ed25519. Both targets need immutable Release file paths, sizes and SHA-256.
-- The client follows the target digest, including rollbacks. A partial rollout
-  uses a local `.rollout` bucket; `required` bypasses rollout. Staging and
-  `--version` validation precede the final same-filesystem rename.
+The client follows the target digest, including rollbacks. A partial rollout
+uses a local `.rollout` bucket; `required` bypasses rollout. Staging and
+`--version` validation precede the final same-filesystem rename.
 
-Run `tests/upgrade.sh` after `./build.sh` on Linux x64. It builds a separate
-copy with a disposable key and loopback HTTPS fixture. The installed client
-has no URL, key or certificate override for testing.
+Run `tests/upgrade.sh` after `./build.sh` on Linux x64. It uses a disposable
+key and loopback HTTPS fixture. The shipped client has no origin, key or
+certificate override for testing.

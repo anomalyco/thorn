@@ -54,7 +54,7 @@ def replace(file, old, new):
     path.write_text(text.replace(old, new))
 
 pub = subprocess.check_output(["openssl","pkey","-in","signer.key","-pubout","-outform","DER"])[-32:]
-replace("src/upgrade.blood", 'let release_key = ""', 'let release_key = "' + pub.hex() + '"')
+replace("src/upgrade.blood", re.search(r'let release_key = "[0-9a-f]{64}"', Path("src/upgrade.blood").read_text()).group(), 'let release_key = "' + pub.hex() + '"')
 replace("native/upgrade.c", 'CURLOPT_CAINFO, ca', 'CURLOPT_CAINFO, "server.crt"')
 replace("src/upgrade.blood", "https://anoma.ly", f"https://127.0.0.1:{server.server_port}")
 subprocess.run(["bash","-eu","link.sh"], check=True)

@@ -1,31 +1,32 @@
 # thorn
 
-A package manager and build system for **Linux x86-64**, with experimental [Apple Silicon support](MACOS.md). Try a tool in a temporary shell, give your team the same tools, or write a package in JavaScript.
-
-```sh
-thorn run node@22.14.0 -- node --version
-# v22.14.0
-
-thorn run node@24.11.1 -- node --version
-# v24.11.1
-```
+Thorn installs command-line tools for Linux x86-64 and Apple Silicon (macOS 26+) from JavaScript recipes. Each version lives in its own immutable directory. Try a tool without adding it to your PATH, or install it for your user.
 
 ## Install
 
-Thorn ships as one statically linked executable for Linux x86-64. For macOS arm64, see [building on Apple silicon](MACOS.md). Put it on your `PATH`:
+```sh
+brew install anomalyco/tap/thorn
+```
+
+Or use the direct installer. It checks the executable's SHA-256, installs under `~/.local/share/thorn-cli` and adds a link in `~/.local/bin`.
 
 ```sh
-mkdir -p ~/.local/bin
-curl -fL https://github.com/anomalyco/thorn/releases/download/v0.2.0/thorn-linux-x64 -o ~/.local/bin/thorn.new
-chmod +x ~/.local/bin/thorn.new
-mv -f ~/.local/bin/thorn.new ~/.local/bin/thorn
+curl -fsSL https://github.com/anomalyco/thorn/releases/download/v0.3.0/install.sh -o install-thorn.sh
+bash install-thorn.sh
 export PATH="$HOME/.local/bin:$PATH"
 thorn --version
 ```
 
-You can also copy the executable from another machine. It includes the registry snapshot, shell, basic utilities, TLS roots and sandbox. On first use, Thorn unpacks its runtime under `~/.local/share/thorn`. It fetches the build tools a recipe imports, verifying the pinned archives before extraction.
+See [the dogfood guide](DOGFOOD.md) for a first install, tested packages and how to report problems. For native builds on a Mac, see [MACOS.md](MACOS.md).
 
-The sandbox needs Linux user namespaces and permission to create nested mounts. Restricted containers may block these operations. Thorn itself has no dynamic dependencies; individual programs such as Node target glibc Linux.
+Linux builds need user namespaces and permission to create nested mounts. Restricted containers may block builds. The Linux executable is static; individual packages such as Node target glibc. The Mac executable uses Apple system libraries and the system sandbox. Neither platform requires a package manager to run Thorn.
+
+```sh
+thorn run node@22.14.0 -- node --version
+# v22.14.0
+thorn run node@24.11.1 -- node --version
+# v24.11.1
+```
 
 Upgrading from 0.1? Run `thorn update` and review the new lock. Recipe snapshots and cache records now use a portable archive format. Replace bootstrap strings like `"cc"` with package imports as shown below.
 
@@ -124,7 +125,7 @@ thorn upgrade               # update Thorn itself on a supported direct install
 
 The default [registry](https://github.com/anomalyco/thorn-packages) is a Git repository. Each binary includes a snapshot. `registry update` verifies and switches to a local copy of the latest Git tree. `THORN_REGISTRY_URL` selects a mirror. `THORN_REGISTRY` selects a checkout directly and takes precedence. Resolution uses local data and does not run the registry's discovery scripts.
 
-`upgrade` is manual. It uses [Anomaly Release](UPGRADE.md) for signed direct installations. Live distribution is pending setup. If a package manager installed Thorn, use it to upgrade. Ordinary commands make no update checks.
+`upgrade` is manual. It uses [Anomaly Release](UPGRADE.md) for signed direct installations. If a package manager installed Thorn, use it to upgrade. Ordinary commands make no update checks.
 
 ## Clean up unused builds
 
