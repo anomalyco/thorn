@@ -116,6 +116,22 @@ THORN_GITHUB_REPO=example/tools thorn install example-tool
 
 Thorn asks `gh` for the standalone root `thorn.js` at that commit and for checksum-pinned tagged source archives and release assets from the same repository. Use the same setting for subsequent lock or build commands. Other repositories still use the normal Git and HTTPS clients. Offline mode uses only local files.
 
+### Build an OCI image without Docker
+
+On Linux x86-64, [bpack](https://github.com/anomalyco/bpack) can package a
+static executable into an OCI archive inside Thorn's sandbox. The tool builds
+from source and needs private Blood access at build time. From this checkout:
+
+```sh
+thorn registry update
+export THORN_GITHUB_REPO=anomalyco/blood-private
+out=$(thorn build examples/bpack/package.js)
+tar -tf "$out/image.tar"
+```
+
+The [example](examples/bpack/package.js) imports `bpack` as a build tool and
+packages its own executable using a [scratch Dockerfile](examples/bpack/context/Dockerfile).
+
 ## Keep a user profile in Git
 
 Put your everyday tools in `profile.js`:
