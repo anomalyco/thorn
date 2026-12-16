@@ -24,7 +24,7 @@ fd --version
 thorn uninstall fd
 ```
 
-`thorn rollback` restores your previous Thorn profile. `thorn gc` previews unused builds; `thorn gc --apply` removes them. Run `thorn registry update` to refresh available recipes. `thorn upgrade` updates the direct install; use `brew upgrade thorn` for Homebrew.
+`thorn rollback` restores your previous Thorn profile. `thorn gc` previews unused builds; `thorn gc --apply` removes them. Run `thorn registry update` to refresh available recipes. `thorn upgrade` updates the direct install; use `brew upgrade anomalyco/tap/thorn` for Homebrew.
 
 ## Good first packages
 
