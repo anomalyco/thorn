@@ -88,11 +88,12 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
             step_event(.Build, s, "", 0, 0)
             sandbox(cfg, action, work)?
             for slot in a.outputs { move_to("$result/output_$slot", "$result/$slot")? }
-            // Darwin mounts $out and sources at temporary host paths.
+            // Darwin's $out is Casket's staging path, removed after the build.
+            // Sources and object files may stay mentioned, as in debug maps.
             if !std.os.linux() {
                 for slot in a.outputs {
-                    let leak = host_reference(result, slot, "${cfg.tmp}/")?
-                    if leak != "" { fail problem("$leak embeds a temporary build path; Darwin outputs must not record their output or source paths") }
+                    let leak = host_reference(result, slot, "/outputs/output_")?
+                    if leak != "" { fail problem("$leak embeds its temporary output path; Darwin outputs must not record their install prefix") }
                 }
             }
         }

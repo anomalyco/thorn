@@ -56,7 +56,7 @@ runner must grant Casket read access to those individual executables.
 Darwin doesn't mount the Linux `store_prefix()`: `$out` and the sources
 are temporary host paths, and inputs are this machine's store paths. The
 cache relocator only recognizes the Linux prefix. A build whose output
-mentions its temporary directory fails, and `thorn pack` refuses a record
+mentions its temporary `$out` fails, and `thorn pack` refuses a record
 that mentions the store. Use relative links and compiler path trimming.
 
 The macOS sandbox is weaker than Linux's:
