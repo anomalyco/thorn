@@ -4,11 +4,8 @@ const reply = status => new Response(null, { status, headers: { "Cache-Control":
 
 export async function serve(request, bucket, key) {
   const { pathname } = new URL(request.url)
-  // v0.3.0 uses the previous URL and doesn't follow redirects.
-  const legacy = pathname.startsWith("/labs/")
-  const match = /^\/thorn-cache\/v1\/([0-9a-f]{64})\.(meta|tar\.zst)$/.exec(legacy ? pathname.slice(5) : pathname)
+  const match = /^\/thorn\/cache\/v1\/([0-9a-f]{64})\.(meta|tar\.zst)$/.exec(pathname)
   if (!match) return reply(404)
-  if (legacy && request.method !== "GET" && request.method !== "HEAD") return reply(405)
   const [, id, type] = match
   const object = `v1/${id}`
   if (request.method === "PUT" && type === "tar.zst") {

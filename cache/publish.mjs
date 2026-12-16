@@ -38,7 +38,7 @@ const pem = readFileSync(key)
 const signer = createPublicKey(pem).export({ format: "der", type: "spki" })
 if (signer.subarray(-32).toString("hex") !== publicKey) throw Error("not the trusted cache signer")
 const meta = hashes + sign(null, message, pem).toString("hex")
-const url = `https://anoma.ly/thorn-cache/v1/${build}`
+const url = `https://anoma.ly/thorn/cache/v1/${build}`
 const response = await fetch(`${url}.tar.zst`, {
   method: "PUT", redirect: "error", headers: { "X-Thorn-Meta": meta }, body: blob,
 })

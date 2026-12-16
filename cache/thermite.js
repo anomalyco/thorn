@@ -16,13 +16,6 @@ const worker = cf.workers.Script("cache", {
 
 cf.workers.Route("public", {
   zoneId: zone.id,
-  pattern: "anoma.ly/thorn-cache/*",
-  script: worker.name,
-}, { protect: true })
-
-// Read-only compatibility for v0.3.0.
-cf.workers.Route("cache", {
-  zoneId: zone.id,
-  pattern: "anoma.ly/labs/thorn-cache/*",
+  pattern: "anoma.ly/thorn/cache/*",
   script: worker.name,
 }, { protect: true })
