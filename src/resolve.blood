@@ -36,7 +36,7 @@ fn resolve(config: Config, target: Target, require_lock: bool) -> Resolution nee
     } else {
         if entry == "" {
             entry = if exists("$project/project.js") { "project.js" } else if exists("$project/thorn.js") { "thorn.js" } else { "package.js" }
-            if !exists("$project/$entry") { fail problem("no recipe in this directory; pass a package or create thorn.js") }
+            if !exists("$project/$entry") { fail fault(.NotFound, "no recipe in this directory", "pass a package or create thorn.js") }
         }
         if !entry.starts_with("/") { entry = "$project/$entry" }
         entry = absolute(entry)?
@@ -44,7 +44,7 @@ fn resolve(config: Config, target: Target, require_lock: bool) -> Resolution nee
     }
     let lock = "$project/thorn.lock"
     cfg.locked = exists(lock)
-    if require_lock && !cfg.locked { fail problem("missing thorn.lock; run thorn lock first") }
+    if require_lock && !cfg.locked { fail fault(.Unlocked, "missing thorn.lock", "run thorn lock first") }
     let previous = if cfg.locked { read(lock)? } else { "" }
     write("$tmp/lock", if cfg.locked { previous.clone() } else { "{\"version\":1,\"imports\":{}}" })?
     notify(.Resolve, if cfg.transient { std.text.join(packages," ") } else { leaf(entry) })
@@ -79,7 +79,6 @@ fn resolve(config: Config, target: Target, require_lock: bool) -> Resolution nee
             let _ = git_module(cfg, modules[s.module], src.git, "source", false)?
         }
     }
-    notify(.Clear, "")
     Resolution { cfg, modules: modules.clone(), plan: p, resolved: data.resolved, lock, previous }
 }
 
@@ -90,7 +89,7 @@ fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> LockResu
     cfg.pins = pins
     cfg.only = only.clone()
     let r = resolve(cfg, target, false)?
-    if only != "" && !exists("${cfg.tmp}/updated") { fail problem("no import matched $only; check the address in your project file") }
+    if only != "" && !exists("${cfg.tmp}/updated") { fail fault(.NotFound, "no import matched $only", "check the address in your project file") }
     if r.resolved is .Object { keys, values } {
         for j in 0..keys.len() {
             let name = keys.get(j)

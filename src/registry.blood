@@ -10,7 +10,7 @@ fn registry_path(cfg: Config) -> str needs { Machine } fails { Problem } {
     let tree = "$base/tree"
     let hash = read("$base/sha256")?
     if !valid_hash(hash) || digest(tree)? != hash {
-        fail problem("registry snapshot differs from its digest; run thorn registry update")
+        fail fault(.Integrity, "registry snapshot differs from its digest", "run thorn registry update")
     }
     tree
 }
@@ -91,7 +91,7 @@ fn registry_snapshot(src: str, tree: str) needs { Machine } fails { Problem } {
 }
 
 fn registry_update(cfg: Config) -> str needs { Machine } fails { Problem } {
-    if cfg.options.registry != "" { fail problem("the registry is a local checkout; update it directly") }
+    if cfg.options.registry != "" { fail fault(.Usage, "the registry is a local checkout", "update it directly") }
     let home = cfg.home
     let root = cfg.root
     let tmp = cfg.tmp
@@ -111,6 +111,5 @@ fn registry_update(cfg: Config) -> str needs { Machine } fails { Problem } {
     let base = "$home/registry"
     if exists(base) { ok(Sys.exchange(c(stage)?, c(base)?))? }
     else { move_to(stage, base)? }
-    notify(.Clear, "")
     revision
 }

@@ -40,7 +40,7 @@ export default thorn.compose({first:a.path("info"),second:b.path("info")})
 JS
 "$cli" lock "$project/project.js"
 sed -i 's/RECIPE:"1"/RECIPE:"new"/' probe/1.js
-THORN_HOME="$testdir/clean" THORN_OFFLINE=1 "$cli" plan "$project/project.js" | jq -e '.steps[0].action.env[] | select(.name=="RECIPE" and .value.text=="1")' > /dev/null
+THORN_HOME="$testdir/clean" THORN_OFFLINE=1 "$cli" plan "$project/project.js" --json | jq -e '.steps[0].action.env[] | select(.name=="RECIPE" and .value.text=="1")' > /dev/null
 original=$("$cli" build "$project/project.js")
 [[ $(cat "$original/first") == '1:1.10.0' ]]
 "$cli" update "$project/project.js" --only probe@1.10.0
@@ -72,7 +72,7 @@ cp probe/1.2.0.js probe/2.1.2.js
 check probe@2.1.2 '1.2.0:2.1.2'
 ./registry delegate probe '1.10.*' 'github.com/example/owned@tag:v2.0.0'
 check probe@1.10.0 upstream
-THORN_OFFLINE=1 "$cli" plan "$project/project.js" | jq -e '.steps[0].action.env[] | select(.name=="RECIPE" and .value.text=="new")' >/dev/null
+THORN_OFFLINE=1 "$cli" plan "$project/project.js" --json | jq -e '.steps[0].action.env[] | select(.name=="RECIPE" and .value.text=="new")' >/dev/null
 if "$cli" plan probe@main >/dev/null 2>&1;then exit 1;fi
 (
   cd "$repo"
@@ -93,7 +93,8 @@ cat > .index/probe.json <<'JSON'
 }
 JSON
 list=$("$cli" versions probe)
-[[ $list == 4.0.0$'\n'* && $list == *'lts -> 1.2.10'* && $list == *edge-7* ]]
+[[ $list == 4.0.0$'\n'* && $list == *edge-7* ]]
+"$cli" versions probe --json | jq -e '.aliases | any(.name == "lts" and .version == "1.2.10")' >/dev/null
 check probe 'new:1.11.1'
 check probe@1 'new:1.11.1'
 check probe@1.2 '1.2:1.2.10'

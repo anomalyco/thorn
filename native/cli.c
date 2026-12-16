@@ -1,3 +1,5 @@
+#include <wchar.h>
+
 void thorn_cli_init(void) {
 #ifdef __APPLE__
     setlocale(LC_CTYPE, "UTF-8");
@@ -10,27 +12,46 @@ void thorn_cli_init(void) {
 // One transient line on stderr. Never wrap it: the next update only clears one line.
 static volatile sig_atomic_t active;
 void thorn_status(const char *s, size_t n) {
-    if (active)
-        fputs("\r\033[K", stderr);
-    active = n != 0;
-    if (!active) return;
     struct winsize size = {0};
     ioctl(2, TIOCGWINSZ, &size);
     unsigned cols = size.ws_col ? size.ws_col : 80;
     if (cols > 28) cols -= 13; // Reserve room for the elapsed time.
-    // The only escape sequences emitted by the renderer are SGR.
-    unsigned width = 0;
-    for (size_t i = 0; i < n; i++) {
-        if (s[i] == '\033') {
-            size_t start = i;
-            while (i < n && s[i] != 'm') i++;
-            if (i < n) fwrite(s + start, 1, i - start + 1, stderr);
-        } else {
-            if ((s[i] & 0xc0) != 0x80 && ++width >= cols) break;
-            fputc(s[i], stderr);
+    // Compose the row first and write it once with the timer blocked, so the
+    // elapsed time never lands inside an escape sequence.
+    char row[4096];
+    size_t len = 0, keep = sizeof row - 16;
+    if (active) { memcpy(row, "\r\033[K", 4); len = 4; }
+    if (n) {
+        // The only escape sequences emitted by the renderer are SGR.
+        unsigned width = 0;
+        mbstate_t state = {0};
+        for (size_t i = 0; i < n && len < keep;) {
+            size_t step = 1;
+            if (s[i] == '\033') {
+                while (i + step < n && s[i + step - 1] != 'm') step++;
+            } else {
+                wchar_t wc;
+                size_t got = mbrtowc(&wc, s + i, n - i, &state);
+                int w = 1;
+                if (got == (size_t)-1 || got == (size_t)-2) memset(&state, 0, sizeof state);
+                else { step = got ? got : 1; w = wcwidth(wc); }
+                if (w > 0 && (width += w) >= cols) break;
+            }
+            if (len + step > keep) break;
+            memcpy(row + len, s + i, step);
+            len += step;
+            i += step;
         }
+        memcpy(row + len, "\033[0m", 4);
+        len += 4;
     }
-    fputs("\033[0m", stderr);
+    sigset_t alarm_set, prior;
+    sigemptyset(&alarm_set);
+    sigaddset(&alarm_set, SIGALRM);
+    sigprocmask(SIG_BLOCK, &alarm_set, &prior);
+    if (len) (void)write(STDERR_FILENO, row, len);
+    active = n != 0;
+    sigprocmask(SIG_SETMASK, &prior, NULL);
 }
 int thorn_exec(const char *path, const char *prompt, char **argv) {
     if (!argv || !argv[0] || !*argv[0])
@@ -67,6 +88,9 @@ static void pulse(int signum) {
 void thorn_pulse(int enabled) {
     if (!enabled) { alarm(0); return; }
     elapsed = 0;
-    signal(SIGALRM, pulse);
+    // Restart interrupted calls such as the store lock's flock.
+    struct sigaction action = {.sa_handler = pulse, .sa_flags = SA_RESTART};
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGALRM, &action, NULL);
     alarm(10);
 }

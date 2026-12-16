@@ -3,7 +3,8 @@ extern service Sys {
     fn capture(base: std.ffi.CStr) -> i32 = "thorn_capture";
     fn tail(path: std.ffi.CStr) -> Option<str> = "thorn_log_tail";
     fn self_path() -> Option<str> = "thorn_self";
-    fn worker(step: u64) -> i32 = "thorn_worker";
+    fn worker(step: u64, spool: std.ffi.CStr) -> i32 = "thorn_worker";
+    fn spool() -> Option<str> = "thorn_spool";
     fn finished() -> i64 = "thorn_finished";
     fn drain() = "thorn_drain";
     fn head(path: std.ffi.CStr) -> Option<str> = "thorn_head";

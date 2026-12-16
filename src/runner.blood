@@ -113,8 +113,6 @@ fn sandbox(cfg: Config, action: casket.Action, base: str) needs { Machine } fail
             let _ = std.sys.ProcSys.sigmask(std.sys.SIG_SETMASK, mut prior, mut ignored)
         }
     }
-    notify(.Running, "")
-    defer { notify(.Finished, "") }
     let outcome = try { casket.run(exe, action, "$base/result", cancel)? } catch {
         casket.Problem { message, .. } => fail problem(message),
         std.sys.IoError { kind, path } => fail problem("sandbox: $path: $kind"),
@@ -128,5 +126,6 @@ fn sandbox(cfg: Config, action: casket.Action, base: str) needs { Machine } fail
     }
     let tail = Sys.tail(c("$base/build.log")?) ?? ""
     let exit_code: Option<u8> = if outcome is .Exited { code } { .Some { value: code } } else { .None }
-    fail Problem { message: failure, diagnostic: tail.trim(), exit_code }
+    let kind: Fault = if outcome is .Cancelled { .Cancelled } else { .BuildFailed }
+    fail Problem { message: failure, kind, diagnostic: tail.trim(), exit_code }
 }

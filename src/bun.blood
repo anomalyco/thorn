@@ -35,7 +35,7 @@ fn bun_package(cfg: Config, pkg: BunPackage, base: str) needs { Machine } fails 
     let fd = step_lock("${cfg.tmp}/source-$sum")?
     defer { casket.close_fd(fd) }
     if exists(blob) && (npm_digest(blob) ?? "") != sum {
-        notify(.Warning, "downloading again: corrupt source $sum")
+        notice(.Warning, pkg.name, "downloading again: corrupt source $sum")
         discard(cfg, blob)?
     }
     let present = exists(blob)

@@ -1,13 +1,34 @@
 namespace thorn;
 
 fn run_step(cfg: Config, modules: Vec<str>, p: Plan, built: Vec<Built>, i: u64) -> Built needs { Machine } fails { Problem } {
-    step_event(.Check, p.steps[i], "", i+1, p.steps.len())
     try { build_step(cfg, modules, p.steps[i], built, i)? } catch {
         err => {
             let failed = err.clone()
             failed.step = label(p.steps[i])
             fail failed
         },
+    }
+}
+
+// Workers record their progress for the parent, so a host's Events layer
+// only ever runs in the host process.
+layer Spool: Events needs { Runtime } {
+    fn emit(update: Progress) {
+        let path = Sys.spool() ?? { return }
+        try {
+            let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Append)?
+            let line = "${std.json.encode(update)}\n"
+            try { std.sys.Fs.write_all(fd, std.bytes.of_str(line))? } catch { std.sys.IoError { .. } => () }
+            std.sys.close_quiet(move fd)
+        } catch { std.sys.IoError { .. } => () }
+    }
+}
+
+fn replay(path: str) needs { Machine } fails { Problem } {
+    if !exists(path) { return }
+    for line in read(path)?.split("\n") {
+        if line == "" { continue }
+        Events.emit(std.json.decode<Progress>(line) ?? fail problem("invalid worker event"))
     }
 }
 
@@ -58,25 +79,26 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
         }
         for i in ready {
             started[i] = true
+            step_event(.Check, p.steps[i], "", i+1, p.steps.len())
             if running == 0 && ready.len() == 1 {
                 built[i] = run_step(cfg, modules, p, built, i)?
                 break
             }
-            let child = Sys.worker(i)
+            let child = Sys.worker(i, c("${cfg.tmp}/events-$i")?)
             ok(child)?
             if child == 0 {
                 // Never unwind through the parent's defers in a worker.
-                try {
-                    let b = run_step(cfg, modules, p, built, i)?
-                    write("${cfg.tmp}/built-$i", std.json.encode(b))?
-                    notify(.Clear, "")
-                    casket.Native.end(0)
-                } catch {
-                    err => {
-                        try { write("${cfg.tmp}/failed-$i", std.json.encode(err))? } catch { _ => casket.Native.end(1) }
-                        notify(.Clear, "")
+                provide { Spool } {
+                    try {
+                        let b = run_step(cfg, modules, p, built, i)?
+                        write("${cfg.tmp}/built-$i", std.json.encode(b))?
                         casket.Native.end(0)
-                    },
+                    } catch {
+                        err => {
+                            try { write("${cfg.tmp}/failed-$i", std.json.encode(err))? } catch { _ => casket.Native.end(1) }
+                            casket.Native.end(0)
+                        },
+                    }
                 }
             }
             running += 1
@@ -85,6 +107,7 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
             let done = Sys.finished()
             if done < 0 { fail problem(Sys.error() ?? "worker failed") }
             let i = done.to_u64()
+            replay("${cfg.tmp}/events-$i")?
             if exists("${cfg.tmp}/failed-$i") {
                 let err = read("${cfg.tmp}/failed-$i")?
                 fail std.json.decode<Problem>(err) ?? problem("invalid worker error")

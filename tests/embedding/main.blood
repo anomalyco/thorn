@@ -1,9 +1,10 @@
 namespace embedding;
 
 // This host has no CLI dependency and owns its own error and progress policy.
-layer Observe: thorn.Events needs { std.sys.Stdio } {
+// The pid shows that events from parallel workers reach this process.
+layer Observe: thorn.Events needs { std.sys.Stdio, std.sys.Process } {
     fn emit(e: thorn.Progress) {
-        if e.phase is .Build { std.sys.Stdio.eprintln("started:${e.subject}") }
+        if e.phase is .Build { std.sys.Stdio.eprintln("started:${e.subject} ${std.sys.Process.pid()}") }
     }
 }
 
@@ -44,7 +45,8 @@ fn exercise(base: str) needs { thorn.Machine } fails { thorn.Problem } {
     require(installed[0].current == "hello@1.0.0", "install")?
     let _ = e.uninstall(["hello"])?
     require(e.list()?.len() == 0, "uninstall")?
-    e.rollback()?
+    let swapped = e.rollback()?
+    require(swapped.len() == 1 && swapped[0].current == "hello@1.0.0" && swapped[0].previous == "", "rollback changes")?
     let previous = e.list()?
     require(previous.len() == 1 && previous[0].version == "1.0.0" && previous[0].path == build.roots[0].path, "rollback")?
     let project = thorn.Target { recipe: "project.js", directory: base.clone() }
@@ -52,7 +54,7 @@ fn exercise(base: str) needs { thorn.Machine } fails { thorn.Problem } {
     let update = e.update(project, "hello")?
     require(lock.path == update.path && lock.created && !update.created, "lock")?
     let _ = e.sync(project)?
-    let packed = e.pack(target, "$base/cache")?
+    let packed = e.pack("$base/cache", target)?
     let other = thorn.open(thorn.Options { home: "$base/two", offline: true })?
     let restored = other.restore("$base/cache", packed.digest)?
     require(restored.added == 1 && other.build(target)?.reused == 1, "restore")?
@@ -61,15 +63,20 @@ fn exercise(base: str) needs { thorn.Machine } fails { thorn.Problem } {
         let _ = e.build(thorn.Target { recipe: "$base/bad.js" })?
         false
     } catch {
-        thorn.Problem { step, exit_code, diagnostic, .. } =>
-            step == "bad" && exit_code == .Some { value: 7u8 } && diagnostic.contains("build diagnostic"),
+        thorn.Problem { step, kind, exit_code, diagnostic, .. } =>
+            step == "bad" && kind is .BuildFailed && exit_code == .Some { value: 7u8 } && diagnostic.contains("build diagnostic"),
     }
     require(failure, "build diagnostic")?
+    let missing = try { let _ = e.uninstall(["absent"])?; false } catch { thorn.Problem { kind, .. } => kind is .NotInstalled }
+    require(missing, "typed problem")?
     require(e.list()?.len() == 1, "recover after failure")?
     let launch = thorn.Target { recipe: "$base/launch.js" }
     let _ = e.build(launch)?
     let warm = e.environment(launch)?
     require(warm.run(["greet"])?.stdout == "hello\n", "warm launch")?
+    require(warm.default_command("launch")? == "greet" && env.default_command("hello@1.0.0")? == "hello", "default command")?
+    let parallel = thorn.open(thorn.Options { home: "$base/parallel", offline: true, jobs: 2 })?
+    require(parallel.build(thorn.Target { recipe: "$base/pair.js" })?.built == 2, "parallel")?
     if std.os.linux() { require(warm.build.reused == 1, "skip build-only tool")? }
-    let _ = try std.sys.Stdio.write_out("host still running\n")
+    let _ = try std.sys.Stdio.write_out("host ${std.sys.Process.pid()}\n")
 }

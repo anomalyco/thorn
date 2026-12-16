@@ -65,7 +65,7 @@ fn open_session(engine: Engine, shared: bool) -> Session needs { Machine } fails
     let root = runtime(home, tmp)?
     let cfg = Config {
         home: home.clone(), options: opts.clone(), tmp: tmp.clone(), root,
-        registry: "", platform: if std.os.linux() { "linux-amd64" } else { "darwin-arm64" },
+        registry: "", platform: host_platform()?,
     }
     ready = true
     Session { fd, cfg }

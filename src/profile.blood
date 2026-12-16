@@ -37,7 +37,7 @@ fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec<str>
             }
             remove("$stage/packages/$name")?
             remove("$stage/outputs/$name")?
-        } else if edit is .Uninstall { fail problem("$name is not installed") }
+        } else if edit is .Uninstall { fail fault(.NotInstalled, "$name is not installed", "see installed packages with thorn list") }
     }
     if installing {
         for i in 0..outputs.len() {

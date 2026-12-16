@@ -35,7 +35,7 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
         known = field(field(json(upstream)?, "imports"), "root:$address")
     }
     if known is .Null && cfg.pins is .Read && !cfg.transient && kind_name != "delegate" {
-        fail problem("unlocked import $address; run thorn lock")
+        fail fault(.Unlocked, "unlocked import $address", "run thorn lock")
     }
     let raw = if spec.contains("://") { spec.clone() } else { "https://$spec" }
     if owner != "root" && raw.starts_with("file:") { fail problem("transitive local git repository not allowed") }
@@ -67,7 +67,7 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
         if valid_hash(tree) && record == "$tree ${sha("$id:$ref:$tree")}" && dir("$base/$tree") {
             if want != "" && want != tree { fail problem("tree mismatch for $address") }
             if digest("$base/$tree")? == tree { return git_entry("$base/$tree", entry, address, source)? }
-            notify(.Warning, "exporting again: damaged module tree $tree")
+            notice(.Warning, address, "exporting again: damaged module tree $tree")
             discard(cfg, "$base/$tree")?
         }
     }
@@ -83,14 +83,14 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
     if refresh && !(before is .Null) {
         let old = prop(before, "ref")
         if old != "" && old != selected { fail problem("ref kind changed for $address") }
-        if selected.starts_with("refs/tags/") && rev != prop(before, "commit") { fail problem("tag moved: $address; pin the intended commit explicitly") }
+        if selected.starts_with("refs/tags/") && rev != prop(before, "commit") { fail fault(.Integrity, "tag moved: $address", "pin the intended commit explicitly") }
     }
     seal(tmp)?
     let tree = digest(tmp)?
     if want != "" && want != tree { fail problem("tree mismatch for $address") }
     let root = "$base/$tree"
     if exists(root) && digest(root)? != tree {
-        notify(.Warning, "replacing damaged module tree $tree")
+        notice(.Warning, address, "replacing damaged module tree $tree")
         discard(cfg, root)?
     }
     if exists(root) { remove(tmp)? } else { publish(tmp, root)? }

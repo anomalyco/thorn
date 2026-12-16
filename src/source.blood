@@ -2,7 +2,7 @@ namespace thorn;
 
 fn download(cfg: Config, url: str, path: str) needs { Machine } fails { Problem } {
     if !url.starts_with("https://") { fail problem("expected HTTPS: $url") }
-    if cfg.options.offline { fail problem("offline: missing $url") }
+    if cfg.options.offline { fail fault(.Offline, "offline: missing $url", "unset THORN_OFFLINE to allow downloads") }
     if !url.starts_with("https://static.crates.io/") && !url.starts_with("https://registry.npmjs.org/") { notify(.Download, leaf(url)) }
     ok(Sys.download(c(url)?, c(path)?, c("${cfg.root}/ca.pem")?, 4294967296, 3600, 1, 3))?
 }
@@ -13,11 +13,11 @@ fn fetch(cfg: Config, url: str, sum: str) -> str needs { Machine } fails { Probl
     let fd = step_lock("${cfg.tmp}/source-$sum")?
     defer { casket.close_fd(fd) }
     if exists(blob) && file_hash(blob)? != sum {
-        notify(.Warning, "downloading again: corrupt source $sum")
+        notice(.Warning, leaf(url), "downloading again: corrupt source $sum")
         discard(cfg, blob)?
     }
     if !exists(blob) {
-        if cfg.options.offline { fail problem("offline: missing $url") }
+        if cfg.options.offline { fail fault(.Offline, "offline: missing $url", "unset THORN_OFFLINE to allow downloads") }
         let part = "${cfg.tmp}/part-$sum"
         if !private_asset(cfg, url, part)? { download(cfg, url, part)? }
         if file_hash(part)? != sum { fail problem("wrong checksum: $url") }
@@ -29,7 +29,7 @@ fn fetch(cfg: Config, url: str, sum: str) -> str needs { Machine } fails { Probl
 fn source_pin(cfg: Config, url: str, checksums: str) -> str needs { Machine } fails { Problem } {
     let pin = string(pin(cfg, "sources", url)?)
     if pin != "" { return pin }
-    if cfg.locked && !cfg.transient && cfg.pins is .Read { fail problem("unlocked archive $url; run thorn lock") }
+    if cfg.locked && !cfg.transient && cfg.pins is .Read { fail fault(.Unlocked, "unlocked archive $url", "run thorn lock") }
     let parts: Vec<str> = [url.clone(), checksums.clone()]
     let cache = "${cfg.home}/sources/${sha(std.json.encode(parts))}.pin"
     let sum = ""

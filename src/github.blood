@@ -7,14 +7,14 @@ fn github_cli(cfg: Config, args: Vec<str>) -> str needs { Machine } fails { Prob
         _ => fail problem("private GitHub packages require gh on PATH")
     }
     if out.status is .Code { code } && code == 0 { return out.stdout.clone() }
-    fail problem("could not read ${cfg.options.github_repo} with gh; check gh auth status and repository access")
+    fail fault(.Io, "could not read ${cfg.options.github_repo} with gh", "check gh auth status and repository access")
 }
 
 /// Only the pinned, standalone recipe is needed; do not clone a private source tree.
 fn private_recipe(cfg: Config, repo: str, commit: str, dest: str) needs { Machine } fails { Problem } {
     let cache = "${cfg.home}/git/${sha("github:$repo@$commit")}.js"
     if !exists(cache) {
-        if cfg.options.offline { fail problem("offline: missing $repo@$commit") }
+        if cfg.options.offline { fail fault(.Offline, "offline: missing $repo@$commit", "unset THORN_OFFLINE to allow downloads") }
         notify(.Fetch, "$repo/thorn.js")
         let recipe = github_cli(cfg, ["api", "--hostname", "github.com", "-H", "Accept: application/vnd.github.raw+json",
             "repos/$repo/contents/thorn.js?ref=$commit"])?

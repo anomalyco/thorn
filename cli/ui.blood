@@ -1,38 +1,48 @@
 namespace thorn_cli;
 
-fn env(key: str) -> str needs { std.sys.Env } { std.sys.Env.var(key) ?? "" }
-fn say(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("$text\n") }
-fn log(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+priv fn env(key: str) -> str needs { std.sys.Env } { std.sys.Env.var(key) ?? "" }
+/// Either stream may share the terminal with the status line, so clear it first.
+priv fn say(text: str) needs { std.sys.Stdio, Console } {
+    clear_progress()
+    let _ = try std.sys.Stdio.write_out("$text\n")
+}
+priv fn log(text: str) needs { std.sys.Stdio, Console } {
+    clear_progress()
+    std.sys.Stdio.eprintln(text)
+}
+priv fn pretty(body: str) -> str { std.json.format_pretty(body) ?? body.clone() }
+priv fn usage(message: str) -> thorn.Problem { thorn.fault(.Usage, message, "") }
+priv fn usage_hint(message: str, hint: str) -> thorn.Problem { thorn.fault(.Usage, message, hint) }
 /// Use the terminal's own palette. stdout and stderr may be redirected independently.
-fn terminal(fd: i32) -> bool needs { thorn.Runtime, Console } {
+priv fn terminal(fd: i32) -> bool needs { thorn.Runtime, Console } {
     std.sys.Stdio.is_tty(fd) && env("TERM") != "dumb"
 }
 
-fn color(fd: i32) -> bool needs { thorn.Runtime, Console } {
+priv fn color(fd: i32) -> bool needs { thorn.Runtime, Console } {
     terminal(fd) && env("NO_COLOR") == ""
 }
 
-fn ink(on: bool, code: str, value: str) -> str {
+priv fn ink(on: bool, code: str, value: str) -> str {
     if on { "\x1b[${code}m$value\x1b[0m" } else { value.clone() }
 }
 
-fn pad(value: str, width: u64) -> str {
+priv fn pad(value: str, width: u64) -> str {
     if value.len >= width { return "$value " }
     "$value${std.text.repeat(" ", width-value.len)}"
 }
 
-fn heading(title: str, detail: str) needs { thorn.Runtime, Console } {
+priv fn heading(title: str, detail: str) needs { thorn.Runtime, Console } {
     let on = color(1)
     say("\n${ink(on,"1",title)}  ${ink(on,"2",detail)}\n")
 }
 
-fn event(fd: i32, symbol: str, tone: str, verb: str, value: str) needs { thorn.Runtime, Console } {
+priv fn event(fd: i32, symbol: str, tone: str, verb: str, value: str) needs { thorn.Runtime, Console } {
     let on = color(fd)
     let row = "${ink(on,tone,symbol)}  ${pad(verb,11)}$value"
     if fd == 1 { say(row) } else { log(row) }
 }
 
-fn progress(verb: str, value: str) needs { thorn.Runtime, Console } {
+priv fn progress(verb: str, value: str) needs { thorn.Runtime, Console } {
     let on = color(2)
     if on && env("THORN_VERBOSE") != "1" {
         let row = "${ink(on,"36","›")}  ${pad(verb,11)}$value"
@@ -41,40 +51,44 @@ fn progress(verb: str, value: str) needs { thorn.Runtime, Console } {
     else { log("$verb $value") }
 }
 
-fn clear_progress() needs { thorn.Runtime, Console } { Console.status(std.bytes.of_str("")) }
-
-fn report(message: str) needs { thorn.Runtime, Console } {
+priv fn clear_progress() needs { Console } { Console.status(std.bytes.of_str("")) }
+/// Stop the elapsed timer too: an armed alarm would survive exec.
+priv fn settle() needs { Console } {
+    Console.pulse(0)
     clear_progress()
+}
+
+priv fn report(message: str, hint: str) needs { thorn.Runtime, Console } {
+    if !terminal(2) {
+        log("thorn: $message")
+        if hint != "" { log("thorn: $hint") }
+        return
+    }
     let on = color(2)
-    let pieces = message.splitn("; ", 2)
-    let hint = if pieces.len() == 2 { pieces[1].clone() } else { "" }
-    if message.ends_with("is not installed") { hint = "see installed packages with thorn list" }
-    else if message.contains("offline:") { hint = "unset THORN_OFFLINE to allow downloads" }
-    if !terminal(2) { log("thorn: $message"); return }
-    log("${ink(on,"1;31","error")}  ${pieces[0]}")
+    log("${ink(on,"1;31","error")}  $message")
     if hint != "" { log("${ink(on,"36",hint)}") }
 }
 
 /// A command's short description is shared between the overview and its own help.
-struct Guide { group: str, name: str, summary: str, usage: str, detail: str, examples: Vec<str> }
+priv struct Guide { group: str, name: str, summary: str, usage: str, detail: str, examples: Vec<str> }
 
-fn guides() -> Vec<Guide> {
+priv fn guides() -> Vec<Guide> {
     [
         Guide { group:"Environments", name:"run", summary:"Run one command and exit",
-            usage:"[package… | file.js] -- command [args…]",
-            detail:"Everything after -- goes to the command, including flags.\nWithout a package or file, use the current project.",
-            examples:["node@25 -- node --version", "-- node test.js"] },
+            usage:"package [args…] | [package… | file.js] -- command [args…]",
+            detail:"Without --, run the package's own command with the rest of the arguments.\nThat is the command named like the package, or its only command.\nEverything after -- goes to the command, including flags.\nWithout a package or file, use the current project. Thorn's flags go first.",
+            examples:["opencode --version", "node@25 -- node --version", "-- node test.js"] },
         Guide { group:"Environments", name:"shell", summary:"Open a temporary shell",
             usage:"[package… | file.js]", detail:"Use the current project or name the packages you need.\nType exit to return to your usual shell.",
             examples:["postgres node@25", ""] },
         Guide { group:"Environments", name:"versions", summary:"Find releases and aliases",
-            usage:"name [--all]", detail:"Browse recent releases, grouped by major for long lists.\n--all  Show every release. Pipes always get the full list.",
+            usage:"name [--all]", detail:"Browse recent releases, grouped by major for long lists.\n--all  Show every release. Pipes get one release per line.",
             examples:["node", "node --all"] },
         Guide { group:"Packages", name:"search", summary:"Find packages by name or description",
             usage:"[term]", detail:"Search the local registry. Omit the term to list all packages.\nPipes receive one package name per line.",
             examples:["database", ""] },
         Guide { group:"Packages", name:"info", summary:"Inspect a package without building it",
-            usage:"name[@version]", detail:"Show the selected version and recipe from the local registry.\nPipes receive JSON.",
+            usage:"name[@version]", detail:"Show the selected version and recipe from the local registry.",
             examples:["node@lts", "postgres"] },
         Guide { group:"Packages", name:"registry", summary:"Refresh the local recipe snapshot",
             usage:"update", detail:"Fetch the latest recipes and indexes from Git.\nExisting project locks keep their pinned selections.",
@@ -97,7 +111,7 @@ fn guides() -> Vec<Guide> {
             usage:"", detail:"Check Anomaly Release for an update to a direct install.\nThorn never checks in the background.",
             examples:[""] },
         Guide { group:"Project", name:"plan", summary:"Inspect the build graph",
-            usage:"[file.js | package…] [--json]", detail:"Show inputs in build order without building them.\n--json  Print the full plan. Pipes always get JSON.",
+            usage:"[file.js | package…] [--platform target]", detail:"Show inputs in build order without building them.\n--json  Print the full plan.",
             examples:["", "node@25 --json"] },
         Guide { group:"Project", name:"build", summary:"Build and print output paths",
             usage:"[file.js | package…] [--platform target]", detail:"Build the selected outputs or reuse verified store entries.\n--platform  Set the target, for example linux-arm64.",
@@ -124,7 +138,7 @@ fn guides() -> Vec<Guide> {
 }
 
 /// Only suggest a command when there is a single nearby spelling.
-fn near(a: str, b: str) -> bool {
+priv fn near(a: str, b: str) -> bool {
     if a.len < 3 || a.len > b.len + 1 || b.len > a.len + 1 { return false }
     for j in 0..a.len { if a.byte(j) >= 128 { return false } }
     let i: u64 = 0
@@ -136,15 +150,15 @@ fn near(a: str, b: str) -> bool {
     i+1 < a.len && a.byte(i) == b.byte(i+1) && a.byte(i+1) == b.byte(i) && a[i+2..a.len] == b[i+2..b.len]
 }
 
-fn unknown(mode: str) -> thorn.Problem {
+priv fn unknown(mode: str) -> thorn.Problem {
     let matches: Vec<str> = []
     for guide in guides() {
         if near(mode,guide.name) { matches.push(guide.name.clone()) }
     }
     let hint = if matches.len() == 1 { "did you mean thorn ${matches[0]}?" } else { "try thorn --help" }
-    thorn.problem("unknown command: $mode; $hint")
+    usage_hint("unknown command: $mode", hint)
 }
-fn help(topic: str) needs { thorn.Runtime, Console } fails { thorn.Problem } {
+priv fn help(topic: str) needs { thorn.Runtime, Console } fails { thorn.Problem } {
     let on = color(1)
     if topic == "" || topic == "help" {
         heading("thorn", thorn.version())
@@ -158,7 +172,9 @@ fn help(topic: str) needs { thorn.Runtime, Console } fails { thorn.Problem } {
             say("${ink(on,"36",pad(g.name,13))}${g.summary}")
         }
         say("\n${ink(on,"2","Try")}   thorn shell postgres node@25")
-        say("${ink(on,"2","Help")}  thorn help <command>    -h, --help    -V, --version\n")
+        say("${ink(on,"2","Help")}  thorn help <command>    -h, --help    -V, --version")
+        say("${ink(on,"2","JSON")}  --json prints any command's result, or its error, as JSON")
+        say("${ink(on,"2","Exit")}  0 ok · 1 failed · 2 usage · 3 build failed · 130 cancelled\n")
         return
     }
     for g in guides() {
@@ -178,7 +194,7 @@ fn help(topic: str) needs { thorn.Runtime, Console } fails { thorn.Problem } {
     fail unknown(topic)
 }
 
-fn show_plan(p: thorn.Plan) needs { thorn.Runtime, Console } {
+priv fn show_plan(p: thorn.Plan) needs { thorn.Runtime, Console } {
     let on = color(1)
     let count = p.steps.len()
     heading("Build plan", if count == 1 { "1 step" } else { "$count steps" })
@@ -188,7 +204,7 @@ fn show_plan(p: thorn.Plan) needs { thorn.Runtime, Console } {
         let kind = if a.files.len() > 0 { "compose" } else if a.archives.len() > 0 { "unpack" } else { "build" }
         let root = p.roots.contains(i)
         let mark = if root { ink(on,"36","◆") } else { ink(on,"2","·") }
-        let name = ink(on && root,"1",thorn.label(step))
+        let name = ink(on && root,"1",step.label())
         let target = if root { "  ${ink(on,"2",a.platform)}" } else { "" }
         say("$mark  ${ink(on,"2",pad(kind,9))}$name$target")
     }
@@ -196,11 +212,12 @@ fn show_plan(p: thorn.Plan) needs { thorn.Runtime, Console } {
 }
 
 /// Only print version changes, never the internal registry keys or bundle hashes.
-fn lock_result(result: thorn.LockResult, mode: str) needs { thorn.Runtime, Console } {
+priv fn lock_result(result: thorn.LockResult, mode: str) needs { thorn.Runtime, Console } {
     let path = result.path
     if !terminal(1) { say(path); return }
     let verb = if !result.changed { "current" } else if mode == "lock" { "locked" } else { "updated" }
-    let target = if thorn.parent(path) == (thorn.Sys.resolve(c".") ?? "") { "thorn.lock" } else { path.clone() }
+    let here = std.sys.Fs.resolve(".") ?? ""
+    let target = if path == "$here/thorn.lock" { "thorn.lock" } else { path.clone() }
     event(1,"✓","32",verb,target)
     for change in result.versions {
         if change.previous == "" { continue }
