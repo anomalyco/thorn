@@ -12,8 +12,7 @@ fn reference(b: Built, slot: str) -> str fails { Problem } {
 
 fn assemble(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
     for f in a.files {
-        let _ = resolve_arg(f.value, refs)?
-        let base = refs[f.value.input-1]
+        let base = input_ref(f.value, refs)?
         let src = absolute("$base/${f.value.text}")?
         if src != base && !src.starts_with("$base/") { fail problem("path escapes output: $src") }
         let target = "$result/out/${f.name}"
