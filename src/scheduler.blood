@@ -1,0 +1,92 @@
+namespace thorn;
+
+fn step_lock(path: str) -> i32 needs { Machine } fails { Problem } {
+    let fd = Sys.step_lock(c(path)?)
+    ok(fd)?
+    fd
+}
+
+// Git shares bare repositories and a tree cache. Release this lock before
+// building so only the export is serialized.
+fn build_git(cfg: Config, file: str, address: str) -> str needs { Machine } fails { Problem } {
+    let fd = step_lock("${cfg.tmp}/git.lock")?
+    defer { casket.close_fd(fd) }
+    git_module(cfg, file, address, "source", false)?
+}
+
+fn run_step(cfg: Config, modules: Vec<str>, p: Plan, built: Vec<Built>, i: u64) -> Built needs { Machine } fails { Problem } {
+    if color(2) && env("THORN_VERBOSE") != "1" { progress("check","${label(p.steps[i])}  ${i+1}/${p.steps.len()}") }
+    try { build_step(cfg, modules, p.steps[i], built, i)? } catch {
+        Problem { message } => fail problem("${label(p.steps[i])}: $message"),
+    }
+}
+
+fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machine } fails { Problem } {
+    let jobs = std.text.parse_u64(std.sys.Env.var("THORN_JOBS") ?? "4") ?? 0
+    if jobs == 0 || jobs > 16 { fail problem("THORN_JOBS must be between 1 and 16") }
+    // Darwin system libraries don't support general work after fork without exec.
+    if !std.os.linux() { jobs = 1 }
+    let built: Vec<Built> = []
+    let started: Vec<bool> = []
+    for i in 0..p.steps.len() {
+        for input in p.steps[i].inputs {
+            if input.step >= i { fail problem("invalid build graph") }
+        }
+        started.push(false)
+        built.push(Built { dest: "", outputs: [], digest: "", reused: false })
+    }
+    let running: u64 = 0
+    let first: u64 = 0
+    defer { Sys.drain() }
+    while first < p.steps.len() {
+        // Empty dest denotes unpublished. Keep plan indices stable even when
+        // workers finish out of order. Run chains directly without forking.
+        let ready: Vec<u64> = []
+        for i in first..p.steps.len() {
+            if started[i] { continue }
+            let blocked = false
+            for input in p.steps[i].inputs {
+                if built[input.step].dest == "" { blocked = true; break }
+            }
+            if blocked { continue }
+            ready.push(i)
+            if running + ready.len() == jobs { break }
+        }
+        for i in ready {
+            started[i] = true
+            if running == 0 && ready.len() == 1 {
+                built[i] = run_step(cfg, modules, p, built, i)?
+                break
+            }
+            let child = Sys.worker(i)
+            ok(child)?
+            if child == 0 {
+                // Never unwind through the parent's defers in a worker.
+                try {
+                    let b = run_step(cfg, modules, p, built, i)?
+                    write("${cfg.tmp}/built-$i", std.json.encode(b))?
+                    clear_progress()
+                    casket.Native.end(0)
+                } catch {
+                    Problem { message } => {
+                        try { write("${cfg.tmp}/failed-$i", message)? } catch { _ => casket.Native.end(1) }
+                        clear_progress()
+                        casket.Native.end(0)
+                    },
+                }
+            }
+            running += 1
+        }
+        if running > 0 {
+            let done = Sys.finished()
+            if done < 0 { fail problem(Sys.error() ?? "worker failed") }
+            let i = done.to_u64()
+            if exists("${cfg.tmp}/failed-$i") { fail problem(read("${cfg.tmp}/failed-$i")?) }
+            let data = read("${cfg.tmp}/built-$i")?
+            built[i] = try { std.json.decode<Built>(data)? } catch { _ => fail problem("invalid worker result") }
+            running -= 1
+        }
+        while first < built.len() && built[first].dest != "" { first += 1 }
+    }
+    built
+}
