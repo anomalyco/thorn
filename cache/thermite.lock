@@ -1,0 +1,14 @@
+{
+  "id": "prj_4ffa5e6e",
+  "name": "thorn-cache",
+  "thermite": "0.0.1",
+  "backend": "local",
+  "plugins": {
+    "cloudflare": {
+      "name": "cloudflare",
+      "hash": "sha256:78509b4b0161b62477d056d808c285c2fe0011e1c77c8e21450f83cd7c86d344",
+      "catalog": "sha256:e9147370931a77cadfd6f42afb1b3e1ace7bc2df8a3d2e5b54c9e7342b44fc07",
+      "commit": "cdf23f6282a770307c2e441a2bddd00e19e9dbf6"
+    }
+  }
+}

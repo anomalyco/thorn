@@ -32,6 +32,18 @@ Only the selected compressed output and signed hashes leave the signer. The
 Worker verifies signatures and streams to private R2 with a SHA-256 constraint
 and create-only precondition. A repeat must match existing metadata. The 100 MB
 compressed cap keeps uploads within a single Worker request. Bump the namespace
-and client pin for key rotation. Deploy with `cd cache && wrangler deploy`.
+and client pin for key rotation.
 Run `node --test tests/global-cache.mjs`; the live smoke test uses
 `bash tests/global-cache.sh` on Linux with the published hello recipe.
+
+## Deploy
+
+Run from `cache/` with Thermite and a Cloudflare identity for the Anomaly
+account (`CLOUDFLARE_API_TOKEN`). The production stack manages the Worker,
+the route and the private R2 bucket. All three have deletion protection.
+
+```sh
+thermite plan --stage production
+thermite apply --stage production
+thermite refresh --stage production --check
+```
