@@ -5,7 +5,12 @@ Only registry builds with registry-only dependencies qualify. Local/Git sources,
 delegated recipes and direct archive extraction skip lookup; selecting a private
 GitHub repo disables it entirely. `THORN_CACHE=0` skips global lookup,
 `THORN_OFFLINE=1` disables downloads, `THORN_VERBOSE=1` reports misses.
-No client uploads. Dependencies still resolve and build or restore first.
+No client uploads. On Linux, the registry's optional `cache.json` lists output
+digests by build ID. Thorn uses these hints to compute a requested package's
+build key without downloading its tools. It still verifies the signed root and
+rejects the shortcut if the output refers to another package in the store.
+Missing hints and cache misses use the normal dependency-first build. `thorn pack`
+always includes the full build graph.
 
 The key hashes the local v3 identity, including platform, builder policy, action,
 shell, inputs and their canonical digests. The pinned Ed25519 key authenticates

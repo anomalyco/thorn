@@ -48,7 +48,7 @@ fn gc_record(path: str) needs { Machine } fails { Problem } {
     gc_dir(path)?
     for part in names(path)? {
         if part == "files" || part == "portable" { gc_dir("$path/$part")? }
-        else if (part != "identity.json" && part != "digest" && part != "runtime") || kind("$path/$part") != std.sys.FileKind.File {
+        else if (part != "identity.json" && part != "digest" && part != "runtime" && part != "standalone") || kind("$path/$part") != std.sys.FileKind.File {
             fail problem("unexpected store entry: $path/$part")
         }
     }
@@ -70,13 +70,15 @@ fn gc(home: str, args: Vec<str>) needs { Machine } fails { Problem } {
         }
     }
 
-    // Retain every declared input, including tools: runtime references can
-    // survive in scripts and links. Finish validation before the first unlink.
+    // Only direct restores have been checked for external store references.
+    // All other records keep their full input closure, including build tools.
     let i: u64 = 0
     while i < live.len() {
         let path = "$store/${live[i]}"
+        i += 1
         if legacy_record(path) { continue }
         gc_record(path)?
+        if exists("$path/standalone") && read("$path/standalone")? == read("$path/digest")?.trim() { continue }
         let identity = load_identity(path)?
         for dep in identity.inputs {
             let input = "$store/${dep.id}"
@@ -87,7 +89,6 @@ fn gc(home: str, args: Vec<str>) needs { Machine } fails { Problem } {
             }
             if !live.contains(dep.id) { live.push(dep.id.clone()) }
         }
-        i += 1
     }
     let unused: Vec<str> = []
     for id in names(store)? {

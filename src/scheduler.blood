@@ -35,6 +35,19 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
         started.push(false)
         built.push(Built { dest: "", outputs: [], digest: "", reused: false, shareable: false })
     }
+    cached_roots(cfg, modules, p, mut built)?
+    // Walk backwards from unmet roots. A restored root cuts only its own
+    // build edges; another root may still need those same tools.
+    let needed: Vec<bool> = []
+    for i in 0..p.steps.len() { needed.push(p.roots.contains(i)) }
+    for offset in 0..p.steps.len() {
+        let i = p.steps.len() - 1 - offset
+        if !needed[i] || built[i].dest != "" {
+            started[i] = true
+            continue
+        }
+        for input in p.steps[i].inputs { needed[input.step] = true }
+    }
     let running: u64 = 0
     let first: u64 = 0
     defer { Sys.drain() }
@@ -86,7 +99,7 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
             built[i] = try { std.json.decode<Built>(data)? } catch { _ => fail problem("invalid worker result") }
             running -= 1
         }
-        while first < built.len() && built[first].dest != "" { first += 1 }
+        while first < built.len() && (!needed[first] || built[first].dest != "") { first += 1 }
     }
     built
 }

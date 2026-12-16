@@ -121,7 +121,7 @@ fn restore(home: str, tmp: str, root: str, dir: str, hash: str) needs { Machine 
         }
         if terminal(2) { progress("restore", id[65..id.len]) }
         let blob = cache_file(root, tmp, dir, item.blob, "tar.zst")?
-        import_record("$tmp/new", path, blob, item.identity, item.digest)?
+        import_record("$tmp/new", path, blob, item.identity, item.digest, false)?
         count += 1
         if !terminal(2) { log("restored $id") }
     }
@@ -131,7 +131,7 @@ fn restore(home: str, tmp: str, root: str, dir: str, hash: str) needs { Machine 
 
 // Metadata is exactly blob SHA-256 || canonical tree SHA-256 || Ed25519 signature,
 // all lowercase hex. The build key commits to the complete local identity.
-fn global_restore(cfg: Config, work: str, dest: str, key: str, identity: Identity) -> str needs { Machine } fails { Problem } {
+fn global_restore(cfg: Config, work: str, dest: str, key: str, identity: Identity, standalone: bool) -> str needs { Machine } fails { Problem } {
     let base = "https://anoma.ly/labs/thorn-cache/v1/$key"
     let ca = "${cfg.root}/ca.pem"
     let meta = "$work/cache.meta"
@@ -143,14 +143,15 @@ fn global_restore(cfg: Config, work: str, dest: str, key: str, identity: Identit
     ok(Sys.cache_get(c("$base.tar.zst")?, c(blob)?, c(ca)?, 100000000))?
     if file_hash(blob)? != body[0..64] { fail problem("invalid cache blob") }
     let sum = body[64..128].clone()
-    import_record("$work/global", dest, blob, identity, sum)?
+    import_record("$work/global", dest, blob, identity, sum, standalone)?
     sum
 }
 
-fn import_record(record: str, dest: str, blob: str, identity: Identity, expected: str) needs { Machine } fails { Problem } {
+fn import_record(record: str, dest: str, blob: str, identity: Identity, expected: str, standalone: bool) needs { Machine } fails { Problem } {
     unpack(blob, "$record/files", "")?
-    let sum = materialize(record, parent(dest), identity.action.outputs)?
+    let sum = materialize(record, parent(dest), identity.action.outputs, if standalone { leaf(dest) } else { "" })?
     if sum != expected { fail problem("cache verification failed: ${leaf(dest)}") }
+    if standalone { write("$record/standalone", sum)? }
     write("$record/identity.json", std.json.encode(identity))?
     move_to(record, dest)?
 }

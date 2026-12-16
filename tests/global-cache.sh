@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live Linux smoke test. Requires the public hello record, never a signing key.
+# Live Linux smoke test. Requires the public hello and jq records, never a signing key.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 thorn=${THORN_BIN:-"$PWD/bin/thorn"}
@@ -29,4 +29,20 @@ cp ../thorn-packages/hello/{1.js,package.json} "$tmp/registry/hello/"
 sed -i 's/mkdir -p/true; mkdir -p/' "$tmp/registry/hello/1.js"
 run changed build THORN_REGISTRY="$tmp/registry"
 grep -q 'cache miss: .*HTTP 404' "$tmp/log"
+# A signed program can be installed and kept offline without its build tools.
+export HOME=$tmp/user THORN_HOME=$tmp/direct
+mkdir -p "$HOME"
+"$thorn" install jq >"$tmp/out" 2>"$tmp/log"
+grep -q '^restored jq@' "$tmp/log"
+[[ -z $(ls -A "$THORN_HOME/sources") ]]
+[[ $(ls "$THORN_HOME/store" | wc -l) == 1 ]]
+[[ $("$HOME/.local/bin/jq" -n '6 * 7') == 42 ]]
+THORN_OFFLINE=1 "$thorn" gc --apply
+[[ $(THORN_OFFLINE=1 "$thorn" run jq -- jq -n '6 * 7' 2>"$tmp/log") == 42 ]]
+
+# A transitive recipe change invalidates the lookup even with old hints.
+cp -R ../thorn-packages/{jq,make,gcc-bootstrap,coreutils-bin,libc,cxxruntime,cache.json,.index} "$tmp/registry/"
+sed -i 's/sh build.sh/true; sh build.sh/' "$tmp/registry/make/default.js"
+if THORN_REGISTRY="$tmp/registry" THORN_OFFLINE=1 "$thorn" run jq -- jq --version 2>"$tmp/log"; then exit 1; fi
+grep -q 'offline: missing' "$tmp/log"
 echo "global cache passed"

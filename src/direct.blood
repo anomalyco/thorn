@@ -1,0 +1,59 @@
+namespace thorn;
+
+// The registry's digests are lookup hints, not proof. Reconstruct every build
+// key locally, including transitive inputs. Only the signed root is installed.
+fn predicted(s: Step, prior: Vec<Built>, shell: str) -> Option<Identity> {
+    let a = s.action
+    if a.source.local != "" || a.source.git != "" { return .None }
+    let inputs: Vec<Dependency> = []
+    for input in s.inputs {
+        let b = prior[input.step]
+        if b.digest == "" || !b.outputs.contains(input.slot) { return .None }
+        inputs.push(Dependency { id: leaf(parent(b.dest)), slot: input.slot.clone(), digest: b.digest.clone() })
+    }
+    .Some { value: Identity {
+        policy: policy(), action: a.clone(), inputs, source: "",
+        shell: if a.script == "" { "" } else { shell.clone() },
+    } }
+}
+
+fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) needs { Machine } fails { Problem } {
+    let file = "${cfg.registry}/cache.json"
+    if !std.os.linux() || cfg.mode == "pack" || private_repo() != "" || !exists(file) { return }
+    let hints = json(file) ?? { return }
+    let shell = digest("${cfg.root}/bin")?
+    let prior: Vec<Built> = []
+    for i in 0..p.steps.len() {
+        let s = p.steps[i]
+        prior.push(built[i].clone())
+        if !modules[s.module].starts_with("${cfg.home}/recipes/") { continue }
+        let identity = predicted(s, prior, shell) ?? { continue }
+        let key = sha(std.json.encode(identity))
+        let name = s.action.name
+        let id = "$key-$name"
+        let sum = prop(hints, id)
+        if !valid_hash(sum) { continue }
+        let dest = "${cfg.home}/store/$id"
+        prior[i] = Built { dest: "$dest/files", digest: sum.clone(), outputs: s.action.outputs.clone(), reused: true, shareable: true }
+        if !p.roots.contains(i) || s.inputs.len() == 0 || s.action.archives.len() != 0 { continue }
+        let short = key[0..12].clone()
+        if exists(dest) {
+            if !exists("$dest/standalone") || verify(dest)? != sum { continue }
+            if !terminal(2) { log("reuse ${label(s)} $short") }
+        } else {
+            if cfg.offline || env("THORN_CACHE") == "0" { continue }
+            let work = "${cfg.tmp}/direct-$i"
+            mkdir(work)?
+            let restored = try { global_restore(cfg, work, dest, key, identity, true)? } catch {
+                Problem { message } => {
+                    if env("THORN_VERBOSE") == "1" { log("cache miss: $message") }
+                    ""
+                },
+            }
+            if restored == "" { continue }
+            prior[i].digest = restored
+            if !terminal(2) { log("restored ${label(s)} $short") }
+        }
+        built[i] = prior[i].clone()
+    }
+}

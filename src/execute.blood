@@ -66,7 +66,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
         if !terminal(2) { log("reuse ${label(s)} $short") }
         else if env("THORN_VERBOSE") == "1" { event(2,"·","2","reuse","${label(s)}  $short") }
     } else if shareable && !cfg.offline && env("THORN_CACHE") != "0" && private_repo() == "" && a.archives.len() == 0 {
-        sum = try { global_restore(cfg, work, dest, key, identity)? } catch {
+        sum = try { global_restore(cfg, work, dest, key, identity, false)? } catch {
             Problem { message } => {
                 if env("THORN_VERBOSE") == "1" { log("cache miss: $message") }
                 ""
@@ -100,7 +100,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
         mkdir(record)?
         move_to(result, "$record/files")?
         write("$record/identity.json", std.json.encode(identity))?
-        sum = materialize(record, "${cfg.home}/store", a.outputs)?
+        sum = materialize(record, "${cfg.home}/store", a.outputs, "")?
         move_to(record, dest)?
     }
     Built { dest: "$dest/files", outputs: a.outputs.clone(), digest: sum, reused, shareable }
@@ -150,7 +150,10 @@ fn execute(cfg: Config, modules: Vec<str>, plan: str, wanted: str) -> Vec<str> n
     }
     let built = schedule(cfg, modules, p)?
     let reused: u64 = 0
+    let total: u64 = 0
     for b in built {
+        if b.dest == "" { continue }
+        total += 1
         if b.reused { reused += 1 }
     }
     clear_progress()
@@ -168,7 +171,7 @@ fn execute(cfg: Config, modules: Vec<str>, plan: str, wanted: str) -> Vec<str> n
     if cfg.mode == "sync" { sync_profile(cfg, p, lines)? }
     if cfg.mode == "shell" || cfg.mode == "run" { lines = command_dirs(lines)? }
     if terminal(2) && (cfg.mode == "run" || cfg.mode == "shell" || cfg.mode == "build") {
-        let summary = if reused == built.len() { "cached" } else if reused == 0 { "${built.len()} built" } else { "${built.len()-reused} built · $reused cached" }
+        let summary = if reused == total { "cached" } else if reused == 0 { "$total built" } else { "${total-reused} built · $reused cached" }
         let labels: Vec<str> = []
         for id in p.roots {
             labels.push(label(p.steps[id]))

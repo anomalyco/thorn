@@ -59,9 +59,22 @@ fn scan_tree(base: str, rel: str, mut paths: Vec<str>) needs { Machine } fails {
 // ELF string tables, ar members and CPython marshal strings contain literal
 // paths. Preserve all byte offsets, lengths and terminators: padding belongs
 // between path components, not after the filename. Never truncate a prefix.
-fn relocate_file(path: str, prefix: str, target: str) needs { Machine } fails { Problem } {
+fn relocate_file(path: str, prefix: str, target: str, standalone: str) needs { Machine } fails { Problem } {
     let data = std.sys.Fs.read(path) ?? fail problem("cannot read $path")
     let n = data.len()
+    if standalone != "" {
+        let needle = std.bytes.of_str(prefix)
+        let own = std.bytes.of_str("$prefix$standalone/")
+        let start: u64 = 0
+        while start < n {
+            let at = std.bytes.find(data.view_of(), start, n, needle.view_of())
+            if at == n { break }
+            if at + own.len() > n || std.bytes.find(data.view_of(), at, at + own.len(), own.view_of()) != at {
+                fail problem("cached output requires another store package")
+            }
+            start = at + own.len()
+        }
+    }
     if std.bytes.find_byte(data.view_of(), 0, n, 0u8) == n {
         let body = std.text.from_utf8_slice(data.view_of()) ?? fail problem("non-relocatable binary store reference: $path")
         let relocated = body.replace(prefix, target)
@@ -94,7 +107,7 @@ fn relocate_file(path: str, prefix: str, target: str) needs { Machine } fails { 
     try { std.sys.Fs.write(path, data)? } catch { _ => fail problem("cannot relocate $path") }
 }
 
-fn materialize(record: str, store: str, outputs: Vec<str>) -> str needs { Machine } fails { Problem } {
+fn materialize(record: str, store: str, outputs: Vec<str>, standalone: str) -> str needs { Machine } fails { Problem } {
     let files = "$record/files"
     if !dir(files) || names(files)?.len() != outputs.len() { fail problem("invalid output tree") }
     let paths: Vec<str> = []
@@ -116,10 +129,13 @@ fn materialize(record: str, store: str, outputs: Vec<str>) -> str needs { Machin
         let path = "$files/$rel"
         if kind(path) == std.sys.FileKind.Symlink {
             let target = std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")
+            if standalone != "" && target.replace("$prefix$standalone/", "").contains(prefix) {
+                fail problem("cached link requires another store package")
+            }
             remove(path)?
             link_to(target.replace(prefix, "$store/"), path)?
         } else {
-            relocate_file(path, prefix, "$store/")?
+            relocate_file(path, prefix, "$store/", standalone)?
         }
     }
     seal(files)?
