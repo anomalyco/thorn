@@ -1,29 +1,33 @@
 namespace thorn_cli;
 
-extern service Console {
+priv extern service Console {
     fn init() -> () = "thorn_cli_init";
     fn status(row: [u8]) -> () = "thorn_status";
     fn pulse(enabled: i32) -> () = "thorn_pulse";
     fn exec(path: std.ffi.CStr, prompt: std.ffi.CStr, args: Vec<str>) -> i32 = "thorn_exec";
+    fn error() -> Option<str> = "thorn_error";
 }
 
-layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
+/// A build start arms the elapsed timer; any later event ends that build.
+priv layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
     fn emit(update: thorn.Progress) {
         let name = if update.version == "" { update.subject.clone() } else { "${update.subject}@${update.version}" }
         let detail = if update.key == "" { name.clone() } else { "$name ${update.key[0..12]}" }
         let verbose = env("THORN_VERBOSE") == "1"
+        Console.pulse(0)
         match update.phase {
-            .Clear => clear_progress(),
-            .Running => Console.pulse(1),
-            .Finished => Console.pulse(0),
-            .Warning => log(detail),
-            .Miss => if verbose { log("cache miss: $detail") },
+            .Warning => log("thorn: ${update.message}"),
+            .Miss => if verbose { log("cache miss: $detail: ${update.message}") },
+            .Waiting => progress("waiting","for store lock"),
             .Check => if color(2) && !verbose { progress("check","$detail  ${update.position}/${update.total}") },
             .Resolve => if terminal(2) { progress("resolve",detail) },
             .Fetch => progress("fetch",detail),
             .Download => progress("download",detail),
             .Vendor => progress("vendor",detail),
-            .Build => progress("build",detail),
+            .Build => {
+                progress("build",detail)
+                Console.pulse(1)
+            },
             .Unpack => progress("unpack",detail),
             .Compose => progress("compose",detail),
             .Pack => if terminal(2) { progress("pack",detail) },
@@ -37,7 +41,7 @@ layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
     }
 }
 
-fn show_result(result: thorn.Build, shell: bool) needs { thorn.Runtime, Console } {
+priv fn show_result(result: thorn.Build, shell: bool) needs { thorn.Runtime, Console } {
     if !terminal(2) { return }
     let reused = result.reused
     let summary = if result.built == 0 { "cached" } else if reused == 0 { "${result.built} built" } else { "${result.built} built · $reused cached" }
@@ -50,7 +54,7 @@ fn show_result(result: thorn.Build, shell: bool) needs { thorn.Runtime, Console 
     event(2,"✓","32",status,"${std.text.join(labels,", ")}  ${ink(color(2),"2",note)}")
 }
 
-fn show_changes(changes: Vec<thorn.Change>, bin: str) needs { thorn.Runtime, Console } {
+priv fn show_changes(changes: Vec<thorn.Change>, bin: str) needs { thorn.Runtime, Console } {
     let installing = false
     for change in changes {
         let spec = change.current
@@ -58,17 +62,15 @@ fn show_changes(changes: Vec<thorn.Change>, bin: str) needs { thorn.Runtime, Con
         let name = change.name
         if spec != "" {
             installing = true
-            if !terminal(1) { say("installed $spec") }
-            else if previous == "" { event(1,"+","32","installed",spec) }
+            if previous == "" { event(1,"+","32","installed",spec) }
             else if previous == spec { event(1,"·","2","current",spec) }
             else { event(1,"↔","36","switched","$previous → $spec") }
-        } else if terminal(1) { event(1,"−","33","removed",name) }
-        else { say("uninstalled $name") }
+        } else { event(1,"−","33","removed",name) }
     }
     if installing && !env("PATH").split(":").contains(bin) { log("thorn: add $bin to PATH") }
 }
 
-fn show_list(installed: Vec<thorn.Installed>) needs { thorn.Runtime, Console } {
+priv fn show_list(installed: Vec<thorn.Installed>) needs { thorn.Runtime, Console } {
     if terminal(1) {
         if installed.len() == 0 {
             say("No packages installed.\n${ink(color(1),"36","thorn install node@lts")}")
@@ -84,7 +86,7 @@ fn show_list(installed: Vec<thorn.Installed>) needs { thorn.Runtime, Console } {
     if terminal(1) { say("") }
 }
 
-fn show_search(matches: Vec<thorn.Listing>) needs { thorn.Runtime, Console } {
+priv fn show_search(matches: Vec<thorn.Listing>) needs { thorn.Runtime, Console } {
     let width: u64 = 0
     for item in matches { if item.name.len > width { width = item.name.len } }
     if !terminal(1) {
@@ -102,8 +104,7 @@ fn show_search(matches: Vec<thorn.Listing>) needs { thorn.Runtime, Console } {
     say("")
 }
 
-fn show_info(address: str, info: thorn.PackageInfo) needs { thorn.Runtime, Console } {
-    if !terminal(1) { say(std.json.encode(info)); return }
+priv fn show_info(address: str, info: thorn.PackageInfo) needs { thorn.Runtime, Console } {
     let on = color(1)
     let version = info.version
     let name = info.name
@@ -115,7 +116,7 @@ fn show_info(address: str, info: thorn.PackageInfo) needs { thorn.Runtime, Conso
     say("${ink(on,"2","Versions")}  thorn versions $name\n")
 }
 
-fn show_versions(name: str, idx: thorn.Versions, all: bool) needs { thorn.Runtime, Console } {
+priv fn show_versions(name: str, idx: thorn.Versions, all: bool) needs { thorn.Runtime, Console } {
     let lines = idx.releases.clone()
     if idx.indexed {
         if terminal(1) {
@@ -125,7 +126,7 @@ fn show_versions(name: str, idx: thorn.Versions, all: bool) needs { thorn.Runtim
             let majors: Vec<str> = []
             for line in lines {
                 let parts = line.split(".")
-                if thorn.numeric(line) && !majors.contains(parts[0]) { majors.push(parts[0].clone()) }
+                if numeric(line) && !majors.contains(parts[0]) { majors.push(parts[0].clone()) }
             }
             let compact = !all && count > 12
             let group = compact && majors.len() > 1
@@ -136,7 +137,7 @@ fn show_versions(name: str, idx: thorn.Versions, all: bool) needs { thorn.Runtim
             for i in 0..count {
                 let parts = lines[i].split(".")
                 let tags: Vec<str> = []
-                if i == 0 && thorn.numeric(lines[i]) && latest { tags.push("latest") }
+                if i == 0 && numeric(lines[i]) && latest { tags.push("latest") }
                 for alias in idx.aliases {
                     if alias.version == lines[i] { tags.push(alias.name.clone()) }
                 }
@@ -156,8 +157,14 @@ fn show_versions(name: str, idx: thorn.Versions, all: bool) needs { thorn.Runtim
             say("")
             return
         }
-        for alias in idx.aliases { lines.push("${alias.name} -> ${alias.version}") }
-
     } else if terminal(1) { heading(name,"recipe selectors") }
     for line in lines { say(line) }
+}
+
+priv fn numeric(s: str) -> bool {
+    for p in s.split(".") {
+        if p.len == 0 { return false }
+        for i in 0..p.len { if p.byte(i) < '0' || p.byte(i) > '9' { return false } }
+    }
+    true
 }

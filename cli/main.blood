@@ -6,25 +6,58 @@ fn main() -> u8 {
         Console.init()
         try {
             provide { Renderer } { cli()? }
+            settle()
             0u8
         } catch {
-            thorn.Problem { message, step, diagnostic, .. } => {
-                clear_progress()
+            thorn.Problem { message, kind, hint, step, diagnostic, exit_code } => {
+                settle()
                 if diagnostic != "" { log(diagnostic) }
-                report(if step == "" { message.clone() } else { "$step: $message" })
-                1u8
+                if json_requested() {
+                    say(pretty(std.json.encode(thorn.Problem {
+                        message: message.clone(), kind, hint: hint.clone(), step: step.clone(),
+                        diagnostic: diagnostic.clone(), exit_code: exit_code.clone(),
+                    })))
+                }
+                report(if step == "" { message.clone() } else { "$step: $message" }, hint)
+                status(kind)
             },
         }
     }
 }
 
-fn settings() -> thorn.Options needs { thorn.Runtime } fails { thorn.Problem } {
+/// Documented in the overview help.
+priv fn status(kind: thorn.Fault) -> u8 {
+    match kind {
+        .Usage => 2u8,
+        .BuildFailed => 3u8,
+        .Cancelled => 130u8,
+        _ => 1u8,
+    }
+}
+
+/// Same rule as cli(): flags end at --, or at run's package without --.
+priv fn json_requested() -> bool needs { std.sys.Env } {
+    let args: Vec<str> = []
+    let i: u64 = 1
+    while std.sys.Env.arg(i) is .Some { value } {
+        args.push(value.clone())
+        i += 1
+    }
+    let direct = (std.sys.Env.arg(0) ?? "") == "run" && !args.contains("--")
+    for value in args {
+        if value == "--" || (direct && !value.starts_with("-")) { return false }
+        if value == "--json" { return true }
+    }
+    false
+}
+
+priv fn settings() -> thorn.Options needs { thorn.Runtime } fails { thorn.Problem } {
     let user = env("HOME")
     let data = std.sys.Env.var("XDG_DATA_HOME") ?? "$user/.local/share"
     let base = std.sys.Env.var("THORN_HOME") ?? "$data/thorn"
-    if !base.starts_with("/") { fail thorn.problem("set HOME or THORN_HOME to an absolute path") }
+    if !base.starts_with("/") { fail usage("set HOME or THORN_HOME to an absolute path") }
     let jobs = std.text.parse_u64(std.sys.Env.var("THORN_JOBS") ?? "4") ?? 0
-    if jobs == 0 || jobs > 16 { fail thorn.problem("THORN_JOBS must be between 1 and 16") }
+    if jobs == 0 || jobs > 16 { fail usage("THORN_JOBS must be between 1 and 16") }
     let mirrors: Vec<thorn.Mirror> = []
     let count = std.text.parse_u64(env("GIT_CONFIG_COUNT")) ?? 0
     for i in 0..count {
@@ -34,15 +67,17 @@ fn settings() -> thorn.Options needs { thorn.Runtime } fails { thorn.Problem } {
             mirrors.push(thorn.Mirror { prefix: v.clone(), replacement: k[4..k.len-10].clone() })
         }
     }
-    thorn.Options {
+    let opts = thorn.Options {
         home: base, bin: if user == "" { "" } else { "$user/.local/bin" },
         registry: env("THORN_REGISTRY"),
-        registry_url: std.sys.Env.var("THORN_REGISTRY_URL") ?? "https://github.com/anomalyco/thorn-packages.git",
         mirrors, github_repo: env("THORN_GITHUB_REPO"), offline: env("THORN_OFFLINE") == "1",
         cache: env("THORN_CACHE") != "0", jobs, cancel_on_signal: true,
     }
+    if std.sys.Env.var("THORN_REGISTRY_URL") is .Some { value } { opts.registry_url = value.clone() }
+    opts
 }
-fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.Problem } {
+
+priv fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.Problem } {
     let mode = std.sys.Env.arg(0) ?? "--help"
     if mode == "--help" || mode == "-h" || mode == "help" {
         help(std.sys.Env.arg(1) ?? "")?
@@ -52,126 +87,181 @@ fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.Proble
     let known = false
     for guide in guides() { if guide.name == mode { known = true } }
     if !known { fail unknown(mode) }
-    let args: Vec<str> = []
+    let raw: Vec<str> = []
     let i: u64 = 1
-    let flags = true
-    let raw = false
-    let all = false
     while std.sys.Env.arg(i) is .Some { value } {
+        raw.push(value.clone())
         i += 1
-        if value == "--" { flags = false }
-        if flags && (value == "-h" || value == "--help") { help(mode)?; return }
-        if flags && mode == "plan" && value == "--json" { raw = true; continue }
-        if flags && mode == "versions" && value == "--all" { all = true; continue }
+    }
+    // Without --, run passes everything after the package to its command.
+    let direct = mode == "run" && !raw.contains("--")
+    let args: Vec<str> = []
+    let command: Vec<str> = []
+    let flags = true
+    let json = false
+    let all = false
+    for value in raw {
+        if !flags { if mode == "run" { command.push(value.clone()) } else { args.push(value.clone()) }; continue }
+        if value == "--" { flags = false; if mode != "run" { args.push(value.clone()) }; continue }
+        if value == "-h" || value == "--help" { help(mode)?; return }
+        if value == "--json" { json = true; continue }
+        if mode == "versions" && value == "--all" { all = true; continue }
+        if direct && !value.starts_with("-") { flags = false }
         args.push(value.clone())
     }
+    if json && (mode == "run" || mode == "shell") { fail usage("--json does not apply to thorn $mode") }
     if mode == "upgrade" {
-        if args.len() != 0 { fail thorn.problem("expected no arguments; try thorn help upgrade") }
-        match thorn.upgrade(env("THORN_OFFLINE") == "1")? {
-            .Current { version } => say("thorn $version is up to date"),
-            .Deferred { version } => say("thorn $version is not yet available for this install"),
-            .Updated { version } => say("thorn upgraded to $version"),
+        if args.len() != 0 { fail usage_hint("expected no arguments", "try thorn help upgrade") }
+        let (state, version) = match thorn.upgrade(env("THORN_OFFLINE") == "1")? {
+            .Current { version } => ("current", version.clone()),
+            .Deferred { version } => ("deferred", version.clone()),
+            .Updated { version } => ("updated", version.clone()),
         }
+        if json { say(pretty(std.json.encode(Upgraded { state: state.clone(), version: version.clone() }))); return }
+        if state == "current" { say("thorn $version is up to date") }
+        else if state == "deferred" { say("thorn $version is not yet available for this install") }
+        else { say("thorn upgraded to $version") }
         return
     }
-    if mode == "versions" && args.len() != 1 { fail thorn.problem("expected one package; try thorn versions node") }
-    if env("HOME") == "" && (env("THORN_HOME") == "" || mode == "install" || mode == "uninstall" || mode == "sync" || mode == "rollback") { fail thorn.problem("HOME is not set") }
+    if mode == "versions" && args.len() != 1 { fail usage_hint("expected one package", "try thorn versions node") }
+    if env("HOME") == "" && (env("THORN_HOME") == "" || mode == "install" || mode == "uninstall" || mode == "sync" || mode == "rollback") { fail usage("HOME is not set") }
     let opts = settings()?
     let engine = thorn.open(opts)?
     if mode == "gc" {
         let apply = args.len() == 1 && args[0] == "--apply"
-        if args.len() != 0 && !apply { fail thorn.problem("usage: thorn gc [--apply]") }
+        if args.len() != 0 && !apply { fail usage("usage: thorn gc [--apply]") }
         let unused = engine.gc(apply)?
+        if json { say(pretty(std.json.encode(unused))); return }
         for id in unused { say(if apply { "removed $id" } else { "would remove $id" }) }
         if unused.len() == 0 { say("nothing to remove") }
         else if !apply { say("run thorn gc --apply to remove these builds") }
         return
     }
     if mode == "rollback" {
-        if args.len() != 0 { fail thorn.problem("usage: thorn rollback") }
-        engine.rollback()?
-        say("rolled back")
+        if args.len() != 0 { fail usage("usage: thorn rollback") }
+        let changes = engine.rollback()?
+        if json { say(pretty(std.json.encode(changes))); return }
+        if changes.len() == 0 { say("nothing to roll back") }
+        show_changes(changes, opts.bin)
         return
     }
     if mode == "list" {
-        if args.len() != 0 { fail thorn.problem("usage: thorn list") }
-        show_list(engine.list()?)
+        if args.len() != 0 { fail usage("usage: thorn list") }
+        let installed = engine.list()?
+        if json { say(pretty(std.json.encode(installed))); return }
+        show_list(installed)
         return
     }
-    if mode == "uninstall" { show_changes(engine.uninstall(args)?, opts.bin); return }
+    if mode == "uninstall" {
+        let changes = engine.uninstall(args)?
+        if json { say(pretty(std.json.encode(changes))); return }
+        show_changes(changes, opts.bin)
+        return
+    }
     if mode == "registry" {
-        if args.len() != 1 || args[0] != "update" { fail thorn.problem("usage: thorn registry update") }
-        event(1, "✓", "32", "registry", engine.refresh()?)
+        if args.len() != 1 || args[0] != "update" { fail usage("usage: thorn registry update") }
+        let revision = engine.refresh()?
+        if json { say(pretty(std.json.encode(Refreshed { revision: revision.clone() }))); return }
+        event(1, "✓", "32", "registry", revision)
         return
     }
-    if mode == "search" { show_search(engine.search(std.text.join(args, " "))?); return }
+    if mode == "search" {
+        let matches = engine.search(std.text.join(args, " "))?
+        if json { say(pretty(std.json.encode(matches))); return }
+        show_search(matches)
+        return
+    }
     if mode == "info" {
-        if args.len() != 1 { fail thorn.problem("usage: thorn info name[@version]") }
-        show_info(args[0], engine.info(args[0])?)
+        if args.len() != 1 { fail usage("usage: thorn info name[@version]") }
+        let info = engine.info(args[0])?
+        if json { say(pretty(std.json.encode(info))); return }
+        show_info(args[0], info)
         return
     }
-    if mode == "versions" { show_versions(args[0], engine.versions(args[0])?, all); return }
+    if mode == "versions" {
+        let found = engine.versions(args[0])?
+        if json { say(pretty(std.json.encode(found))); return }
+        show_versions(args[0], found, all)
+        return
+    }
     if mode == "restore" {
-        if args.len() != 2 { fail thorn.problem("expected cache and index digest; try thorn help restore") }
+        if args.len() != 2 { fail usage_hint("expected cache and index digest", "try thorn help restore") }
         let r = engine.restore(args[0], args[1])?
-        if terminal(2) { event(2,"✓","32","restored","${r.added} new · ${r.total-r.added} cached") }
+        if json { say(pretty(std.json.encode(r))); return }
+        event(1,"✓","32","restored","${r.added} new · ${r.total-r.added} cached")
         return
     }
     let first = mode == "why" || mode == "pack"
-    if first && args.len() == 0 { fail thorn.problem("missing argument for $mode; try thorn help $mode") }
+    if first && args.len() == 0 { fail usage_hint("missing argument for $mode", "try thorn help $mode") }
     let key = if first { args[0].clone() } else { "" }
     let packages: Vec<str> = []
-    let command: Vec<str> = []
     let entry = ""
     let only = ""
-    let platform = if std.os.linux() { "linux-amd64" } else { "darwin-arm64" }
-    if first { i = 1 } else { i = 0 }
-    while i < args.len() {
-        let a = args[i]
-        i += 1
-        if a == "--" && mode == "run" {
-            for j in i..args.len() { command.push(args[j].clone()) }
-            break
-        }
+    let platform = ""
+    let targeted: Vec<str> = ["build", "plan", "why", "lock", "update", "pack"]
+    let j: u64 = if first { 1 } else { 0 }
+    while j < args.len() {
+        let a = args[j]
+        j += 1
         if a == "--platform" || (mode == "update" && a == "--only") {
-            if i >= args.len() || mode == "install" { fail thorn.problem("unexpected $a") }
-            if a == "--platform" { platform = args[i].clone() } else { only = args[i].clone() }
-            i += 1
-        } else if thorn.named(a) && (mode == "install" || thorn.kind(a) != std.sys.FileKind.File) {
-            packages.push(a.clone())
-        } else if entry == "" && mode != "install" && !a.starts_with("-") { entry = a.clone() }
-        else { fail thorn.problem("unexpected argument $a; try thorn help $mode") }
+            if a == "--platform" && !targeted.contains(mode) {
+                fail usage_hint("--platform does not apply to thorn $mode", "build for another platform with thorn build --platform")
+            }
+            if j >= args.len() { fail usage("missing value for $a") }
+            if a == "--platform" { platform = args[j].clone() } else { only = args[j].clone() }
+            j += 1
+        } else if a.starts_with("-") || (mode == "install" && (a.contains("/") || a.ends_with(".js"))) {
+            fail usage_hint("unexpected argument $a", "try thorn help $mode")
+        } else if a.contains("/") || a.ends_with(".js") {
+            if entry != "" { fail usage_hint("unexpected argument $a", "try thorn help $mode") }
+            entry = a.clone()
+        } else { packages.push(a.clone()) }
     }
-    if mode == "run" && command.len() == 0 { fail thorn.problem("expected -- command; try thorn run node -- node --version") }
+    if mode == "run" {
+        if direct && packages.len() == 0 { fail usage_hint("expected a package or -- command", "try thorn run node --version") }
+        if !direct && command.len() == 0 { fail usage_hint("expected a command after --", "try thorn run node -- node --version") }
+    }
     let transient = packages.len() > 0
-    if mode == "install" && !transient { fail thorn.problem("expected a package name; try thorn install node@lts") }
-    if mode == "sync" && (transient || args.len() > 1) { fail thorn.problem("usage: thorn sync [file.js]") }
-    if transient && entry != "" { fail thorn.problem("choose a recipe or a list of packages") }
+    if mode == "install" && !transient { fail usage_hint("expected a package name", "try thorn install node@lts") }
+    if mode == "sync" && (transient || args.len() > 1) { fail usage("usage: thorn sync [file.js]") }
     let target = thorn.Target { packages: packages.clone(), recipe: entry.clone(), platform }
-    if mode == "install" { show_changes(engine.install(packages)?, opts.bin); return }
-    if mode == "sync" { show_changes(engine.sync(target)?, opts.bin); return }
+    if mode == "install" {
+        let changes = engine.install(packages)?
+        if json { say(pretty(std.json.encode(changes))); return }
+        show_changes(changes, opts.bin)
+        return
+    }
+    if mode == "sync" {
+        let changes = engine.sync(target)?
+        if json { say(pretty(std.json.encode(changes))); return }
+        show_changes(changes, opts.bin)
+        return
+    }
     if mode == "lock" || mode == "update" {
         let result = if mode == "lock" { engine.lock(target)? } else { engine.update(target, only)? }
+        if json { say(pretty(std.json.encode(result))); return }
         lock_result(result, mode)
     } else if mode == "plan" {
-        let plan = if raw { provide { thorn.Silent } { engine.plan(target)? } } else { engine.plan(target)? }
-        if !raw && terminal(1) { show_plan(plan); return }
-        let body = std.json.encode(plan)
-        say(std.json.format_pretty(body) ?? body.clone())
-    } else if mode == "why" {
         let plan = engine.plan(target)?
+        if json { say(pretty(std.json.encode(plan))); return }
+        show_plan(plan)
+    } else if mode == "why" {
+        let paths = engine.plan(target)?.why(key)?
+        if json { say(pretty(std.json.encode(paths))); return }
         let arrow = if terminal(1) { ink(color(1),"2"," → ") } else { " -> " }
-        for path in plan.why(key)? {
+        for path in paths {
             let parts = path.clone()
             parts[parts.len()-1] = ink(color(1),"36",key)
             say(std.text.join(parts, arrow))
         }
     } else if mode == "build" {
         let result = engine.build(target)?
+        if json { say(pretty(std.json.encode(result))); return }
         show_result(result, false)
         for output in result.outputs { say(output.path) }
     } else if mode == "pack" {
-        let result = engine.pack(target, key)?
+        let result = engine.pack(key, target)?
+        if json { say(pretty(std.json.encode(result))); return }
         if terminal(1) {
             let size = if result.total == 1 { "1 entry" } else { "${result.total} entries" }
             event(1,"✓","32","packed","$size in $key")
@@ -180,13 +270,24 @@ fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.Proble
     } else {
         let prepared = engine.environment(target)?
         show_result(prepared.build, mode == "shell")
-        let dirs = prepared.directories
         let prompt = ""
         if mode == "shell" {
             if !terminal(2) { log("thorn: shell ready · type exit to leave") }
             prompt = if color(2) { "\\[\x1b[36m\\](thorn)\\[\x1b[0m\\] \\w \\$ " } else { "(thorn) \\w \\$ " }
             command = ["bash", "--noprofile", "--norc", "-i"]
+        } else if direct {
+            let program: Vec<str> = [prepared.default_command(packages[0])?]
+            for arg in command { program.push(arg.clone()) }
+            command = program
         }
-        thorn.ok(Console.exec(thorn.c(std.text.join(dirs, ":"))?, thorn.c(prompt)?, command))?
+        settle()
+        let path = std.ffi.CStr.from_str(std.text.join(prepared.directories, ":")) ?? fail usage("invalid PATH")
+        let ps1 = std.ffi.CStr.from_str(prompt) ?? fail usage("invalid prompt")
+        if Console.exec(path, ps1, command) < 0 { fail thorn.fault(.Io, Console.error() ?? "cannot run ${command[0]}", "") }
     }
 }
+
+@derive(std.Json)
+priv struct Upgraded { state: str, version: str }
+@derive(std.Json)
+priv struct Refreshed { revision: str }
