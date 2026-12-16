@@ -34,6 +34,7 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
     if known is .Null && !refresh && !source && owner != "root" && kind(upstream) == std.sys.FileKind.File {
         known = field(field(json(upstream)?, "imports"), "root:$address")
     }
+    if known is .Null && owner.starts_with("registry:") && cfg.pins is .Read { known = pin(cfg, "imports", "root:$address")? }
     if known is .Null && cfg.pins is .Read && !cfg.transient && kind_name != "delegate" {
         fail problem("unlocked import $address; run thorn lock")
     }

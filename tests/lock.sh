@@ -58,8 +58,12 @@ done
 for platform in linux-amd64 darwin-arm64; do
   THORN_HOME="$testdir/clean" "$cli" plan --platform "$platform" >/dev/null
 done
-# Import order does not reorder the lock.
+# Locks from before registry scopes pinned registry imports as root and still replay.
 cp thorn.lock saved
+jq '.packages |= (with_entries(select(.key | startswith("registry:") | not)) + {"root:dep": (to_entries | map(select(.key | endswith(":dep"))) | .[0].value)})' saved > thorn.lock
+"$cli" plan >/dev/null
+cp saved thorn.lock
+# Import order does not reorder the lock.
 cat > project.js <<'JS'
 const other = thorn.import("other")
 const probe = thorn.import("probe@1")

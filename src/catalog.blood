@@ -177,6 +177,8 @@ fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine } fai
     if selection is .Null && owner != "root" && !refresh && kind(upstream) == std.sys.FileKind.File {
         selection = field(field(json(upstream)?, "packages"), "root:$address")
     }
+    // Locks written before registry recipes had their own scope pinned their imports as root.
+    if selection is .Null && owner.starts_with("registry:") && cfg.pins is .Read { selection = pin(cfg, "packages", "root:$address")? }
     if selection is .Null {
         if cfg.locked && !cfg.transient && cfg.pins is .Read { fail problem("unlocked package $address; run thorn lock") }
         selection = route(cfg.registry, name, selector)?
