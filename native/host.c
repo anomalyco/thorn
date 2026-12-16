@@ -19,15 +19,6 @@
 #else
 #include <nss.h>
 #endif
-__attribute__((constructor)) static void resolver(void) {
-#ifdef __APPLE__
-    setlocale(LC_CTYPE, "UTF-8");
-#else
-    // Keep name resolution inside static libc, even with systemd NSS plugins installed.
-    __nss_configure_lookup("hosts", "files dns");
-    setlocale(LC_CTYPE, "C.UTF-8");
-#endif
-}
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -38,7 +29,7 @@ __attribute__((constructor)) static void resolver(void) {
 extern const unsigned char runtime_start[], runtime_end[];
 const char *thorn_version(void) { return THORN_VERSION; }
 const char *thorn_assets(void) { return THORN_ASSETS; }
-static char error[4096], result[PATH_MAX];
+static _Thread_local char error[4096], result[PATH_MAX];
 static int fail(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -47,37 +38,11 @@ static int fail(const char *fmt, ...) {
     return -1;
 }
 const char *thorn_error(void) { return error; }
-// One transient line on stderr. Never wrap it: the next update only clears one line.
-static volatile sig_atomic_t active;
-void thorn_status(const char *s, size_t n) {
-    if (active)
-        fputs("\r\033[K", stderr);
-    active = n != 0;
-    if (!active) return;
-    struct winsize size = {0};
-    ioctl(2, TIOCGWINSZ, &size);
-    unsigned cols = size.ws_col ? size.ws_col : 80;
-    if (cols > 28) cols -= 13; // Reserve room for the elapsed time.
-    // The only escape sequences emitted by the renderer are SGR.
-    unsigned width = 0;
-    for (size_t i = 0; i < n; i++) {
-        if (s[i] == '\033') {
-            size_t start = i;
-            while (i < n && s[i] != 'm') i++;
-            if (i < n) fwrite(s + start, 1, i - start + 1, stderr);
-        } else {
-            if ((s[i] & 0xc0) != 0x80 && ++width >= cols) break;
-            fputc(s[i], stderr);
-        }
-    }
-    fputs("\033[0m", stderr);
-}
 int thorn_lock(const char *path) {
     int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (fd < 0)
         return fail("%s: %s", path, strerror(errno));
     if (flock(fd, LOCK_EX | LOCK_NB)) {
-        fputs("…  waiting    another Thorn process is using the store\n", stderr);
         if (flock(fd, LOCK_EX)) {
             close(fd);
             return fail("locking %s", path);
@@ -109,15 +74,6 @@ const char *thorn_resolve(const char *p) { return realpath(p, result); }
 int thorn_executable(const char *p) {
     struct stat st;
     return !stat(p, &st) && S_ISREG(st.st_mode) && !access(p, X_OK);
-}
-int thorn_exec(const char *path, const char *prompt, char **argv) {
-    if (!argv || !argv[0] || !*argv[0])
-        return fail("missing command");
-    setenv("PATH", path, 1);
-    if (*prompt)
-        setenv("PS1", prompt, 1);
-    execvp(argv[0], argv);
-    return fail("%s: %s", argv[0], strerror(errno));
 }
 
 static const char *hex(unsigned char *d) {
@@ -186,61 +142,33 @@ int thorn_download(const char *url, const char *dst, const char *ca) {
 #include "upgrade.c"
 #include "cache.c"
 
-// Casket inherits stdout and stderr. Keep the command's stdout machine-readable,
-// and retain the tail of a failed build without buffering compiler output in RAM.
-static int console[2] = {-1, -1};
-static volatile sig_atomic_t elapsed;
-static void pulse(int signum) {
-    int saved = errno;
-    elapsed += 10;
-    char msg[] = "…  building   000000s elapsed\n";
-    char *p = msg + sizeof(msg) - sizeof("s elapsed\n");
-    unsigned value = elapsed;
-    for (int i = 0; i < 6; i++) {
-        *--p = value ? '0' + value % 10 : ' ';
-        value /= 10;
-    }
-    if (console[1] >= 0) {
-        if (active) {
-            while (*p == ' ') p++;
-            (void)write(console[1], "\033[s  ·  ", sizeof("\033[s  ·  ") - 1);
-            (void)write(console[1], p, msg + sizeof(msg) - sizeof(" elapsed\n") - p);
-            (void)write(console[1], "\033[u", 3);
-        } else {
-            (void)write(console[1], msg, sizeof msg - 1);
-        }
-    }
-    alarm(10);
-    errno = saved;
+// Casket starts a fresh helper process with a private work tree. Only the
+// helper's file descriptors change; an embedding application's never do.
+int thorn_capture(const char *base) {
+    char path[PATH_MAX];
+    const char *name = strrchr(base, '/');
+    if (!name || strncmp(name, "/result.casket-", 15) || name - base > PATH_MAX - 12)
+        return -1;
+    snprintf(path, sizeof path, "%.*s/build.log", (int)(name - base), base);
+    int fd = open(path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    int ok = dup2(fd, 1) >= 0 && dup2(fd, 2) >= 0;
+    if (fd > 2) close(fd);
+    return ok ? 0 : -1;
 }
-int thorn_log(const char *path) {
-    int fd = open(path, O_CREAT | O_TRUNC | O_RDWR | O_CLOEXEC, 0600);
-    if (fd < 0)
-        return fail("%s: %s", path, strerror(errno));
-    console[0] = dup(1);
-    console[1] = dup(2);
-    dup2(fd, 1);
-    dup2(fd, 2);
+
+const char *thorn_log_tail(const char *path) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return NULL;
+    off_t end = lseek(fd, 0, SEEK_END);
+    size_t max = sizeof result - 1;
+    ssize_t n = pread(fd, result, max, end > (off_t)max ? end - max : 0);
     close(fd);
-    elapsed = 0;
-    signal(SIGALRM, pulse);
-    alarm(10);
-    return 0;
+    if (n <= 0) return NULL;
+    result[n] = 0;
+    return result;
 }
-int thorn_endlog(int failed) {
-    alarm(0);
-    if (failed) {
-        if (active) { (void)write(console[1], "\r\033[K", 4); active = 0; }
-        off_t end = lseek(2, 0, SEEK_END);
-        char buf[4096];
-        ssize_t n = pread(2, buf, sizeof buf, end > 4096 ? end - 4096 : 0);
-        if (n > 0)
-            (void)write(console[1], buf, n);
-    }
-    for (int i = 0; i < 2; i++) {
-        dup2(console[i], i + 1);
-        close(console[i]);
-        console[i] = -1;
-    }
-    return 0;
-}
+
+#ifdef THORN_CLI
+#include "cli.c"
+#endif

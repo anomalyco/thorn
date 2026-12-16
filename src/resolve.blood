@@ -1,0 +1,124 @@
+namespace thorn;
+
+@derive(std.Json)
+struct Evaluation { steps: Vec<Step>, roots: Vec<u64>, resolved: std.json.Value }
+
+struct Resolution {
+    cfg: Config
+    modules: Vec<str>
+    plan: Plan
+    resolved: std.json.Value
+    lock: str
+    previous: str
+}
+
+fn resolve(config: Config, target: Target, require_lock: bool) -> Resolution needs { Machine } fails { Problem } {
+    let cfg = config.clone()
+    cfg.registry = registry_path(cfg)?
+    cfg.transient = target.packages.len() > 0
+    if target.platform != "" { cfg.platform = target.platform.clone() }
+    let tmp = cfg.tmp
+    let packages = target.packages
+    let entry = target.recipe.clone()
+    let project = absolute(target.directory)?
+    if cfg.transient {
+        if entry != "" { fail problem("choose a recipe or a list of packages") }
+        entry = "$tmp/request.js"
+        let source = ""
+        let vars: Vec<str> = []
+        for j in 0..packages.len() {
+            if !named(packages[j]) { fail problem("invalid package name: ${packages[j]}") }
+            source.push("const p$j = thorn.import(${std.json.encode(packages[j])})\n")
+            vars.push("p$j")
+        }
+        source.push("export default [${std.text.join(vars,", ")}]\n")
+        write(entry, source)?
+    } else {
+        if entry == "" {
+            entry = if exists("$project/project.js") { "project.js" } else if exists("$project/thorn.js") { "thorn.js" } else { "package.js" }
+            if !exists("$project/$entry") { fail problem("no recipe in this directory; pass a package or create thorn.js") }
+        }
+        if !entry.starts_with("/") { entry = "$project/$entry" }
+        entry = absolute(entry)?
+        project = parent(entry)
+    }
+    let lock = "$project/thorn.lock"
+    cfg.locked = exists(lock)
+    if require_lock && !cfg.locked { fail problem("missing thorn.lock; run thorn lock first") }
+    let previous = if cfg.locked { read(lock)? } else { "" }
+    write("$tmp/lock", if cfg.locked { previous.clone() } else { "{\"version\":1,\"imports\":{}}" })?
+    notify(.Resolve, if cfg.transient { std.text.join(packages," ") } else { leaf(entry) })
+    let graph = Graph { keys: [], names: [], active: [], code: read("${cfg.root}/prelude.js")? }
+    let root = load(mut graph, cfg, Module { file: entry.clone() })?
+    graph.code.push("\nreturn JSON.stringify(finish($root, ${std.json.encode(cfg.platform)}));")
+    let spec = ps.run_spec_default()
+    spec.purpose = ps.Purpose.Plan
+    spec.mode = ps.Mode.Plan { no_clock: "no clock in recipes", no_random: "no randomness in recipes" }
+    spec.limits.timeout_ms = .Some(5000u64)
+    let outcome = provide { ps.NoHost, ps.InternalSecrets } {
+        ps.run_pure(spec, ps.Script { name: entry.clone(), code: graph.code.clone() })
+    }
+    let plan = match outcome.result {
+        .Done(value) => ps.Value.text(value) ?? "",
+        .Failed(error) => fail problem("$entry: ${error.message}"),
+    }
+    let modules = graph.names
+    let data = try { std.json.decode<Evaluation>(plan)? } catch {
+        std.json.Bad { at, field, .. } => fail problem("invalid plan: $field at byte $at"),
+    }
+    let p = Plan { steps: data.steps, roots: data.roots }
+    for i in 0..p.steps.len() {
+        let s = p.steps[i].clone()
+        if s.module >= modules.len() { fail problem("unknown recipe module") }
+        let src = s.action.source
+        if src.url != "" && src.sha256 == "" {
+            p.steps[i].action.source.sha256 = source_pin(cfg, src.url, s.checksums)?
+        }
+        check(p.steps[i].action)?
+        if src.git != "" && !(cfg.pins is .Read) {
+            let _ = git_module(cfg, modules[s.module], src.git, "source", false)?
+        }
+    }
+    notify(.Clear, "")
+    Resolution { cfg, modules: modules.clone(), plan: p, resolved: data.resolved, lock, previous }
+}
+
+fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> LockResult needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    let cfg = run.cfg.clone()
+    cfg.pins = pins
+    cfg.only = only.clone()
+    let r = resolve(cfg, target, false)?
+    if only != "" && !exists("${cfg.tmp}/updated") { fail problem("no import matched $only; check the address in your project file") }
+    if r.resolved is .Object { keys, values } {
+        for j in 0..keys.len() {
+            let name = keys.get(j)
+            let old = pin(cfg, "packages", name)?
+            record(cfg, "packages", name, set(old, "version", values.get(j)))?
+        }
+    }
+    let next = "${r.lock}.${casket.Native.random()}"
+    let current = json("${cfg.tmp}/lock")?
+    let body = std.json.encode(current)
+    let formatted = std.json.format_pretty(body) ?? body.clone()
+    write(next, "$formatted\n")?
+    move_to(next, r.lock)?
+    let old = std.json.decode<std.json.Value>(r.previous) ?? object()
+    let changes: Vec<Change> = []
+    if field(current, "packages") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let key = keys.get(i)
+            if !key.starts_with("root:") { continue }
+            let before = prop(field(field(old, "packages"), key), "version")
+            let after = prop(values.get(i), "version")
+            if after != "" && before != after {
+                changes.push(Change { name: key[5..key.len].clone(), previous: before, current: after })
+            }
+        }
+    }
+    LockResult {
+        path: r.lock.clone(), created: r.previous == "", versions: changes,
+        changed: r.previous == "" || std.json.encode(old) != std.json.encode(current),
+    }
+}

@@ -1,52 +1,33 @@
 namespace thorn;
 
+copy enum ProfileEdit { Install, Sync, Uninstall, Rollback }
+
 fn owned(bin: str, base: str, cmd: str) -> bool needs { std.sys.Fs } {
     (std.sys.Fs.read_link("$bin/$cmd") ?? "") == "$base/bin/$cmd"
 }
 
 /// Build the replacement profile privately. Only links pointing into our profile are ours.
 /// The exchange commits all packages at once, including across version switches.
-fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>) needs { Machine } fails { Problem } {
-    let base = "$home/profile"
-    let bin = "${env("HOME")}/.local/bin"
-    let stage = "$tmp/profile"
-    if mode == "list" {
-        if packages.len() != 0 { fail problem("usage: thorn list") }
-        let packages_dir = "$base/packages"
-        let installed: Vec<str> = if dir(packages_dir) { names(packages_dir)? } else { [] }
-        if terminal(1) {
-            if installed.len() == 0 {
-                say("No packages installed.\n${ink(color(1),"36","thorn install node@lts")}")
-                return
-            }
-            heading("Installed","~/.local/bin")
-        }
-        for name in installed {
-            let spec = read("$packages_dir/$name")?.trim()
-            let parts = spec.split("@")
-            if terminal(1) {
-                let version = if parts.len() == 2 { parts[1].clone() } else { "" }
-                say("${ink(color(1),"36",pad(name,16))}$version")
-            } else { say(spec) }
-        }
-        if terminal(1) { say("") }
-        return
-    }
-    let installing = mode == "install" || mode == "sync"
-    if mode == "rollback" && packages.len() != 0 { fail problem("usage: thorn rollback") }
-    if (mode != "rollback" && packages.len() == 0) || (installing && packages.len() != outputs.len()) { fail problem("expected a package; try thorn help $mode") }
+fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec<str>) -> Vec<Change> needs { Machine } fails { Problem } {
+    let base = "${cfg.home}/profile"
+    let stage = "${cfg.tmp}/profile"
+    let bin = cfg.options.bin
+    if bin == "" { fail problem("profile changes require a bin directory") }
+    let installing = edit is .Install || edit is .Sync
+    if (!(edit is .Rollback) && packages.len() == 0) || (installing && packages.len() != outputs.len()) { fail problem("expected a package") }
     mkdir(bin)?
     mkdir("$base/packages")?
     mkdir("$base/bin")?
     mkdir("$base/outputs")?
-    if mode == "rollback" { previous_profile(base, stage)? }
-    else if mode == "sync" {
+    if edit is .Rollback { previous_profile(base, stage)? }
+    else if edit is .Sync {
         for part in ["packages", "outputs", "bin"] { mkdir("$stage/$part")? }
     } else { snapshot(base, stage)? }
     let seen: Vec<str> = []
     for spec in packages {
+        if !named(spec) { fail problem("expected a package name: $spec") }
         let fields = spec.split("@"); let name = fields[0].clone()
-        if !word(name) || (mode == "uninstall" && spec != name) { fail problem("expected a package name: $spec") }
+        if edit is .Uninstall && spec != name { fail problem("expected a package name: $spec") }
         if seen.contains(name) { fail problem("choose one version of $name") }
         seen.push(name.clone())
         if exists("$stage/packages/$name") {
@@ -56,15 +37,13 @@ fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>
             }
             remove("$stage/packages/$name")?
             remove("$stage/outputs/$name")?
-        } else if mode == "uninstall" { fail problem("$name is not installed") }
+        } else if edit is .Uninstall { fail problem("$name is not installed") }
     }
     if installing {
-        let versions = if mode == "sync" { object() } else { field(json("$tmp/evaluated")?, "resolved") }
         for i in 0..outputs.len() {
             let out = outputs[i]
             let name = seen[i]
-            let version = prop(versions, "root:${packages[i]}")
-            let label = if mode == "sync" { packages[i].clone() } else if version == "" { name.clone() } else { "$name@$version" }
+            let label = packages[i]
             write("$stage/packages/$name", "$label\n")?
             link_to(out, "$stage/outputs/$name")?
             let found = false
@@ -98,20 +77,12 @@ fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>
     for cmd in names("$stage/bin")? {
         if !exists("$base/bin/$cmd") && owned(bin, base, cmd) { remove("$bin/$cmd")? }
     }
-    if mode == "rollback" { say("rolled back"); return }
+    let changes: Vec<Change> = []
     for name in seen {
-        if installing {
-            let spec = read("$base/packages/$name")?.trim()
-            if terminal(1) {
-                let old = "$stage/packages/$name"
-                if exists(old) {
-                    let previous = read(old)?.trim()
-                    if previous == spec { event(1,"·","2","current",spec) }
-                    else { event(1,"↔","36","switched","$previous → $spec") }
-                } else { event(1,"+","32","installed",spec) }
-            } else { say("installed $spec") }
-        } else if terminal(1) { event(1,"−","33","removed",name) }
-        else { say("uninstalled $name") }
+        let old = "$stage/packages/$name"
+        let previous = if exists(old) { read(old)?.trim() } else { "" }
+        let current = if installing { read("$base/packages/$name")?.trim() } else { "" }
+        changes.push(Change { name: name.clone(), previous, current })
     }
-    if installing && !env("PATH").split(":").contains(bin) { log("thorn: add $bin to PATH") }
+    changes
 }

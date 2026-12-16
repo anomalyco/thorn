@@ -86,31 +86,47 @@ fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -
     casket.Action { roots, argv: args, cwd: casket.Value { root: "work" }, env }
 }
 
-fn sandbox(action: casket.Action, base: str) needs { Machine } fails { Problem } {
-    // A concurrent upgrade may replace the path between build steps. Spawn
-    // the exact same image that evaluated this plan, even after a rename.
-    let exe = Sys.self_path() ?? fail problem("missing executable path")
+// Forward the Casket child invocation before running application code.
+// This branch runs only in the newly spawned helper process.
+pub fn helper() -> Option<u8> needs { Runtime } {
+    if (std.sys.Env.arg(0) ?? "") != "--casket-helper" { return .None }
+    let base = std.sys.Env.arg(1) ?? ""
+    let path = std.ffi.CStr.from_str(base) ?? { return .Some { value: 125u8 } }
+    if Sys.capture(path) != 0 { return .Some { value: 125u8 } }
+    .Some { value: casket.helper(base) ?? 125u8 }
+}
+
+fn sandbox(cfg: Config, action: casket.Action, base: str) needs { Machine } fails { Problem } {
+    let exe = if cfg.options.helper != "" { cfg.options.helper.clone() }
+        else { Sys.self_path() ?? fail problem("missing sandbox helper path") }
     let prior: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
-    let guard: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
-    guard.words[0] = std.sys.BATCH_GUARD_BITS
-    if std.sys.ProcSys.sigmask(std.sys.SIG_BLOCK, mut guard, mut prior) != 0 { fail problem("signal mask") }
-    defer { let _ = std.sys.ProcSys.sigmask(std.sys.SIG_SETMASK, mut prior, mut guard) }
-    ok(Sys.begin_log(c("$base/build.log")?))?
-    let failed = 1
-    defer { let _ = Sys.end_log(failed) }
-    let outcome = try { casket.run(exe, action, "$base/result", casket.Cancel.PendingSignals)? } catch {
-        casket.Problem { message } => fail problem(message),
+    let cancel = casket.Cancel.Never
+    if cfg.options.cancel_on_signal {
+        let guard: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
+        guard.words[0] = std.sys.BATCH_GUARD_BITS
+        if std.sys.ProcSys.sigmask(std.sys.SIG_BLOCK, mut guard, mut prior) != 0 { fail problem("signal mask") }
+        cancel = casket.Cancel.PendingSignals
+    }
+    defer {
+        if cfg.options.cancel_on_signal {
+            let ignored: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
+            let _ = std.sys.ProcSys.sigmask(std.sys.SIG_SETMASK, mut prior, mut ignored)
+        }
+    }
+    notify(.Running, "")
+    defer { notify(.Finished, "") }
+    let outcome = try { casket.run(exe, action, "$base/result", cancel)? } catch {
+        casket.Problem { message, .. } => fail problem(message),
         std.sys.IoError { kind, path } => fail problem("sandbox: $path: $kind"),
         std.Malformed { .. } => fail problem("malformed sandbox argument"),
     }
-    match outcome {
-        casket.Outcome.Exited { code } => {
-            if code == 31u8 { fail problem("sandbox unavailable: Linux user namespaces are required") }
-            if code != 0u8 { fail problem("build exited $code") }
-        },
-        casket.Outcome.Signaled { signal } => fail problem("build signal $signal"),
-        casket.Outcome.Cancelled => fail problem("build cancelled"),
-        casket.Outcome.Unsettled { workspace } => fail problem("sandbox cleanup incomplete: $workspace"),
+    let failure = match outcome {
+        casket.Outcome.Exited { code } => if code == 0u8 { return } else { "build exited $code" },
+        casket.Outcome.Signaled { signal } => "build signal $signal",
+        casket.Outcome.Cancelled => "build cancelled",
+        casket.Outcome.Unsettled { workspace } => "sandbox cleanup incomplete: $workspace",
     }
-    failed = 0
+    let tail = Sys.tail(c("$base/build.log")?) ?? ""
+    let exit_code: Option<u8> = if outcome is .Exited { code } { .Some { value: code } } else { .None }
+    fail Problem { message: failure, diagnostic: tail.trim(), exit_code }
 }

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 mkdir -p .cache/upgrade-check
 work=$(mktemp -d "$PWD/.cache/upgrade-check/test.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-cp -a src native workspace.blood VERSION scripts "$work/"
+cp -a src cli native workspace.blood VERSION scripts "$work/"
 mkdir -p "$work"/{.cache/link,bin}
 cp -a pkg psychoscript "$work/"
 for path in .cache/{native,libarchive-*,curl-*,libgit2-*,runtime.tgz}; do

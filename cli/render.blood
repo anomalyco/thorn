@@ -1,0 +1,163 @@
+namespace thorn_cli;
+
+extern service Console {
+    fn init() -> () = "thorn_cli_init";
+    fn status(row: [u8]) -> () = "thorn_status";
+    fn pulse(enabled: i32) -> () = "thorn_pulse";
+    fn exec(path: std.ffi.CStr, prompt: std.ffi.CStr, args: Vec<str>) -> i32 = "thorn_exec";
+}
+
+layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
+    fn emit(update: thorn.Progress) {
+        let name = if update.version == "" { update.subject.clone() } else { "${update.subject}@${update.version}" }
+        let detail = if update.key == "" { name.clone() } else { "$name ${update.key[0..12]}" }
+        let verbose = env("THORN_VERBOSE") == "1"
+        match update.phase {
+            .Clear => clear_progress(),
+            .Running => Console.pulse(1),
+            .Finished => Console.pulse(0),
+            .Warning => log(detail),
+            .Miss => if verbose { log("cache miss: $detail") },
+            .Check => if color(2) && !verbose { progress("check","$detail  ${update.position}/${update.total}") },
+            .Resolve => if terminal(2) { progress("resolve",detail) },
+            .Fetch => progress("fetch",detail),
+            .Download => progress("download",detail),
+            .Vendor => progress("vendor",detail),
+            .Build => progress("build",detail),
+            .Unpack => progress("unpack",detail),
+            .Compose => progress("compose",detail),
+            .Pack => if terminal(2) { progress("pack",detail) },
+            .Restore => if terminal(2) { progress("restore",detail) },
+            .Restored => if !terminal(2) { log("restored $detail") },
+            .Reuse => {
+                if !terminal(2) { log("reuse $detail") }
+                else if verbose { event(2,"·","2","reuse",detail) }
+            },
+        }
+    }
+}
+
+fn show_result(result: thorn.Build, shell: bool) needs { thorn.Runtime, Console } {
+    if !terminal(2) { return }
+    let reused = result.reused
+    let summary = if result.built == 0 { "cached" } else if reused == 0 { "${result.built} built" } else { "${result.built} built · $reused cached" }
+    let labels: Vec<str> = []
+    for item in result.roots {
+        labels.push(if item.version == "" { item.name.clone() } else { "${item.name}@${item.version}" })
+    }
+    let status = if shell { "shell" } else { "ready" }
+    let note = if shell { "$summary · exit to leave" } else { summary.clone() }
+    event(2,"✓","32",status,"${std.text.join(labels,", ")}  ${ink(color(2),"2",note)}")
+}
+
+fn show_changes(changes: Vec<thorn.Change>, bin: str) needs { thorn.Runtime, Console } {
+    let installing = false
+    for change in changes {
+        let spec = change.current
+        let previous = change.previous
+        let name = change.name
+        if spec != "" {
+            installing = true
+            if !terminal(1) { say("installed $spec") }
+            else if previous == "" { event(1,"+","32","installed",spec) }
+            else if previous == spec { event(1,"·","2","current",spec) }
+            else { event(1,"↔","36","switched","$previous → $spec") }
+        } else if terminal(1) { event(1,"−","33","removed",name) }
+        else { say("uninstalled $name") }
+    }
+    if installing && !env("PATH").split(":").contains(bin) { log("thorn: add $bin to PATH") }
+}
+
+fn show_list(installed: Vec<thorn.Installed>) needs { thorn.Runtime, Console } {
+    if terminal(1) {
+        if installed.len() == 0 {
+            say("No packages installed.\n${ink(color(1),"36","thorn install node@lts")}")
+            return
+        }
+        heading("Installed","~/.local/bin")
+    }
+    for item in installed {
+        if terminal(1) { say("${ink(color(1),"36",pad(item.name,16))}${item.version}") }
+        else if item.version == "" { say(item.name) }
+        else { say("${item.name}@${item.version}") }
+    }
+    if terminal(1) { say("") }
+}
+
+fn show_search(matches: Vec<thorn.Listing>) needs { thorn.Runtime, Console } {
+    let width: u64 = 0
+    for item in matches { if item.name.len > width { width = item.name.len } }
+    if !terminal(1) {
+        for item in matches { say(item.name) }
+        return
+    }
+    let on = color(1)
+    let count = matches.len()
+    if count == 0 { say("No packages found."); return }
+    heading("Packages", if count == 1 { "1 match" } else { "$count matches" })
+    for item in matches {
+        if item.description == "" { say(ink(on,"36",item.name)); continue }
+        say("${ink(on,"36",pad(item.name,width+2))}${item.description}")
+    }
+    say("")
+}
+
+fn show_info(address: str, info: thorn.PackageInfo) needs { thorn.Runtime, Console } {
+    if !terminal(1) { say(std.json.encode(info)); return }
+    let on = color(1)
+    let version = info.version
+    let name = info.name
+    let title = if version == "" { address.clone() } else { "$name@$version" }
+    heading(title,info.description)
+    if info.homepage != "" { say("${ink(on,"36",info.homepage)}\n") }
+    if info.build != "" { say("${ink(on,"2","Build")}     ${info.build}") }
+    say("${ink(on,"2","Install")}   thorn install $address")
+    say("${ink(on,"2","Versions")}  thorn versions $name\n")
+}
+
+fn show_versions(name: str, idx: thorn.Versions, all: bool) needs { thorn.Runtime, Console } {
+    let lines = idx.releases.clone()
+    if idx.indexed {
+        if terminal(1) {
+            let on = color(1)
+            let count = lines.len()
+            heading(name, if count == 1 { "1 release" } else { "$count releases" })
+            let majors: Vec<str> = []
+            for line in lines {
+                let parts = line.split(".")
+                if thorn.numeric(line) && !majors.contains(parts[0]) { majors.push(parts[0].clone()) }
+            }
+            let compact = !all && count > 12
+            let group = compact && majors.len() > 1
+            let seen: Vec<str> = []
+            let shown: u64 = 0
+            let latest = true
+            for alias in idx.aliases { if alias.name == "latest" { latest = false } }
+            for i in 0..count {
+                let parts = lines[i].split(".")
+                let tags: Vec<str> = []
+                if i == 0 && thorn.numeric(lines[i]) && latest { tags.push("latest") }
+                for alias in idx.aliases {
+                    if alias.version == lines[i] { tags.push(alias.name.clone()) }
+                }
+                if compact && tags.len() == 0 {
+                    if group && seen.contains(parts[0]) { continue }
+                    if !group && shown >= 10 { continue }
+                }
+                let major = if group { ink(on,"2",pad("${parts[0]}.x",9)) } else { "" }
+                let release = if tags.len() == 0 { lines[i].clone() } else { pad(lines[i],14) }
+                say("$major$release${ink(on,"36",std.text.join(tags," · "))}")
+                seen.push(parts[0].clone())
+                shown += 1
+            }
+            if count > shown {
+                say("\n${ink(on,"2","${count-shown} more")}  thorn versions $name --all")
+            }
+            say("")
+            return
+        }
+        for alias in idx.aliases { lines.push("${alias.name} -> ${alias.version}") }
+
+    } else if terminal(1) { heading(name,"recipe selectors") }
+    for line in lines { say(line) }
+}

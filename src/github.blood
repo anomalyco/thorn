@@ -1,31 +1,22 @@
 namespace thorn;
 
-/// An explicit opt-in for one private repository. The GitHub CLI owns login;
-/// neither recipes nor the build sandbox ever receive authentication material.
-fn private_repo() -> str needs { std.sys.Env } {
-    let repo = env("THORN_GITHUB_REPO")
-    let parts = repo.split("/")
-    if parts.len() != 2 || !valid_version(parts[0]) || !valid_version(parts[1]) { return "" }
-    repo
-}
-
-fn github_cli(args: Vec<str>) -> str needs { Machine } fails { Problem } {
+fn github_cli(cfg: Config, args: Vec<str>) -> str needs { Machine } fails { Problem } {
     let cmd = std.sys.command("gh")
     for arg in args { std.sys.arg(mut cmd, arg) }
     let out = try { std.sys.Process.run_status(cmd)? } catch {
         _ => fail problem("private GitHub packages require gh on PATH")
     }
     if out.status is .Code { code } && code == 0 { return out.stdout.clone() }
-    fail problem("could not read ${private_repo()} with gh; check gh auth status and repository access")
+    fail problem("could not read ${cfg.options.github_repo} with gh; check gh auth status and repository access")
 }
 
 /// Only the pinned, standalone recipe is needed; do not clone a private source tree.
 fn private_recipe(cfg: Config, repo: str, commit: str, dest: str) needs { Machine } fails { Problem } {
     let cache = "${cfg.home}/git/${sha("github:$repo@$commit")}.js"
     if !exists(cache) {
-        if cfg.offline { fail problem("offline: missing $repo@$commit") }
-        progress("fetch", "$repo/thorn.js")
-        let recipe = github_cli(["api", "--hostname", "github.com", "-H", "Accept: application/vnd.github.raw+json",
+        if cfg.options.offline { fail problem("offline: missing $repo@$commit") }
+        notify(.Fetch, "$repo/thorn.js")
+        let recipe = github_cli(cfg, ["api", "--hostname", "github.com", "-H", "Accept: application/vnd.github.raw+json",
             "repos/$repo/contents/thorn.js?ref=$commit"])?
         write("$dest.js", recipe)?
         move_to("$dest.js", cache)?
@@ -35,16 +26,16 @@ fn private_recipe(cfg: Config, repo: str, commit: str, dest: str) needs { Machin
 }
 
 /// Allow only exact release assets and tagged source archives for the selected repo.
-fn private_asset(url: str, dest: str) -> bool needs { Machine } fails { Problem } {
-    let repo = private_repo()
+fn private_asset(cfg: Config, url: str, dest: str) -> bool needs { Machine } fails { Problem } {
+    let repo = cfg.options.github_repo
     if repo == "" { return false }
     let archive = "https://github.com/$repo/archive/refs/tags/"
     let suffix = ".tar.gz"
     if url.starts_with(archive) && url.ends_with(suffix) {
         let tag = url[archive.len..url.len - suffix.len].clone()
         if !valid_version(tag) { fail problem("expected a release tag for $repo") }
-        progress("download", "$tag.tar.gz")
-        let _ = github_cli(["release", "download", tag, "--repo", "github.com/$repo",
+        notify(.Download, "$tag.tar.gz")
+        let _ = github_cli(cfg, ["release", "download", tag, "--repo", "github.com/$repo",
             "--archive", "tar.gz", "--output", dest.clone()])?
         return true
     }
@@ -54,8 +45,8 @@ fn private_asset(url: str, dest: str) -> bool needs { Machine } fails { Problem 
     if parts.len() != 2 || !valid_version(parts[0]) || !valid_version(parts[1]) {
         fail problem("expected a release tag and asset filename for $repo")
     }
-    progress("download", parts[1])
-    let _ = github_cli(["release", "download", parts[0].clone(), "--repo", "github.com/$repo",
+    notify(.Download, parts[1])
+    let _ = github_cli(cfg, ["release", "download", parts[0].clone(), "--repo", "github.com/$repo",
         "--pattern", parts[1].clone(), "--output", dest.clone()])?
     true
 }

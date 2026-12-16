@@ -60,42 +60,37 @@ fn add_record(mut cache: Cache, dir: str, path: str, expected: str) needs { Mach
     let identity = load_identity(path)?
     for d in identity.inputs { add_record(mut cache, dir, "${parent(path)}/${d.id}", d.digest)? }
     let stage = "$dir/.pack-${casket.Native.random()}"
-    if terminal(2) { progress("pack", id[65..id.len]) }
+    notify(.Pack, id[65..id.len])
     let blob = Sys.pack(c(canonical(path))?, c(stage)?) ?? fail problem(Sys.error() ?? "pack failed")
     move_to(stage, "$dir/$blob.tar.zst")?
     cache.records.push(Record { id, blob, digest: sum, identity })
 }
 
-fn pack(cfg: Config, dir: str, outputs: Vec<str>) needs { Machine } fails { Problem } {
+fn pack(dir: str, outputs: Vec<str>) -> CacheResult needs { Machine } fails { Problem } {
     mkdir(dir)?
     let cache = Cache { version: 3, records: [] }
     for path in outputs { add_record(mut cache, dir, parent(parent(path)), "")? }
-    clear_progress()
+    notify(.Clear, "")
     let body = std.json.encode(cache)
     let sum = sha(body)
     write("$dir/$sum.json", body)?
-    if terminal(1) {
-        let count = cache.records.len()
-        let size = if count == 1 { "1 entry" } else { "$count entries" }
-        event(1,"✓","32","packed","$size in $dir")
-    }
-    say(sum)
+    CacheResult { digest: sum, total: cache.records.len(), added: cache.records.len() }
 }
 
-fn cache_file(root: str, tmp: str, dir: str, hash: str, ext: str) -> str needs { Machine } fails { Problem } {
+fn cache_file(cfg: Config, dir: str, hash: str, ext: str) -> str needs { Machine } fails { Problem } {
     if !valid_hash(hash) { fail problem("expected a SHA-256 digest") }
     let path = "$dir/$hash.$ext"
     if dir.starts_with("https://") {
-        if env("THORN_OFFLINE") == "1" { fail problem("offline: missing $path") }
-        ok(Sys.download(c(path)?, c("$tmp/download")?, c("$root/ca.pem")?))?
-        path = "$tmp/download"
+        if cfg.options.offline { fail problem("offline: missing $path") }
+        ok(Sys.download(c(path)?, c("${cfg.tmp}/download")?, c("${cfg.root}/ca.pem")?))?
+        path = "${cfg.tmp}/download"
     }
     if file_hash(path)? != hash { fail problem("cache digest mismatch: $path") }
     path
 }
 
-fn restore(home: str, tmp: str, root: str, dir: str, hash: str) needs { Machine } fails { Problem } {
-    let body = read(cache_file(root, tmp, dir, hash, "json")?)?
+fn restore(cfg: Config, dir: str, hash: str) -> CacheResult needs { Machine } fails { Problem } {
+    let body = read(cache_file(cfg, dir, hash, "json")?)?
     let cache = try { std.json.decode<Cache>(body)? } catch { _ => fail problem("invalid cache index") }
     if cache.version != 3 || cache.records.len() == 0 { fail problem("incompatible cache index") }
     let count: u64 = 0
@@ -114,19 +109,19 @@ fn restore(home: str, tmp: str, root: str, dir: str, hash: str) needs { Machine 
             }
             if !found { fail problem("missing or mismatched dependency: ${dep.id}") }
         }
-        let path = "$home/store/$id"
+        let path = "${cfg.home}/store/$id"
         if exists(path) {
             if verify(path)? != item.digest { fail problem("conflicting cache record: $id") }
             continue
         }
-        if terminal(2) { progress("restore", id[65..id.len]) }
-        let blob = cache_file(root, tmp, dir, item.blob, "tar.zst")?
-        import_record("$tmp/new", path, blob, item.identity, item.digest, false)?
+        notify(.Restore, id[65..id.len])
+        let blob = cache_file(cfg, dir, item.blob, "tar.zst")?
+        import_record("${cfg.tmp}/new", path, blob, item.identity, item.digest, false)?
         count += 1
-        if !terminal(2) { log("restored $id") }
+        notify(.Restored, id)
     }
-    clear_progress()
-    if terminal(2) { event(2,"✓","32","restored","$count new · ${cache.records.len()-count} cached") }
+    notify(.Clear, "")
+    CacheResult { digest: hash.clone(), total: cache.records.len(), added: count }
 }
 
 // Metadata is exactly blob SHA-256 || canonical tree SHA-256 || Ed25519 signature,

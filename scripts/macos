@@ -24,9 +24,9 @@ link_macos() {
   local ir=${THORN_MACOS_IR:-"$stage/ir"}
   if [[ -z ${THORN_MACOS_IR:-} ]]; then
     prepare
-    "$blood" build thorn.main --target aarch64-apple-darwin --emit-ir -o "$ir"
+    "$blood" build thorn_cli.main --target aarch64-apple-darwin --emit-ir -o "$ir"
   fi
-  grep -qx 'entry: thorn.main' "$ir/MANIFEST.txt"
+  grep -qx 'entry: thorn_cli.main' "$ir/MANIFEST.txt"
   grep -qx 'target: aarch64-apple-darwin' "$ir/MANIFEST.txt"
   CC="$PWD/scripts/link" sh "$ir/bootstrap.sh"
   otool -L "$ir/blood0"

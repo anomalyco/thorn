@@ -2,15 +2,9 @@ namespace thorn;
 
 fn commit_id(s: str) -> bool { s.len == 40 && valid_hash("${s}000000000000000000000000") }
 
-/// Honor explicit Git URL rewrites (including local mirrors used by offline tests).
-fn mirror(repo: str) -> str needs { std.sys.Env } {
-    let count = std.text.parse_u64(env("GIT_CONFIG_COUNT")) ?? 0
-    for i in 0..count {
-        let k = env("GIT_CONFIG_KEY_$i")
-        let v = env("GIT_CONFIG_VALUE_$i")
-        if k.starts_with("url.") && k.ends_with(".insteadOf") && v != "" && repo.starts_with(v) {
-            return "${k[4..k.len-10]}${repo[v.len..repo.len]}"
-        }
+fn mirror(cfg: Config, repo: str) -> str {
+    for rule in cfg.options.mirrors {
+        if repo.starts_with(rule.prefix) { return "${rule.replacement}${repo[rule.prefix.len..repo.len]}" }
     }
     repo.clone()
 }
@@ -40,12 +34,12 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
     if known is .Null && !refresh && !source && owner != "root" && kind(upstream) == std.sys.FileKind.File {
         known = field(field(json(upstream)?, "imports"), "root:$address")
     }
-    if known is .Null && cfg.mode != "lock" && cfg.mode != "update" && !cfg.transient && kind_name != "delegate" {
+    if known is .Null && cfg.pins is .Read && !cfg.transient && kind_name != "delegate" {
         fail problem("unlocked import $address; run thorn lock")
     }
     let raw = if spec.contains("://") { spec.clone() } else { "https://$spec" }
     if owner != "root" && raw.starts_with("file:") { fail problem("transitive local git repository not allowed") }
-    let repo = mirror(raw)
+    let repo = mirror(cfg, raw)
     if !repo.starts_with("https://") && !repo.starts_with("file:///") { fail problem("unsupported repository: $repo") }
     if ref.starts_with("tag:") { ref = "refs/tags/${ref[4..ref.len]}" }
     else if ref.starts_with("branch:") { ref = "refs/heads/${ref[7..ref.len]}" }
@@ -61,12 +55,13 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
     let base = "${cfg.home}/git"
     let tmp = "${cfg.tmp}/git-${casket.Native.random()}"
     let db = "$base/${sha(repo)}.git"
-    let private = private_repo()
+    let private = cfg.options.github_repo
     let got = if kind_name == "delegate" && private != "" && repo == "https://github.com/$private" && commit_id(ref) {
         private_recipe(cfg, private, ref, tmp)?
         "$ref $ref"
     } else {
-        Sys.git(c(repo)?, c(ref)?, c(db)?, c(tmp)?, c"", c("${cfg.root}/ca.pem")?, if cfg.offline { 1 } else { 0 }) ?? fail problem(Sys.error() ?? "git export failed")
+        if !commit_id(ref) && !cfg.options.offline { notify(.Fetch, repo) }
+        Sys.git(c(repo)?, c(ref)?, c(db)?, c(tmp)?, c"", c("${cfg.root}/ca.pem")?, if cfg.options.offline { 1 } else { 0 }) ?? fail problem(Sys.error() ?? "git export failed")
     }
     let rev = got[0..40].clone()
     let selected = if want != "" { prop(known, "ref") } else { got[41..got.len].clone() }
@@ -83,7 +78,7 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
         if digest(root)? != tree { fail problem("cached module differs from pin: $address") }
         remove(tmp)?
     } else { move_to(tmp, root)? }
-    if cfg.mode == "lock" || cfg.mode == "update" {
+    if !(cfg.pins is .Read) {
         let data = set(set(set(object(), "commit", text(rev)), "tree", text(tree)), "ref", text(selected))
         record(cfg, "imports", key, data)?
     }

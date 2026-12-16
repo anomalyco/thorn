@@ -1,8 +1,10 @@
 namespace thorn;
 
 /// Only registry update follows HEAD. Readers consume one verified local snapshot.
-fn registry_path(home: str, root: str) -> str needs { Machine } fails { Problem } {
-    if std.sys.Env.var("THORN_REGISTRY") is .Some { value } { return value.clone() }
+fn registry_path(cfg: Config) -> str needs { Machine } fails { Problem } {
+    if cfg.options.registry != "" { return cfg.options.registry.clone() }
+    let home = cfg.home
+    let root = cfg.root
     let base = "$home/registry"
     if !exists(base) { return "$root/registry" }
     let tree = "$base/tree"
@@ -21,11 +23,11 @@ fn registry_revision(cfg: Config) -> Option<str> needs { Machine } fails { Probl
     .None
 }
 
-fn registry_source() -> str needs { Machine } fails { Problem } {
-    let url = mirror(std.sys.Env.var("THORN_REGISTRY_URL") ?? "https://github.com/anomalyco/thorn-packages.git")
+fn registry_source(cfg: Config) -> str needs { Machine } fails { Problem } {
+    let url = mirror(cfg, cfg.options.registry_url)
     if url.starts_with("/") { return "file://$url" }
     if !url.starts_with("file:///") && !url.starts_with("https://") {
-        fail problem("expected an HTTPS URL or absolute Git checkout path in THORN_REGISTRY_URL")
+        fail problem("expected an HTTPS URL or absolute Git checkout path for the registry URL")
     }
     url
 }
@@ -34,9 +36,9 @@ fn registry_source() -> str needs { Machine } fails { Problem } {
 fn registry_export(cfg: Config, revision: str, name: str, tree: str) needs { Machine } fails { Problem } {
     if !commit_id(revision) { fail problem("invalid registry revision") }
     let local = exists("${cfg.registry}/.git")
-    let repo = if local { cfg.registry.clone() } else { registry_source()? }
+    let repo = if local { cfg.registry.clone() } else { registry_source(cfg)? }
     let db = if local { "" } else { "${cfg.home}/git/${sha(repo)}.git" }
-    let _ = Sys.git(c(repo)?, c(revision)?, c(db)?, c(tree)?, c(name)?, c("${cfg.root}/ca.pem")?, if cfg.offline { 1 } else { 0 }) ?? fail problem("missing registry revision $revision")
+    let _ = Sys.git(c(repo)?, c(revision)?, c(db)?, c(tree)?, c(name)?, c("${cfg.root}/ca.pem")?, if cfg.options.offline { 1 } else { 0 }) ?? fail problem("missing registry revision $revision")
 }
 
 /// Mirror build.sh's runtime allowlist. Never follow a link out of the Git export.
@@ -88,15 +90,16 @@ fn registry_snapshot(src: str, tree: str) needs { Machine } fails { Problem } {
     if count == 0 { fail problem("empty registry index") }
 }
 
-fn registry_update(home: str, tmp: str, root: str, args: Vec<str>) needs { Machine } fails { Problem } {
-    if args.len() != 1 || args[0] != "update" { fail problem("usage: thorn registry update") }
-    if std.sys.Env.var("THORN_REGISTRY") is .Some { .. } {
-        fail problem("THORN_REGISTRY selects a checkout; update it directly or unset THORN_REGISTRY")
-    }
-    let repo = registry_source()?
+fn registry_update(cfg: Config) -> str needs { Machine } fails { Problem } {
+    if cfg.options.registry != "" { fail problem("the registry is a local checkout; update it directly") }
+    let home = cfg.home
+    let root = cfg.root
+    let tmp = cfg.tmp
+    let repo = registry_source(cfg)?
     let db = "$home/git/${sha(repo)}.git"
     let src = "$tmp/checkout"
-    let offline = env("THORN_OFFLINE") == "1"
+    let offline = cfg.options.offline
+    notify(.Fetch, repo)
     let got = Sys.git(c(repo)?, c"HEAD", c(db)?, c(src)?, c"", c("$root/ca.pem")?, if offline { 1 } else { 0 }) ?? fail problem(Sys.error() ?? "registry fetch failed")
     let revision = got[0..40].clone()
     let stage = "$tmp/registry"
@@ -108,5 +111,6 @@ fn registry_update(home: str, tmp: str, root: str, args: Vec<str>) needs { Machi
     let base = "$home/registry"
     if exists(base) { ok(Sys.exchange(c(stage)?, c(base)?))? }
     else { move_to(stage, base)? }
-    event(1, "✓", "32", "registry", revision)
+    notify(.Clear, "")
+    revision
 }

@@ -1,0 +1,54 @@
+namespace thorn;
+
+fn step_event(phase: Phase, step: Step, key: str, position: u64, total: u64) needs { Events } {
+    Events.emit(Progress { phase, subject: step.action.name.clone(), version: step.version.clone(), key: key.clone(), position, total })
+}
+fn notify(phase: Phase, subject: str) needs { Events } {
+    Events.emit(Progress { phase, subject: subject.clone() })
+}
+
+copy enum Pins { Read, Write, Update }
+struct Config {
+    options: Options
+    root: str
+    home: str
+    tmp: str
+    platform: str
+    registry: str
+    only: str = ""
+    pins: Pins = .Read
+    locked: bool = false
+    transient: bool = false
+    full: bool = false
+}
+
+// Hold the store lock for an operation, not the lifetime of an Engine.
+// Even a failed operation releases it and discards its temporary tree.
+struct Session { fd: i32, cfg: Config }
+fn begin(engine: Engine) -> Session needs { Machine } fails { Problem } {
+    let opts = engine.options
+    let home = opts.home
+    let fd = Sys.lock(c("$home/lock")?)
+    ok(fd)?
+    let ready = false
+    let tmp = ""
+    defer {
+        if !ready {
+            if tmp != "" { clean(tmp) }
+            casket.close_fd(fd)
+        }
+    }
+    tmp = temp(home)?
+    let root = runtime(home, tmp)?
+    let cfg = Config {
+        home: home.clone(), options: opts.clone(), tmp: tmp.clone(), root,
+        registry: "", platform: if std.os.linux() { "linux-amd64" } else { "darwin-arm64" },
+    }
+    ready = true
+    Session { fd, cfg }
+}
+
+fn finish(run: Session) needs { Machine } {
+    clean(run.cfg.tmp)
+    casket.close_fd(run.fd)
+}

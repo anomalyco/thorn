@@ -47,7 +47,7 @@ fn vendor_bun(cfg: Config, a: Action, work: str, refs: Vec<str>) needs { Machine
     let lock = "$work/src/bun.lock"
     let cache = "$work/src/.thorn-bun"
     if kind(lock) != std.sys.FileKind.File || exists(cache) { fail problem("expected bun.lock and no .thorn-bun directory") }
-    progress("vendor", "Bun dependencies")
+    notify(.Vendor, "Bun dependencies")
     // The resolver sees only the lockfile, never the host or project hooks.
     let dir = "$work/resolve"
     mkdir("$dir/src")?
@@ -58,7 +58,7 @@ fn vendor_bun(cfg: Config, a: Action, work: str, refs: Vec<str>) needs { Machine
     resolver.outputs = ["out"]
     resolver.env = [Binding { name: "ROOTS", value: Arg { text: std.json.encode(a.workspaces) } }]
     let spec = job(cfg, resolver, dir, refs, "/thorn/dependencies", "$dir/src")?
-    sandbox(spec, dir)?
+    sandbox(cfg, spec, dir)?
     let result = "$dir/result/output_out/packages.json"
     if kind(result) != std.sys.FileKind.File { fail problem("missing Bun dependency list") }
     let packages = std.json.decode<Vec<BunPackage>>(read(result)?) ?? fail problem("invalid Bun dependency list")

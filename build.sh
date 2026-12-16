@@ -22,16 +22,19 @@ checkout() {
   fi
   git -C "$local_repo" archive "$pin" "$@"
 }
-prepare() {
+deps() {
   checkout psychoscript 792cf61ad96db5a7bfc3074b80e8f5ce043b7b0d "${PSYCHOSCRIPT_REPO:-../psychoscript}" blood/psychoscript | tar xf - --strip-components=1
   ./psychoscript/deps.sh
   mkdir -p pkg/casket
   checkout casket 2dc1267975c26dcd78a2da62bdadfa6eb940063d ../casket lib | tar xf - -C pkg/casket --strip-components=1
+}
+prepare() {
+  deps
   "$blood" load .
 }
 if [[ ${1:-} == --emit-macos-ir ]]; then
   prepare
-  exec "$blood" build thorn.main --target aarch64-apple-darwin --emit-ir -o "${2:?expected IR directory}"
+  exec "$blood" build thorn_cli.main --target aarch64-apple-darwin --emit-ir -o "${2:?expected IR directory}"
 fi
 
 if [[ ! -e .cache/native/ready || scripts/native -nt .cache/native/ready || scripts/native.lock -nt .cache/native/ready ]];then scripts/native;fi
@@ -80,8 +83,30 @@ if [[ $host == 'Darwin arm64' ]]; then
   export THORN_LIB=$PWD/.cache/native/usr/lib
   cflags+=(-I"$THORN_OPT/openssl@3/include")
 fi
-"$THORN_CC" "${cflags[@]}" -DTHORN_VERSION=\"$(<VERSION)\" -DTHORN_ASSETS=\"$("${sha[@]}" .cache/runtime.tgz |cut -d' ' -f1)\" -c native/host.c -o .cache/host.o
+host_obj=.cache/host.o
+if [[ ${1:-} == --library ]]; then host_obj=.cache/library.o; else cflags+=(-DTHORN_CLI);fi
+"$THORN_CC" "${cflags[@]}" -DTHORN_VERSION=\"$(<VERSION)\" -DTHORN_ASSETS=\"$("${sha[@]}" .cache/runtime.tgz |cut -d' ' -f1)\" -c native/host.c -o "$host_obj"
 "$THORN_CC" -c native/assets.S -o .cache/assets.o
+# A local SDK for other Blood workspaces. Do not ship the compiler inputs.
+if [[ ${1:-} == --library ]]; then
+  [[ $# == 2 && ! -e $2 ]] || { echo "expected a new SDK directory" >&2; exit 1; }
+  deps
+  mkdir -p "$2"
+  sdk=$(cd "$2" && pwd)
+  mkdir -p "$sdk/.cache/link" "$sdk/lib"
+  cp -R src pkg psychoscript "$sdk/"
+  # Regex's batch hints are relative to its original workspace root.
+  sed '/^    batches: \[/,/^    \]/d' pkg/regex/package.blood > "$sdk/pkg/regex/package.blood"
+  cp .cache/assets.o "$sdk/.cache/"
+  cp "$host_obj" "$sdk/.cache/host.o"
+  cp scripts/{link,build-app} "$sdk/"
+  cp "$THORN_LIB"/lib{git2,curl,archive}.a "$sdk/lib/"
+  if [[ $host == 'Linux x86_64' ]]; then
+    cp "$THORN_LIB"/lib{ssl,crypto,z,lzma,zstd,bz2}.a "$sdk/lib/"
+    for cc in clang clang-{16..26};do ln -s "../../link" "$sdk/.cache/link/$cc";done
+  fi
+  exit
+fi
 if [[ $host == 'Darwin arm64' ]]; then
   link_macos
   exit
@@ -89,5 +114,5 @@ fi
 # Blood probes a versioned clang for linking. Use the driver for the final static link.
 for cc in clang clang-{16..26};do ln -sf "$PWD/scripts/link" ".cache/link/$cc";done
 prepare
-PATH="$PWD/.cache/link:$PATH" B2_DIRECT_LD=0 "$blood" build thorn.main -o bin/thorn
+PATH="$PWD/.cache/link:$PATH" B2_DIRECT_LD=0 "$blood" build thorn_cli.main -o bin/thorn
 if readelf -l bin/thorn | grep -q INTERP; then echo 'expected a static executable' >&2;exit 1;fi

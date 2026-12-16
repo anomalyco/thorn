@@ -1,8 +1,5 @@
 namespace thorn;
 
-fn env(key: str) -> str needs { std.sys.Env } { std.sys.Env.var(key) ?? "" }
-fn say(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("$text\n") }
-fn log(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
 fn kind(path: str) -> std.sys.FileKind needs { std.sys.Fs } {
     try { std.sys.Fs.stat(path)?.kind } catch { _ => std.sys.FileKind.Other }
@@ -40,7 +37,7 @@ fn leaf(path: str) -> str {
 
 fn remove(path: str) needs { Machine } fails { Problem } { ok(Sys.remove(c(path)?))? }
 fn clean(path: str) needs { Machine } {
-    try { remove(path)? } catch { Problem { message } => log(message) }
+    try { remove(path)? } catch { Problem { message, .. } => notify(.Warning, message) }
 }
 
 fn copy(src: str, dst: str) needs { Machine } fails { Problem } { ok(Sys.copy(c(src)?, c(dst)?))? }
@@ -108,8 +105,32 @@ fn module_scope(cfg: Config, path: str) -> str {
 }
 
 fn updating(cfg: Config, address: str) -> bool needs { std.sys.Fs } fails { Problem } {
-    if cfg.mode != "update" { return false }
+    if !(cfg.pins is .Update) { return false }
     if cfg.only != "" && cfg.only != address && cfg.only != address.split("@")[0] { return false }
     write("${cfg.tmp}/updated", "")?
     true
+}
+
+fn read(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    try { std.sys.Fs.read_text(path)? } catch { _ => fail problem("cannot read $path") }
+}
+
+fn write(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
+    try { std.sys.Fs.write(path, std.bytes.of_str(text))? } catch { _ => fail problem("cannot write $path") }
+}
+
+fn parent(path: str) -> str {
+    let end: u64 = 0
+    for i in 0..path.len { if path.byte(i) == '/' { end = i } }
+    if end == 0 { return "." }
+    path[0..end].clone()
+}
+
+fn sha(text: str) -> str { std.enc.hex_32(std.crypto.sha256(text)) }
+
+// The public keys are pinned separately for cache and release signatures.
+fn signed_by(pin: str, message: str, signature: [u8]) -> bool {
+    let key: [u8; 32] = [0u8; 32]
+    let size = std.enc.hex_decode(pin, mut key) ?? { return false }
+    size == 32 && std.crypto.ed25519_verify_bytes(key, message, signature) is .Valid
 }

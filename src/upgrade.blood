@@ -47,9 +47,10 @@ fn upgrade_file(t: UpgradeTarget, dst: str, ca: str) needs { Machine, UpgradeSys
     if size != t.size || file_hash(dst)? != t.sha256 { fail problem("wrong size or checksum: ${leaf(t.url)}") }
 }
 
-fn upgrade(args: Vec<str>) needs { Machine, UpgradeSys } fails { Problem } {
-    if args.len() != 0 { fail problem("expected no arguments; try thorn help upgrade") }
-    if env("THORN_OFFLINE") == "1" { fail problem("offline: cannot check Thorn releases") }
+pub enum Upgrade { Current { version: str }, Deferred { version: str }, Updated { version: str } }
+
+pub fn upgrade(offline: bool) -> Upgrade needs { Machine, UpgradeSys } fails { Problem } {
+    if offline { fail problem("offline: cannot check Thorn releases") }
     let exe = absolute(Sys.self_path() ?? fail problem("missing executable path"))?
     if exe.contains("/node_modules/") { fail problem("managed by npm; upgrade @anomaly/thorn with your package manager") }
     if exe.contains("/Cellar/") { fail problem("managed by Homebrew; run brew upgrade anomalyco/tap/thorn") }
@@ -71,7 +72,7 @@ fn upgrade(args: Vec<str>) needs { Machine, UpgradeSys } fails { Problem } {
     upgrade_direct(exe, root, tmp)?
 }
 
-fn upgrade_direct(exe: str, root: str, tmp: str) needs { Machine, UpgradeSys } fails { Problem } {
+fn upgrade_direct(exe: str, root: str, tmp: str) -> Upgrade needs { Machine, UpgradeSys } fails { Problem } {
     unpack("", "$tmp/runtime", "")?
     let ca = "$tmp/runtime/ca.pem"
     release_get("/release/thorn/cli/stable.json", "$tmp/manifest", ca, 1048576)?
@@ -85,7 +86,7 @@ fn upgrade_direct(exe: str, root: str, tmp: str) needs { Machine, UpgradeSys } f
     let platform = if std.os.linux() { "linux-x64" } else { "macos-arm64" }
     let target = upgrade_target(r, platform)?
     // Anomaly Release follows channel state, including rollbacks and same-version rebuilds.
-    if file_hash(exe)? == target.sha256 { say("thorn ${r.version} is up to date"); return }
+    if file_hash(exe)? == target.sha256 { return Upgrade.Current { version: r.version.clone() } }
     if !r.required && r.rollout_percent < 100 {
         let path = "$root/.rollout"
         if !exists(path) {
@@ -94,7 +95,7 @@ fn upgrade_direct(exe: str, root: str, tmp: str) needs { Machine, UpgradeSys } f
         }
         let bucket = std.text.parse_u64(read(path)?) ?? 100u64
         if bucket >= 100 { fail problem("invalid Thorn rollout bucket") }
-        if bucket >= r.rollout_percent { say("thorn ${r.version} is not yet available for this install"); return }
+        if bucket >= r.rollout_percent { return Upgrade.Deferred { version: r.version.clone() } }
     }
     let sig = upgrade_target(r, "$platform-sig")?
     if sig.size != 64 { fail problem("invalid Thorn signature size") }
@@ -115,5 +116,5 @@ fn upgrade_direct(exe: str, root: str, tmp: str) needs { Machine, UpgradeSys } f
     let success = match out.status { .Code { code } => code == 0, _ => false }
     if !success || out.stdout.trim() != "thorn ${r.version}" { fail problem("downloaded Thorn failed its version check") }
     move_to(next, exe)?
-    say("thorn upgraded to ${r.version}")
+    Upgrade.Updated { version: r.version.clone() }
 }

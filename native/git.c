@@ -111,8 +111,6 @@ const char *thorn_git(const char *url, const char *ref, const char *objects, con
                 fail("offline: missing %s", url);
                 goto done;
             }
-            thorn_status(NULL, 0);
-            fprintf(stderr, "↓  fetch      %s\n", url);
             git_libgit2_opts(GIT_OPT_SET_SSL_CERT_LOCATIONS, ca, NULL);
             if (git_remote_create_anonymous(&remote, repo, url) ||
                 git_remote_connect(remote, GIT_DIRECTION_FETCH, NULL, NULL, NULL)) {

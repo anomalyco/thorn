@@ -1,0 +1,104 @@
+# Embed Thorn in a Blood application
+
+The [`thorn` package](src/api.blood) owns package operations. The [CLI](cli)
+is one consumer. Your program can use the same engine without a Thorn executable,
+a shell command, or a parser for CLI output.
+
+## Build the example
+
+Use the [maintainer build dependencies](README.md#working-on-thorn), including
+Blood 0.0.2 and access to the pinned regex source. From the Thorn checkout:
+
+```sh
+mkdir -p .cache
+work=$(mktemp -d "$PWD/.cache/consumer.XXXXXXXX")
+cp -R examples/embed/{app,workspace.blood} "$work/"
+./build.sh --library "$work/thorn"
+cd "$work"
+./thorn/build-app demo.main demo
+env -i PATH=/empty ./demo "$PWD/data"
+```
+
+This compiles the app, Thorn and its dependencies together. The local SDK
+contains Blood packages, native objects, the embedded registry and runtime,
+and a link driver. There's no CLI entry point or CLI adapter in it. Keep that
+directory local: it includes private build inputs. Distribute the application
+with the applicable [third-party notices](THIRD_PARTY.md), not the SDK.
+
+To use your own workspace, include `thorn/src`, `thorn/psychoscript` and
+`thorn/pkg/*` as members; declare the `thorn` dependency with the capabilities
+in [the example manifest](examples/embed/app/package.blood). Build on the
+target platform. The Mac link step also uses the installed Homebrew libraries
+listed in [MACOS.md](MACOS.md).
+
+## Host contract
+
+[The example](examples/embed/app/main.blood) is a complete program. Its
+application logic looks like this:
+
+```blood
+let engine = thorn.open(thorn.Options {
+    home: "$dir/store", bin: "$dir/bin", offline: true,
+})?
+let target = thorn.Target { packages: ["hello"], directory: dir.clone() }
+let plan = engine.plan(target)?
+let build = engine.build(target)?
+let changes = engine.install(target.packages)?
+let env = engine.environment(target)?
+let child = env.run(["hello"])?
+```
+
+- Provide `thorn.Native`, `std.mem.Arena` and `thorn.Silent` in the entry
+  point. Functions using the engine declare `needs { thorn.Machine } fails
+  { thorn.Problem }`. To receive progress, replace `thorn.Silent` with your
+  own `thorn.Events` layer. See [the independent host test](tests/embedding/main.blood).
+- Call `if thorn.helper() is .Some { value } { return value }` before app
+  initialization. Casket starts a fresh copy of the host to enter the sandbox.
+  Only this child redirects its streams to the build log. A host that cannot
+  re-enter its main function can set `Options.helper` to the absolute path
+  of a dedicated executable implementing the same hook.
+- `home` is an absolute data directory. `bin` is required only for profile
+  changes. Use a consistent `bin` for each store. `registry` selects a local
+  checkout; otherwise `refresh()` fetches `registry_url` and the embedded
+  snapshot works before the first refresh. `mirrors`, `github_repo`, `offline`
+  and `cache` are explicit options. Only the CLI interprets `THORN_*`.
+- `Target` accepts package names or a recipe path. `directory` defaults to
+  the current directory; it selects the lockfile location for named requests
+  and resolves relative recipe paths. For file targets, the lock lives beside
+  the recipe. An empty target discovers `project.js`, `thorn.js` or `package.js`.
+  `install` resolves package names independently of the current project's lock.
+- An engine is a configuration handle. Each operation acquires and releases
+  the store lock, including on errors. Don't call back into the same store from
+  a progress handler. Use `lock` to pin inputs across operations; a `Plan` is
+  an inspection result, not an executable snapshot.
+- The default is serial, with the caller owning signal handling. Linux
+  `jobs > 1` is for single-threaded hosts: worker processes fork, so their
+  progress callbacks run in the workers. Use `jobs: 1` for in-memory event
+  collection. Darwin always schedules serially. The CLI opts into signal
+  cancellation and parallelism explicitly.
+
+## Operations
+
+| Call | Result |
+| --- | --- |
+| `search(term)`, `info(address)`, `versions(name)` | Listings, selected recipe or delegation, releases and aliases |
+| `refresh()` | Registry commit |
+| `plan(target)`, `plan.why(name)` | Typed steps and roots, paths to a dependency |
+| `build(target)` | All named outputs, one primary output per root, built and reused counts |
+| `environment(target)` | Build and ordered executable directories, including runtime tools |
+| `install(names)`, `sync(target)`, `uninstall(names)` | Profile changes with previous and current selections |
+| `list()`, `rollback()` | Installed names, versions and output paths; restore the previous profile |
+| `lock(target)`, `update(target, only)` | Lockfile path, change status and version changes; `""` updates all |
+| `pack(target, directory)`, `restore(location, digest)` | Index digest and record counts |
+| `gc(apply)` | Unused record IDs; `false` previews, `true` removes |
+
+`Environment.run(args)` returns captured `std.sys.Output` including the
+child's exit status, with only the prepared `PATH` in its environment.
+Use `Environment.command(args)` to customize a `std.sys.Command` instead.
+Interactive shell and process replacement are CLI decisions.
+
+A `thorn.Problem` contains a message and, when available, the failing step,
+exit code and tail of the build log. Callers decide what to display or retry.
+The optional `thorn.upgrade(offline)` operation requires `thorn.UpgradeSys`
+and is specific to a receipted direct installation of the Thorn executable.
+It never updates an ordinary embedding host.

@@ -1,0 +1,28 @@
+namespace demo;
+
+// A normal host with its own entry point, arguments, output and error policy.
+fn main() -> u8 {
+    provide { thorn.Native, std.mem.Arena, thorn.Silent } {
+        if thorn.helper() is .Some { value } { return value }
+        try {
+            let dir = std.sys.Env.arg(0) ?? fail thorn.problem("expected an absolute directory")
+            run(dir)?
+            0u8
+        } catch {
+            thorn.Problem { message, .. } => { std.sys.Stdio.eprintln(message); 1u8 },
+        }
+    }
+}
+
+fn run(dir: str) needs { thorn.Machine } fails { thorn.Problem } {
+    let engine = thorn.open(thorn.Options {
+        home: "$dir/store", bin: "$dir/bin", offline: true,
+    })?
+    let target = thorn.Target { packages: ["hello"], directory: dir.clone() }
+    let plan = engine.plan(target)?
+    let build = engine.build(target)?
+    let changes = engine.install(target.packages)?
+    let env = engine.environment(target)?
+    let child = env.run(["hello"])?
+    let _ = try std.sys.Stdio.write_out("steps: ${plan.steps.len()}, ${build.built} built, ${changes[0].current}: ${child.stdout}")
+}

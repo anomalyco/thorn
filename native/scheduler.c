@@ -1,10 +1,10 @@
-// The CLI is single-threaded. Fork before entering build_step so Casket's
-// signal mask, build log descriptors and native library state are per worker.
+// Parallelism is opt-in for single-threaded hosts. Each scheduling thread
+// tracks only the children it launched.
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
 
-static struct {
+static _Thread_local struct {
     pid_t pid;
     uint64_t step;
 } workers[16];
@@ -30,22 +30,22 @@ int thorn_worker(uint64_t step) {
     return 1;
 }
 
-// Only workers are direct children of the driver. A result file alone is
-// insufficient: a crash during the write must never release a dependent.
+// Never reap the host's unrelated children.
 int64_t thorn_finished(void) {
-    int status;
-    pid_t pid;
-    do pid = waitpid(-1, &status, 0); while (pid < 0 && errno == EINTR);
-    if (pid < 0) return fail("waiting for build: %s", strerror(errno));
-    for (size_t i = 0; i < 16; i++) {
-        if (workers[i].pid != pid) continue;
-        workers[i].pid = 0;
-        if (WIFSIGNALED(status))
-            return fail("build worker killed by signal %d", WTERMSIG(status));
-        if (!WIFEXITED(status) || WEXITSTATUS(status)) return fail("build worker failed");
-        return workers[i].step;
+    for (;;) {
+        int status;
+        for (size_t i = 0; i < 16; i++) {
+            if (!workers[i].pid) continue;
+            pid_t pid = waitpid(workers[i].pid, &status, WNOHANG);
+            if (!pid || (pid < 0 && errno == EINTR)) continue;
+            if (pid < 0) return fail("waiting for build: %s", strerror(errno));
+            workers[i].pid = 0;
+            if (WIFSIGNALED(status)) return fail("build worker killed by signal %d", WTERMSIG(status));
+            if (!WIFEXITED(status) || WEXITSTATUS(status)) return fail("build worker failed");
+            return workers[i].step;
+        }
+        usleep(5000);
     }
-    return fail("unexpected child process");
 }
 
 void thorn_drain(void) {

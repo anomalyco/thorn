@@ -1,0 +1,1 @@
+Workspace { members: ["app", "thorn/src", "thorn/pkg/*", "thorn/psychoscript"] }

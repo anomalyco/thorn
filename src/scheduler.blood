@@ -15,15 +15,16 @@ fn build_git(cfg: Config, file: str, address: str) -> str needs { Machine } fail
 }
 
 fn run_step(cfg: Config, modules: Vec<str>, p: Plan, built: Vec<Built>, i: u64) -> Built needs { Machine } fails { Problem } {
-    if color(2) && env("THORN_VERBOSE") != "1" { progress("check","${label(p.steps[i])}  ${i+1}/${p.steps.len()}") }
+    step_event(.Check, p.steps[i], "", i+1, p.steps.len())
     try { build_step(cfg, modules, p.steps[i], built, i)? } catch {
-        Problem { message } => fail problem("${label(p.steps[i])}: $message"),
+        Problem { message, diagnostic, exit_code, .. } => fail Problem {
+            step: label(p.steps[i]), message: message.clone(), diagnostic: diagnostic.clone(), exit_code: exit_code.clone(),
+        },
     }
 }
 
 fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machine } fails { Problem } {
-    let jobs = std.text.parse_u64(std.sys.Env.var("THORN_JOBS") ?? "4") ?? 0
-    if jobs == 0 || jobs > 16 { fail problem("THORN_JOBS must be between 1 and 16") }
+    let jobs = cfg.options.jobs
     // Darwin system libraries don't support general work after fork without exec.
     if !std.os.linux() { jobs = 1 }
     let built: Vec<Built> = []
@@ -78,12 +79,13 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
                 try {
                     let b = run_step(cfg, modules, p, built, i)?
                     write("${cfg.tmp}/built-$i", std.json.encode(b))?
-                    clear_progress()
+                    notify(.Clear, "")
                     casket.Native.end(0)
                 } catch {
-                    Problem { message } => {
-                        try { write("${cfg.tmp}/failed-$i", message)? } catch { _ => casket.Native.end(1) }
-                        clear_progress()
+                    Problem { message, step, diagnostic, exit_code } => {
+                        let err = Problem { message: message.clone(), step: step.clone(), diagnostic: diagnostic.clone(), exit_code: exit_code.clone() }
+                        try { write("${cfg.tmp}/failed-$i", std.json.encode(err))? } catch { _ => casket.Native.end(1) }
+                        notify(.Clear, "")
                         casket.Native.end(0)
                     },
                 }
@@ -94,7 +96,10 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
             let done = Sys.finished()
             if done < 0 { fail problem(Sys.error() ?? "worker failed") }
             let i = done.to_u64()
-            if exists("${cfg.tmp}/failed-$i") { fail problem(read("${cfg.tmp}/failed-$i")?) }
+            if exists("${cfg.tmp}/failed-$i") {
+                let err = read("${cfg.tmp}/failed-$i")?
+                fail std.json.decode<Problem>(err) ?? problem("invalid worker error")
+            }
             let data = read("${cfg.tmp}/built-$i")?
             built[i] = try { std.json.decode<Built>(data)? } catch { _ => fail problem("invalid worker result") }
             running -= 1

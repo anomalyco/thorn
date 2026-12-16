@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Run from the consumer workspace. This script only links the native host
+# and runtime; the application and Thorn are compiled by Blood together.
+set -euo pipefail
+[[ $# == 2 ]] || { echo 'usage: thorn/build-app <package.main> <output>' >&2; exit 1; }
+export THORN_BUILD=$(cd "$(dirname "$0")" && pwd)
+export THORN_LIB=$THORN_BUILD/lib
+export THORN_CC=$(command -v clang)
+export PATH="$PATH:$HOME/.local/blood"
+blood=${BLOOD:-blood}
+"$blood" load .
+if [[ $(uname -sm) == 'Darwin arm64' ]]; then
+  export THORN_DARWIN=1
+  export THORN_OPT=$(brew --prefix)/opt
+  ir=$(mktemp -d)
+  trap 'rm -rf "$ir"' EXIT
+  "$blood" build "$1" --target aarch64-apple-darwin --emit-ir -o "$ir"
+  CC="$THORN_BUILD/link" sh "$ir/bootstrap.sh"
+  install -m755 "$ir/blood0" "$2"
+else
+  PATH="$THORN_BUILD/.cache/link:$PATH" B2_DIRECT_LD=0 "$blood" build "$1" -o "$2"
+fi

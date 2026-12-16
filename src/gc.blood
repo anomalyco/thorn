@@ -55,9 +55,7 @@ fn gc_record(path: str) needs { Machine } fails { Problem } {
     let _ = verify(path)?
 }
 
-fn gc(home: str, args: Vec<str>) needs { Machine } fails { Problem } {
-    let apply = args.len() == 1 && args[0] == "--apply"
-    if args.len() != 0 && !apply { fail problem("usage: thorn gc [--apply]") }
+fn gc(home: str, apply: bool) -> Vec<str> needs { Machine } fails { Problem } {
     let store = "$home/store"
     gc_dir(store)?
     let live: Vec<str> = []
@@ -99,10 +97,6 @@ fn gc(home: str, args: Vec<str>) needs { Machine } fails { Problem } {
         gc_record("$store/$id")?
         unused.push(id.clone())
     }
-    for id in unused {
-        if apply { remove("$store/$id")?; say("removed $id") }
-        else { say("would remove $id") }
-    }
-    if unused.len() == 0 { say("nothing to remove") }
-    else if !apply { say("run thorn gc --apply to remove these builds") }
+    if apply { for id in unused { remove("$store/$id")? } }
+    unused
 }

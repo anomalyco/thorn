@@ -1,0 +1,70 @@
+namespace embedding;
+
+// This host has no CLI dependency and owns its own error and progress policy.
+layer Observe: thorn.Events needs { std.sys.Stdio } {
+    fn emit(e: thorn.Progress) {
+        if e.phase is .Build { std.sys.Stdio.eprintln("started:${e.subject}") }
+    }
+}
+
+fn main() -> u8 {
+    provide { thorn.Native, std.mem.Arena, Observe } {
+        if thorn.helper() is .Some { value } { return value }
+        try {
+            exercise(std.sys.Env.arg(0) ?? "")?
+            0u8
+        } catch {
+            thorn.Problem { message, .. } => { std.sys.Stdio.eprintln(message); 1u8 },
+        }
+    }
+}
+
+fn require(ok: bool, reason: str) fails { thorn.Problem } {
+    if !ok { fail thorn.problem(reason) }
+}
+
+fn exercise(base: str) needs { thorn.Machine } fails { thorn.Problem } {
+    let e = thorn.open(thorn.Options { home: "$base/one", bin: "$base/bin", offline: true })?
+    let mirror = thorn.open(thorn.Options {
+        home: "$base/catalog", registry_url: "$base/mirror", offline: true,
+    })?
+    let revision = mirror.refresh()?
+    require(revision.len == 40 && mirror.info("custom")?.version == "2.0.0", "registry")?
+    let target = thorn.Target { packages: ["hello"], directory: base.clone() }
+    let listing = e.info("hello")?
+    require(listing.version == "1.0.0" && e.search("hello")?.len() > 0, "catalog")?
+    require(e.versions("hello")?.releases.contains(listing.version), "versions")?
+    let plan = e.plan(target)?
+    require(plan.steps.len() == 1 && plan.why("hello")?.len() == 1, "plan")?
+    let build = e.build(target)?
+    require(build.built == 1 && build.outputs[0].slot == "out", "build")?
+    let env = e.environment(target)?
+    require(env.build.reused == 1 && env.run(["hello"])?.stdout == "hello\n", "child")?
+    let installed = e.install(["hello"])?
+    require(installed[0].current == "hello@1.0.0", "install")?
+    let _ = e.uninstall(["hello"])?
+    require(e.list()?.len() == 0, "uninstall")?
+    e.rollback()?
+    let previous = e.list()?
+    require(previous.len() == 1 && previous[0].version == "1.0.0" && previous[0].path == build.roots[0].path, "rollback")?
+    let project = thorn.Target { recipe: "project.js", directory: base.clone() }
+    let lock = e.lock(project)?
+    let update = e.update(project, "hello")?
+    require(lock.path == update.path && lock.created && !update.created, "lock")?
+    let _ = e.sync(project)?
+    let packed = e.pack(target, "$base/cache")?
+    let other = thorn.open(thorn.Options { home: "$base/two", offline: true })?
+    let restored = other.restore("$base/cache", packed.digest)?
+    require(restored.added == 1 && other.build(target)?.reused == 1, "restore")?
+    require(other.gc(true)?.len() == 1 && e.gc(false)?.len() == 0, "isolated stores")?
+    let failure = try {
+        let _ = e.build(thorn.Target { recipe: "$base/bad.js" })?
+        false
+    } catch {
+        thorn.Problem { step, exit_code, diagnostic, .. } =>
+            step == "bad" && exit_code == .Some { value: 7u8 } && diagnostic.contains("build diagnostic"),
+    }
+    require(failure, "build diagnostic")?
+    require(e.list()?.len() == 1, "recover after failure")?
+    let _ = try std.sys.Stdio.write_out("host still running\n")
+}

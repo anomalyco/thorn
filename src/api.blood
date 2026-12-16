@@ -1,0 +1,249 @@
+namespace thorn;
+
+@derive(std.Json)
+pub struct Problem {
+    message: str
+    step: str = ""
+    diagnostic: str = ""
+    exit_code: Option<u8> = .None
+}
+pub fn problem(message: str) -> Problem { Problem { message: message.clone() } }
+
+/// All paths and policies belong to the caller. The default is a serial
+/// library call: no forked workers or process-wide signal handlers.
+pub struct Options {
+    home: str
+    bin: str = ""
+    registry: str = ""
+    registry_url: str = "https://github.com/anomalyco/thorn-packages.git"
+    mirrors: Vec<Mirror> = []
+    github_repo: str = ""
+    offline: bool = false
+    cache: bool = true
+    jobs: u64 = 1
+    cancel_on_signal: bool = false
+    helper: str = ""
+}
+
+pub struct Mirror { prefix: str, replacement: str }
+pub struct Engine { options: Options }
+pub struct Target {
+    packages: Vec<str> = []
+    recipe: str = ""
+    directory: str = "."
+    platform: str = ""
+}
+
+pub struct Output { name: str, version: str, slot: str, path: str }
+pub struct Build {
+    outputs: Vec<Output>
+    roots: Vec<Output>
+    built: u64
+    reused: u64
+}
+
+pub struct Environment { build: Build, directories: Vec<str> }
+pub struct LockResult { path: str, created: bool, changed: bool, versions: Vec<Change> }
+pub struct Change { name: str, previous: str, current: str }
+pub struct CacheResult { digest: str, total: u64, added: u64 }
+pub struct Installed { name: str, version: str, path: str }
+pub struct Alias { name: str, version: str }
+pub struct Versions { releases: Vec<str>, aliases: Vec<Alias>, indexed: bool }
+@derive(std.Json)
+pub struct PackageInfo {
+    name: str
+    version: str
+    description: str
+    homepage: str
+    @std.Json(omit_empty: true) build: str = ""
+    @std.Json(omit_empty: true) recipe: str = ""
+    @std.Json(omit_empty: true) repository: str = ""
+}
+
+pub copy enum Phase { Resolve, Check, Fetch, Download, Vendor, Build, Unpack, Compose, Reuse, Restored, Restore, Pack, Miss, Warning, Clear, Running, Finished }
+pub struct Progress {
+    phase: Phase
+    subject: str
+    version: str = ""
+    key: str = ""
+    position: u64 = 0
+    total: u64 = 0
+}
+pub service Events { fn emit(update: Progress); }
+pub layer Silent: Events { fn emit(update: Progress) { () } }
+pub fn version() -> str needs { Sys } { Sys.version() ?? "" }
+
+pub fn open(options: Options) -> Engine needs { Machine } fails { Problem } {
+    if !options.home.starts_with("/") { fail problem("expected absolute store directory") }
+    if options.bin != "" && !options.bin.starts_with("/") { fail problem("expected absolute bin directory") }
+    if options.helper != "" && !options.helper.starts_with("/") { fail problem("expected absolute sandbox helper path") }
+    if options.jobs == 0 || options.jobs > 16 { fail problem("expected between 1 and 16 build jobs") }
+    if options.github_repo != "" {
+        let parts = options.github_repo.split("/")
+        if parts.len() != 2 || !valid_version(parts[0]) || !valid_version(parts[1]) { fail problem("expected GitHub owner/repository") }
+    }
+    mkdir(options.home)?
+    let opts = options.clone()
+    opts.home = absolute(options.home)?
+    for d in ["store", "sources", "tmp", "git", "recipes"] { mkdir("${opts.home}/$d")? }
+    if opts.registry != "" { opts.registry = absolute(opts.registry)? }
+    Engine { options: opts }
+}
+
+pub fn Engine.search(engine: Engine, term: str) -> Vec<Listing> needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    thorn.search(registry_path(run.cfg)?, term)?
+}
+
+pub fn Engine.info(engine: Engine, address: str) -> PackageInfo needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    thorn.info(registry_path(run.cfg)?, address)?
+}
+
+pub fn Engine.versions(engine: Engine, name: str) -> Versions needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    thorn.versions(registry_path(run.cfg)?, name)?
+}
+
+pub fn Engine.refresh(engine: Engine) -> str needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    registry_update(run.cfg)?
+}
+
+pub fn Engine.plan(engine: Engine, target: Target) -> Plan needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    let resolution = resolve(run.cfg, target, false)?
+    for step in resolution.plan.steps {
+        if step.action.source.git != "" {
+            let _ = git_module(resolution.cfg, resolution.modules[step.module], step.action.source.git, "source", false)?
+        }
+    }
+    resolution.plan
+}
+
+/// Resolve under the current store lock. A plan returned earlier is
+/// descriptive; use lock() to preserve selections across calls.
+pub fn Engine.build(engine: Engine, target: Target) -> Build needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    build_resolved(resolve(run.cfg, target, false)?)?
+}
+
+/// Prepare a PATH for the host to use; never replace the calling process.
+pub fn Engine.environment(engine: Engine, target: Target) -> Environment needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    let build = build_resolved(resolve(run.cfg, target, false)?)?
+    let dirs = command_dirs(build)?
+    dirs.push("${run.cfg.root}/bin")
+    Environment { build, directories: dirs }
+}
+
+pub fn Engine.install(engine: Engine, packages: Vec<str>) -> Vec<Change> needs { Machine } fails { Problem } {
+    if packages.len() == 0 { fail problem("expected a package name") }
+    if engine.options.bin == "" { fail problem("profile changes require a bin directory") }
+    let run = begin(engine)?
+    defer { finish(run) }
+    let target = Target { packages: packages.clone(), directory: run.cfg.tmp.clone() }
+    let resolution = resolve(run.cfg, target, false)?
+    let build = build_resolved(resolution)?
+    let specs: Vec<str> = []
+    for p in packages {
+        let version = prop(resolution.resolved, "root:$p")
+        specs.push(if version == "" { p.clone() } else { "${p.split("@")[0]}@$version" })
+    }
+    profile(run.cfg, .Install, specs, root_paths(build))?
+}
+
+pub fn Engine.sync(engine: Engine, target: Target) -> Vec<Change> needs { Machine } fails { Problem } {
+    if target.packages.len() != 0 { fail problem("sync requires a project") }
+    let run = begin(engine)?
+    defer { finish(run) }
+    let resolution = resolve(run.cfg, target, true)?
+    let build = build_resolved(resolution)?
+    sync_profile(run.cfg, resolution.plan, root_paths(build))?
+}
+
+pub fn Engine.list(engine: Engine) -> Vec<Installed> needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    let path = "${run.cfg.home}/profile/packages"
+    let result: Vec<Installed> = []
+    if dir(path) {
+        for name in names(path)? {
+            let spec = read("$path/$name")?.trim()
+            let parts = spec.split("@")
+            let version = if parts.len() == 2 { parts[1].clone() } else { "" }
+            let out = std.sys.Fs.read_link("${run.cfg.home}/profile/outputs/$name") ?? fail problem("missing installed output: $name")
+            result.push(Installed { name: name.clone(), version, path: out })
+        }
+    }
+    result
+}
+
+pub fn Engine.uninstall(engine: Engine, packages: Vec<str>) -> Vec<Change> needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    profile(run.cfg, .Uninstall, packages, [])?
+}
+
+pub fn Engine.rollback(engine: Engine) needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    let _ = profile(run.cfg, .Rollback, [], [])?
+}
+
+pub fn Engine.gc(engine: Engine, apply: bool) -> Vec<str> needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    thorn.gc(run.cfg.home, apply)?
+}
+
+/// Export the full dependency closure, even when a standalone hit exists.
+pub fn Engine.pack(engine: Engine, target: Target, directory: str) -> CacheResult needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    let cfg = run.cfg.clone()
+    cfg.full = true
+    let build = build_resolved(resolve(cfg, target, false)?)?
+    thorn.pack(directory, root_paths(build))?
+}
+
+pub fn Engine.restore(engine: Engine, location: str, digest: str) -> CacheResult needs { Machine } fails { Problem } {
+    let run = begin(engine)?
+    defer { finish(run) }
+    thorn.restore(run.cfg, location, digest)?
+}
+
+pub fn Engine.lock(engine: Engine, target: Target) -> LockResult needs { Machine } fails { Problem } {
+    write_lock(engine, target, .Write, "")?
+}
+
+pub fn Engine.update(engine: Engine, target: Target, only: str) -> LockResult needs { Machine } fails { Problem } {
+    write_lock(engine, target, .Update, only)?
+}
+
+/// Prepare a child without altering the host's PATH or inheriting ambient
+/// credentials. Callers can customize cwd, env and timeouts before spawning.
+pub fn Environment.command(env: Environment, args: Vec<str>) -> std.sys.Command needs { Sys, std.mem.Arena } fails { Problem } {
+    if args.len() == 0 || args[0] == "" || args[0].contains("/") { fail problem("expected a command name") }
+    for dir in env.directories {
+        let file = "$dir/${args[0]}"
+        if Sys.executable(c(file)?) == 0 { continue }
+        let cmd = std.sys.command(file)
+        for i in 1..args.len() { std.sys.arg(mut cmd, args[i]) }
+        cmd.env = .Some { value: ["PATH=${std.text.join(env.directories, ":")}"] }
+        return cmd
+    }
+    fail problem("command not found: ${args[0]}")
+}
+
+pub fn Environment.run(env: Environment, args: Vec<str>) -> std.sys.Output needs { Machine } fails { Problem } {
+    let cmd = env.command(args)?
+    std.sys.Process.run_status(cmd) ?? fail problem("cannot run ${cmd.program}")
+}

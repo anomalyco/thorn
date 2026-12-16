@@ -19,7 +19,7 @@ fn predicted(s: Step, prior: Vec<Built>, shell: str) -> Option<Identity> {
 
 fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) needs { Machine } fails { Problem } {
     let file = "${cfg.registry}/cache.json"
-    if !std.os.linux() || cfg.mode == "pack" || private_repo() != "" || !exists(file) { return }
+    if !std.os.linux() || cfg.full || cfg.options.github_repo != "" || !exists(file) { return }
     let hints = json(file) ?? { return }
     let shell = digest("${cfg.root}/bin")?
     let prior: Vec<Built> = []
@@ -36,23 +36,22 @@ fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) 
         let dest = "${cfg.home}/store/$id"
         prior[i] = Built { dest: "$dest/files", digest: sum.clone(), outputs: s.action.outputs.clone(), reused: true, shareable: true }
         if !p.roots.contains(i) || s.inputs.len() == 0 || s.action.archives.len() != 0 { continue }
-        let short = key[0..12].clone()
         if exists(dest) {
             if !exists("$dest/standalone") || verify(dest)? != sum { continue }
-            if !terminal(2) { log("reuse ${label(s)} $short") }
+            step_event(.Reuse, s, key, 0, 0)
         } else {
-            if cfg.offline || env("THORN_CACHE") == "0" { continue }
+            if cfg.options.offline || !cfg.options.cache { continue }
             let work = "${cfg.tmp}/direct-$i"
             mkdir(work)?
             let restored = try { global_restore(cfg, work, dest, key, identity, true)? } catch {
-                Problem { message } => {
-                    if env("THORN_VERBOSE") == "1" { log("cache miss: $message") }
+                Problem { message, .. } => {
+                    notify(.Miss, message)
                     ""
                 },
             }
             if restored == "" { continue }
             prior[i].digest = restored
-            if !terminal(2) { log("restored ${label(s)} $short") }
+            step_event(.Restored, s, key, 0, 0)
         }
         built[i] = prior[i].clone()
     }

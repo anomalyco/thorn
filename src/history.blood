@@ -2,7 +2,7 @@ namespace thorn;
 
 /// Use evaluated roots in output order. Imports may be dependencies only,
 /// and local packages may not have an import address at all.
-fn sync_profile(cfg: Config, plan: Plan, outputs: Vec<str>) needs { Machine } fails { Problem } {
+fn sync_profile(cfg: Config, plan: Plan, outputs: Vec<str>) -> Vec<Change> needs { Machine } fails { Problem } {
     let packages: Vec<str> = []
     for id in plan.roots {
         let step = plan.steps[id]
@@ -13,7 +13,7 @@ fn sync_profile(cfg: Config, plan: Plan, outputs: Vec<str>) needs { Machine } fa
             packages.push("$name@${step.version}")
         }
     }
-    profile(cfg.home, cfg.tmp, "sync", packages, outputs)?
+    profile(cfg, .Sync, packages, outputs)?
 }
 
 /// Copy one generation only. Both snapshots live under the exchanged

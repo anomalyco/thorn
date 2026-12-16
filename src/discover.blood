@@ -1,6 +1,6 @@
 namespace thorn;
 
-struct Listing { name: str, description: str, homepage: str, build: str }
+pub struct Listing { name: str, description: str, homepage: str, build: str }
 
 fn listing(reg: str, name: str) -> Listing needs { Machine } fails { Problem } {
     let path = "$reg/$name/package.json"
@@ -17,33 +17,19 @@ fn has_recipe(path: str) -> bool needs { Machine } fails { Problem } {
     false
 }
 
-fn search(reg: str, term: str) needs { Machine } fails { Problem } {
+fn search(reg: str, term: str) -> Vec<Listing> needs { Machine } fails { Problem } {
     let query = std.text.lower(term.trim())
     let matches: Vec<Listing> = []
-    let width: u64 = 0
     for name in names(reg)? {
         if !word(name) || !has_recipe("$reg/$name")? { continue }
         let item = listing(reg,name)?
         if query != "" && !std.text.lower(name).contains(query) && !std.text.lower(item.description).contains(query) { continue }
-        if name.len > width { width = name.len }
         matches.push(item)
     }
-    if !terminal(1) {
-        for item in matches { say(item.name) }
-        return
-    }
-    let on = color(1)
-    let count = matches.len()
-    if count == 0 { say("No packages found."); return }
-    heading("Packages", if count == 1 { "1 match" } else { "$count matches" })
-    for item in matches {
-        if item.description == "" { say(ink(on,"36",item.name)); continue }
-        say("${ink(on,"36",pad(item.name,width+2))}${item.description}")
-    }
-    say("")
+    matches
 }
 
-fn info(reg: str, address: str) needs { Machine } fails { Problem } {
+fn info(reg: str, address: str) -> PackageInfo needs { Machine } fails { Problem } {
     if !named(address) { fail problem("invalid package name: $address") }
     let parts = address.split("@")
     let name = parts[0]
@@ -56,19 +42,8 @@ fn info(reg: str, address: str) needs { Machine } fails { Problem } {
         fail problem("no recipe for $address; try thorn versions $name")
     }
     let item = listing(reg,name)?
-    if !terminal(1) {
-        let data = set(pin,"name",text(name))
-        data = set(data,"description",text(item.description))
-        if item.build != "" { data = set(data,"build",text(item.build)) }
-        say(std.json.encode(set(data,"homepage",text(item.homepage))))
-        return
+    PackageInfo {
+        name: item.name, description: item.description, homepage: item.homepage, build: item.build,
+        version: prop(pin, "version"), recipe, repository: prop(pin, "repository"),
     }
-    let on = color(1)
-    let version = prop(pin,"version")
-    let title = if version == "" { address.clone() } else { "$name@$version" }
-    heading(title,item.description)
-    if item.homepage != "" { say("${ink(on,"36",item.homepage)}\n") }
-    if item.build != "" { say("${ink(on,"2","Build")}     ${item.build}") }
-    say("${ink(on,"2","Install")}   thorn install $address")
-    say("${ink(on,"2","Versions")}  thorn versions $name\n")
 }

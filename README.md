@@ -2,6 +2,8 @@
 
 Thorn installs command-line tools for Linux x86-64 and Apple Silicon (macOS 26+) from JavaScript recipes. Each version lives in its own immutable directory. Try a tool without adding it to your PATH, or install it for your user.
 
+You can also [embed Thorn in a Blood application](LIBRARY.md). The CLI uses the same typed package API.
+
 ## Install
 
 ```sh
@@ -395,7 +397,7 @@ On Linux, Make builds itself with the upstream bootstrap script, and Go builds f
 
 ## Working on Thorn
 
-[Blood](src) links the modules, evaluates them through PsychoScript and schedules Casket actions. The CLI, resolver, store, cache and user profiles are written in Blood. [Native bindings](native) handle filesystem operations, HTTPS, Git and archive codecs. Building requires a private Blood 0.0.2 compiler with its standard store, Clang/LLD, CMake, Ninja, Git, bsdtar, GNU tar, curl and a sibling `thorn-packages` checkout with generated indexes. The public release contains the resulting executable, not the compiler.
+[Blood](src) links the modules, evaluates them through PsychoScript and schedules Casket actions. The [library](src/api.blood) owns resolution, builds, cache and profiles. The [CLI](cli) handles arguments, environment defaults, terminal output and launching interactive commands. [Native bindings](native) handle filesystem operations, HTTPS, Git and archive codecs. Building requires a private Blood 0.0.2 compiler with its standard store, Clang/LLD, CMake, Ninja, Git, bsdtar, GNU tar, curl and a sibling `thorn-packages` checkout with generated indexes. The public release contains the resulting executable, not the compiler.
 
 PsychoScript resolves its pinned regex package at build time. Keep a sibling `blood-private` checkout, set `BLOOD_REPO` to a local checkout, or give Git read access to fetch the pinned revision. Running Thorn requires no repository access for this dependency.
 
@@ -403,6 +405,7 @@ PsychoScript resolves its pinned regex package at build time. Keep a sibling `bl
 ./build.sh
 ./smoke.sh
 tests/cli.sh
+tests/library.sh
 tests/releases.sh
 tests/profile.sh
 tests/private.sh

@@ -1,21 +1,19 @@
 namespace thorn;
 extern service Sys {
     fn cache_get(url: std.ffi.CStr, path: std.ffi.CStr, ca: std.ffi.CStr, limit: u64) -> i32 = "thorn_cache_get";
+    fn capture(base: std.ffi.CStr) -> i32 = "thorn_capture";
+    fn tail(path: std.ffi.CStr) -> Option<str> = "thorn_log_tail";
     fn self_path() -> Option<str> = "thorn_self";
     fn worker(step: u64) -> i32 = "thorn_worker";
     fn finished() -> i64 = "thorn_finished";
     fn drain() = "thorn_drain";
     fn step_lock(path: std.ffi.CStr) -> i32 = "thorn_step_lock";
-    fn status(row: [u8]) = "thorn_status";
     fn head(path: std.ffi.CStr) -> Option<str> = "thorn_head";
     fn git(url: std.ffi.CStr, rev: std.ffi.CStr, db: std.ffi.CStr, dest: std.ffi.CStr, sub: std.ffi.CStr, ca: std.ffi.CStr, offline: i32) -> Option<str> = "thorn_git";
-    fn begin_log(path: std.ffi.CStr) -> i32 = "thorn_log";
-    fn end_log(failed: i32) -> i32 = "thorn_endlog";
     fn version() -> Option<str> = "thorn_version";
     fn assets() -> Option<str> = "thorn_assets";
     fn error() -> Option<str> = "thorn_error";
     fn lock(path: std.ffi.CStr) -> i32 = "thorn_lock";
-    fn exec(path: std.ffi.CStr, prompt: std.ffi.CStr, args: Vec<str>) -> i32 = "thorn_exec";
     fn link(src: std.ffi.CStr, dst: std.ffi.CStr) -> i32 = "thorn_link";
     fn exchange(a: std.ffi.CStr, b: std.ffi.CStr) -> i32 = "thorn_exchange";
     fn resolve(path: std.ffi.CStr) -> Option<str> = "thorn_resolve";
@@ -29,7 +27,9 @@ extern service Sys {
     fn remove(path: std.ffi.CStr) -> i32 = "thorn_remove";
     fn pack(path: std.ffi.CStr, dst: std.ffi.CStr) -> Option<str> = "thorn_pack";
 }
-layer Machine = { std.sys.Host, Sys, casket.Native, casket.CopySys, casket.DarwinSys, std.sys.ProcSys, std.mem.Arena }
+pub layer Runtime = { thorn.Native, std.mem.Arena }
+pub layer Native = { std.sys.Host, thorn.Sys, casket.Native, casket.CopySys, casket.DarwinSys, std.sys.ProcSys }
+pub layer Machine = { Runtime, Events }
 fn c(s: str) -> std.ffi.CStr needs { std.mem.Arena } fails { Problem } {
     try { std.ffi.CStr.from_str(s)? } catch { _ => fail problem("invalid path or argument") }
 }

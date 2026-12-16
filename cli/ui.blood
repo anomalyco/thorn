@@ -1,11 +1,14 @@
-namespace thorn;
+namespace thorn_cli;
 
+fn env(key: str) -> str needs { std.sys.Env } { std.sys.Env.var(key) ?? "" }
+fn say(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("$text\n") }
+fn log(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 /// Use the terminal's own palette. stdout and stderr may be redirected independently.
-fn terminal(fd: i32) -> bool needs { Machine } {
+fn terminal(fd: i32) -> bool needs { thorn.Runtime, Console } {
     std.sys.Stdio.is_tty(fd) && env("TERM") != "dumb"
 }
 
-fn color(fd: i32) -> bool needs { Machine } {
+fn color(fd: i32) -> bool needs { thorn.Runtime, Console } {
     terminal(fd) && env("NO_COLOR") == ""
 }
 
@@ -18,29 +21,29 @@ fn pad(value: str, width: u64) -> str {
     "$value${std.text.repeat(" ", width-value.len)}"
 }
 
-fn heading(title: str, detail: str) needs { Machine } {
+fn heading(title: str, detail: str) needs { thorn.Runtime, Console } {
     let on = color(1)
     say("\n${ink(on,"1",title)}  ${ink(on,"2",detail)}\n")
 }
 
-fn event(fd: i32, symbol: str, tone: str, verb: str, value: str) needs { Machine } {
+fn event(fd: i32, symbol: str, tone: str, verb: str, value: str) needs { thorn.Runtime, Console } {
     let on = color(fd)
     let row = "${ink(on,tone,symbol)}  ${pad(verb,11)}$value"
     if fd == 1 { say(row) } else { log(row) }
 }
 
-fn progress(verb: str, value: str) needs { Machine } {
+fn progress(verb: str, value: str) needs { thorn.Runtime, Console } {
     let on = color(2)
     if on && env("THORN_VERBOSE") != "1" {
         let row = "${ink(on,"36","›")}  ${pad(verb,11)}$value"
-        Sys.status(std.bytes.of_str(row))
+        Console.status(std.bytes.of_str(row))
     } else if terminal(2) { event(2,"›","36",verb,value) }
     else { log("$verb $value") }
 }
 
-fn clear_progress() needs { Machine } { Sys.status(std.bytes.of_str("")) }
+fn clear_progress() needs { thorn.Runtime, Console } { Console.status(std.bytes.of_str("")) }
 
-fn report(message: str) needs { Machine } {
+fn report(message: str) needs { thorn.Runtime, Console } {
     clear_progress()
     let on = color(2)
     let pieces = message.splitn("; ", 2)
@@ -133,18 +136,18 @@ fn near(a: str, b: str) -> bool {
     i+1 < a.len && a.byte(i) == b.byte(i+1) && a.byte(i+1) == b.byte(i) && a[i+2..a.len] == b[i+2..b.len]
 }
 
-fn unknown(mode: str) -> Problem {
+fn unknown(mode: str) -> thorn.Problem {
     let matches: Vec<str> = []
     for guide in guides() {
         if near(mode,guide.name) { matches.push(guide.name.clone()) }
     }
     let hint = if matches.len() == 1 { "did you mean thorn ${matches[0]}?" } else { "try thorn --help" }
-    problem("unknown command: $mode; $hint")
+    thorn.problem("unknown command: $mode; $hint")
 }
-fn help(topic: str) needs { Machine } fails { Problem } {
+fn help(topic: str) needs { thorn.Runtime, Console } fails { thorn.Problem } {
     let on = color(1)
     if topic == "" || topic == "help" {
-        heading("thorn", Sys.version() ?? "")
+        heading("thorn", thorn.version())
         say("${ink(on,"36","thorn")} <command> ${ink(on,"2","[arguments]")}")
         let group = ""
         for g in guides() {
@@ -175,11 +178,7 @@ fn help(topic: str) needs { Machine } fails { Problem } {
     fail unknown(topic)
 }
 
-fn label(step: Step) -> str {
-    if step.version == "" { step.action.name.clone() } else { "${step.action.name}@${step.version}" }
-}
-
-fn show_plan(p: Plan) needs { Machine } {
+fn show_plan(p: thorn.Plan) needs { thorn.Runtime, Console } {
     let on = color(1)
     let count = p.steps.len()
     heading("Build plan", if count == 1 { "1 step" } else { "$count steps" })
@@ -189,7 +188,7 @@ fn show_plan(p: Plan) needs { Machine } {
         let kind = if a.files.len() > 0 { "compose" } else if a.archives.len() > 0 { "unpack" } else { "build" }
         let root = p.roots.contains(i)
         let mark = if root { ink(on,"36","◆") } else { ink(on,"2","·") }
-        let name = ink(on && root,"1",label(step))
+        let name = ink(on && root,"1",thorn.label(step))
         let target = if root { "  ${ink(on,"2",a.platform)}" } else { "" }
         say("$mark  ${ink(on,"2",pad(kind,9))}$name$target")
     }
@@ -197,24 +196,14 @@ fn show_plan(p: Plan) needs { Machine } {
 }
 
 /// Only print version changes, never the internal registry keys or bundle hashes.
-fn lock_result(path: str, previous: str, current: str, mode: str) needs { Machine } {
+fn lock_result(result: thorn.LockResult, mode: str) needs { thorn.Runtime, Console } {
+    let path = result.path
     if !terminal(1) { say(path); return }
-    let old = std.json.decode<std.json.Value>(previous) ?? object()
-    let new = std.json.decode<std.json.Value>(current) ?? object()
-    let pins = field(new,"packages")
-    let changed = previous == "" || std.json.encode(old) != std.json.encode(new)
-    let verb = if !changed { "current" } else if mode == "lock" { "locked" } else { "updated" }
-    let target = if parent(path) == (Sys.resolve(c".") ?? "") { "thorn.lock" } else { path.clone() }
+    let verb = if !result.changed { "current" } else if mode == "lock" { "locked" } else { "updated" }
+    let target = if thorn.parent(path) == (thorn.Sys.resolve(c".") ?? "") { "thorn.lock" } else { path.clone() }
     event(1,"✓","32",verb,target)
-    if pins is .Object { keys, values } {
-        for i in 0..keys.len() {
-            let key = keys.get(i)
-            if !key.starts_with("root:") { continue }
-            let before = prop(field(field(old,"packages"), key),"version")
-            let after = prop(values.get(i),"version")
-            if before == "" || after == "" || before == after { continue }
-            let spec = key[5..key.len].clone()
-            say("${pad(spec,11)}${ink(color(1),"2",before)} → ${ink(color(1),"36",after)}")
-        }
+    for change in result.versions {
+        if change.previous == "" { continue }
+        say("${pad(change.name,11)}${ink(color(1),"2",change.previous)} → ${ink(color(1),"36",change.current)}")
     }
 }
