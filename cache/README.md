@@ -109,17 +109,28 @@ that commit, builds with remote cache reads disabled, and signs and publishes
 only the selected records. Existing local builds are reused. Missing requests
 from public clients cannot trigger this local publisher or choose its inputs.
 
-Install the trusted copies under `~/.local/opt/thorn-builder/` (`bin/thorn`,
-`cache/build`, `cache/publish.mjs`, `cache/worker.mjs`). Put the two units in
-`~/.config/systemd/user/`, adjusting the checkout path if needed. Install the
-cache signing key at `~/.config/thorn/cache-v1.pem` (0600). The builder needs
-Node, jq, git, tar and flock. Use a dedicated trusted account.
+Install trusted copies side by side in `~/.local/opt/thorn-builder/`: `thorn`
+(a verified release), `build`, `publish.mjs` and `worker.mjs` from `cache/`,
+and a `registry` clone of `thorn-packages`. The builder fetches `origin/dev`
+and refuses revisions outside it. To use another clone, set `REGISTRY` with
+`systemctl --user edit thorn-builder.service`. Put the two units in
+`~/.config/systemd/user/`. Install the cache signing key at
+`~/.config/thorn/cache-v1.pem` (0600). The builder needs Node, jq, git, tar
+and flock. Use a dedicated trusted account. An approval replaced during a run
+starts another run when it finishes.
 
 ```sh
+opt=~/.local/opt/thorn-builder
+mkdir -p "$opt"
+install -m755 cache/build "$opt/build"
+install -m644 cache/publish.mjs cache/worker.mjs "$opt/"
+install -m755 "$(command -v thorn)" "$opt/thorn"
+git clone https://github.com/anomalyco/thorn-packages "$opt/registry"
+install -m644 cache/thorn-builder.{path,service} ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now thorn-builder.path
 # After reviewing the public recipes, their source pins and their dependencies:
-rev=$(git -C ../thorn-packages rev-parse HEAD)
+rev=$(git -C ../thorn-packages rev-parse origin/dev)
 jq -n --arg rev "$rev" '{revision:$rev,packages:["lua","luajit","redis","vim"]}' \
   > ~/.config/thorn/approved.new
 mv ~/.config/thorn/approved.{new,json}

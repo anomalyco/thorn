@@ -4,6 +4,8 @@ Description=Build and publish approved Thorn registry packages
 [Service]
 Type=oneshot
 WorkingDirectory=%h/.local/opt/thorn-builder
-ExecStart=%h/.local/opt/thorn-builder/build %h/dev/projects/anomalyco/thorn-packages %h/.local/opt/thorn-builder/thorn
+# A clone of github.com/anomalyco/thorn-packages. Override with systemctl --user edit.
+Environment=REGISTRY=%h/.local/opt/thorn-builder/registry
+ExecStart=%h/.local/opt/thorn-builder/build ${REGISTRY} %h/.local/opt/thorn-builder/thorn
 TimeoutStartSec=infinity
 Nice=10
