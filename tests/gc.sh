@@ -60,19 +60,53 @@ refuse --apply
 rm "$profile/outputs/probe"
 mv saved "$profile/outputs/probe"
 
-# Even the last corrupt candidate must stop the entire sweep.
-echo mine > "${old[2]}/notes"
-refuse --apply
-rm "${old[2]}/notes"
 mv "$store" real
 ln -s "$tmp/real" "$store"
 refuse --apply
 rm "$store"
 mv real "$store"
 
-"$cli" gc --apply
+# Unreachable records go even when damaged or half removed by a killed gc.
+chmod u+w "${old[2]}"
+rm "${old[2]}/digest"
+echo mine > "${old[2]}/.DS_Store"
+# Runtimes of other versions, unnamed sources and dead runs are reclaimed too.
+mkdir -p "$THORN_HOME/runtime/stale/bin" "$THORN_HOME/tmp/run-dead/out"
+chmod -R a-w "$THORN_HOME/runtime/stale" "$THORN_HOME/tmp/run-dead"
+blob=$(printf 'b%.0s' {1..64})
+echo old > "$THORN_HOME/sources/$blob"
+echo "$blob" > "$THORN_HOME/sources/$blob.pin"
+"$cli" gc > preview
+grep -Fx 'would remove runtime/stale' preview
+grep -Fx "would remove sources/$blob" preview
+[[ -d $THORN_HOME/tmp/run-dead ]]
+if command -v flock >/dev/null; then
+  # Readers share the store lock; writers say why they wait.
+  flock -s "$THORN_HOME/lock" sleep 2 &
+  sleep 0.5
+  timeout 1 "$cli" list >/dev/null
+  "$cli" gc --apply 2>err
+  wait
+  grep -q 'waiting for another Thorn process' err
+else
+  "$cli" gc --apply
+fi
 for path in "${old[@]}"; do [[ ! -e $path ]]; done
+[[ ! -e $THORN_HOME/runtime/stale && ! -e $THORN_HOME/sources/$blob && -f $THORN_HOME/sources/$blob.pin ]]
+[[ ! -e $THORN_HOME/tmp/run-dead && -z $(ls -A "$THORN_HOME/tmp") && $(ls "$THORN_HOME/runtime" | wc -l) == 1 ]]
 [[ -d $legacy && $(cat "$store/notes") == mine && $(probe) == 3.0.0 ]]
+
+# A damaged or half-written record is rebuilt instead of failing forever.
+out=$(readlink "$profile/outputs/probe")
+chmod u+w "$out/bin/probe"
+echo broken > "$out/bin/probe"
+"$cli" install probe@3
+[[ $(probe) == 3.0.0 ]]
+record=${out%/files/*}
+chmod u+w "$record"
+rm "$record/digest"
+"$cli" install probe@3
+[[ $(probe) == 3.0.0 && -f $record/digest ]]
 "$cli" rollback
 [[ $(probe) == 2.0.0 ]]
 [[ $("$cli" gc) == 'nothing to remove' ]]

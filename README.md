@@ -175,7 +175,7 @@ thorn gc                    # preview only
 thorn gc --apply            # remove the listed builds
 ```
 
-Close running environments first. Thorn keeps the current and previous user profiles and every build they depend on. Project lockfiles record how to rebuild packages, not a request to retain them in the store.
+Close running environments first. Thorn keeps the current and previous user profiles and every build they depend on. Project lockfiles record how to rebuild packages, not a request to retain them in the store. `gc` also removes runtimes unpacked by other Thorn versions and downloaded sources that no kept build names. Cached Git repositories and module trees are kept, because locked imports resolve from them offline.
 
 ## Share a project
 
