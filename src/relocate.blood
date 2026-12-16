@@ -6,6 +6,7 @@ namespace thorn;
 fn store_prefix() -> str { "/thorn/store/${std.text.repeat("_", 131)}" }
 
 fn builder_path(ref: str) -> str {
+    if !std.os.linux() { return ref.clone() }
     let id = leaf(parent(parent(ref)))
     "${store_prefix()}/$id/files/${leaf(ref)}"
 }
