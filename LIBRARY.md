@@ -68,7 +68,9 @@ let child = env.run(["hello"])?
   the recipe. An empty target discovers `project.js`, `thorn.js` or `package.js`.
   `install` resolves package names independently of the current project's lock.
 - An engine is a configuration handle. Each operation acquires and releases
-  the store lock, including on errors. Don't call back into the same store from
+  the store lock, including on errors. `search`, `info`, `versions`, `list`
+  and a `gc` preview share it; other operations hold it exclusively. A call
+  that has to wait emits `Phase.Waiting` first. Don't call back into the same store from
   a progress handler. Use `lock` to pin inputs across operations; a `Plan` is
   an inspection result, not an executable snapshot.
 - The default is serial, with the caller owning signal handling. Linux
@@ -90,7 +92,7 @@ let child = env.run(["hello"])?
 | `list()`, `rollback()` | Installed names, versions and output paths; restore the previous profile |
 | `lock(target)`, `update(target, only)` | Lockfile path, change status and version changes; `""` updates all |
 | `pack(target, directory)`, `restore(location, digest)` | Index digest and record counts |
-| `gc(apply)` | Unused record IDs; `false` previews, `true` removes |
+| `gc(apply)` | Unused record IDs, then other reclaimable paths under `home`; `false` previews, `true` removes |
 
 `Environment.run(args)` returns captured `std.sys.Output` including the
 child's exit status, with only the prepared `PATH` in its environment.

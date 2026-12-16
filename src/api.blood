@@ -60,7 +60,7 @@ pub struct PackageInfo {
     @std.Json(omit_empty: true) repository: str = ""
 }
 
-pub copy enum Phase { Resolve, Check, Fetch, Download, Vendor, Build, Unpack, Compose, Reuse, Restored, Restore, Pack, Miss, Warning, Clear, Running, Finished }
+pub copy enum Phase { Resolve, Check, Fetch, Download, Vendor, Build, Unpack, Compose, Reuse, Restored, Restore, Pack, Miss, Warning, Clear, Running, Finished, Waiting }
 pub struct Progress {
     phase: Phase
     subject: str
@@ -91,19 +91,19 @@ pub fn open(options: Options) -> Engine needs { Machine } fails { Problem } {
 }
 
 pub fn Engine.search(engine: Engine, term: str) -> Vec<Listing> needs { Machine } fails { Problem } {
-    let run = begin(engine)?
+    let run = begin_read(engine)?
     defer { finish(run) }
     thorn.search(registry_path(run.cfg)?, term)?
 }
 
 pub fn Engine.info(engine: Engine, address: str) -> PackageInfo needs { Machine } fails { Problem } {
-    let run = begin(engine)?
+    let run = begin_read(engine)?
     defer { finish(run) }
     thorn.info(registry_path(run.cfg)?, address)?
 }
 
 pub fn Engine.versions(engine: Engine, name: str) -> Versions needs { Machine } fails { Problem } {
-    let run = begin(engine)?
+    let run = begin_read(engine)?
     defer { finish(run) }
     thorn.versions(registry_path(run.cfg)?, name)?
 }
@@ -172,7 +172,7 @@ pub fn Engine.sync(engine: Engine, target: Target) -> Vec<Change> needs { Machin
 }
 
 pub fn Engine.list(engine: Engine) -> Vec<Installed> needs { Machine } fails { Problem } {
-    let run = begin(engine)?
+    let run = begin_read(engine)?
     defer { finish(run) }
     let path = "${run.cfg.home}/profile/packages"
     let result: Vec<Installed> = []
@@ -201,9 +201,9 @@ pub fn Engine.rollback(engine: Engine) needs { Machine } fails { Problem } {
 }
 
 pub fn Engine.gc(engine: Engine, apply: bool) -> Vec<str> needs { Machine } fails { Problem } {
-    let run = begin(engine)?
+    let run = if apply { begin(engine)? } else { begin_read(engine)? }
     defer { finish(run) }
-    thorn.gc(run.cfg.home, apply)?
+    thorn.gc(run.cfg, apply)?
 }
 
 /// Export the full dependency closure, even when a standalone hit exists.

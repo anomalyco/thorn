@@ -59,9 +59,18 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
     let sum = ""
     let fd = step_lock("${cfg.tmp}/store-$key")?
     defer { casket.close_fd(fd) }
-    let reused = exists(dest)
+    // A damaged or half-written record is a miss, not a permanent failure.
+    if exists(dest) {
+        sum = try { verify(dest)? } catch {
+            Problem { message, .. } => {
+                notify(.Warning, "rebuilding: $message")
+                discard(cfg, dest)?
+                ""
+            },
+        }
+    }
+    let reused = sum != ""
     if reused {
-        sum = verify(dest)?
         step_event(.Reuse, s, key, 0, 0)
     } else if shareable && !cfg.options.offline && cfg.options.cache && cfg.options.github_repo == "" && a.archives.len() == 0 {
         sum = try { global_restore(cfg, work, dest, key, identity, false)? } catch {
@@ -100,7 +109,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
         move_to(result, "$record/files")?
         write("$record/identity.json", std.json.encode(identity))?
         sum = materialize(record, "${cfg.home}/store", a.outputs, "")?
-        move_to(record, dest)?
+        publish(record, dest)?
     }
     Built { dest: "$dest/files", outputs: a.outputs.clone(), digest: sum, reused, shareable }
 }

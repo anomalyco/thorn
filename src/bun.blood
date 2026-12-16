@@ -34,12 +34,16 @@ fn bun_package(cfg: Config, pkg: BunPackage, base: str) needs { Machine } fails 
     let blob = "${cfg.home}/sources/$sum"
     let fd = step_lock("${cfg.tmp}/source-$sum")?
     defer { casket.close_fd(fd) }
+    if exists(blob) && (npm_digest(blob) ?? "") != sum {
+        notify(.Warning, "downloading again: corrupt source $sum")
+        discard(cfg, blob)?
+    }
     let present = exists(blob)
     let path = if present { blob.clone() } else { "${cfg.tmp}/part-$sum" }
     if !present { download(cfg, url, path)? }
     let actual = npm_digest(path) ?? fail problem("cannot hash $url")
     if actual != sum { fail problem("wrong checksum: $url") }
-    if !present { move_to(path, blob)? }
+    if !present { publish(path, blob)? }
     unpack(blob, "$base/${pkg.name}@${pkg.cache}@@@1", .Strip)?
 }
 

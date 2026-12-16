@@ -44,18 +44,24 @@ fn legacy_record(path: str) -> bool needs { Machine } {
         kind("$path/inputs.json") == std.sys.FileKind.File && dir("$path/files")
 }
 
-fn gc_record(path: str) needs { Machine } fails { Problem } {
-    gc_dir(path)?
-    for part in names(path)? {
-        if part == "files" || part == "portable" { gc_dir("$path/$part")? }
-        else if (part != "identity.json" && part != "digest" && part != "runtime" && part != "standalone") || kind("$path/$part") != std.sys.FileKind.File {
-            fail problem("unexpected store entry: $path/$part")
-        }
-    }
-    let _ = verify(path)?
+// Liveness needs only a record's edges and fetched sources. Decode just those,
+// so records from an older policy keep their closures after an upgrade.
+@derive(std.Json)
+struct Edges { action: Fetched, inputs: Vec<Dependency> }
+@derive(std.Json)
+struct Fetched { archives: Vec<Archive> = [], source: Source }
+
+fn edges(path: str) -> Edges needs { Machine } fails { Problem } {
+    let body = read("$path/identity.json")?
+    try { std.json.decode<Edges>(body)? } catch { _ => fail problem("invalid identity: $path") }
 }
 
-fn gc(home: str, apply: bool) -> Vec<str> needs { Machine } fails { Problem } {
+fn record_id(id: str) -> bool { id.len >= 66 && valid_hash(id[0..64]) && id.byte(64) == '-' && word(id[65..id.len]) }
+
+/// Unreferenced store records, then other reclaimable entries relative to home:
+/// runtimes of other Thorn versions and source blobs no live record names.
+fn gc(cfg: Config, apply: bool) -> Vec<str> needs { Machine } fails { Problem } {
+    let home = cfg.home
     let store = "$home/store"
     gc_dir(store)?
     let live: Vec<str> = []
@@ -70,15 +76,19 @@ fn gc(home: str, apply: bool) -> Vec<str> needs { Machine } fails { Problem } {
 
     // Only direct restores have been checked for external store references.
     // All other records keep their full input closure, including build tools.
+    let sources: Vec<str> = []
     let i: u64 = 0
     while i < live.len() {
         let path = "$store/${live[i]}"
         i += 1
         if legacy_record(path) { continue }
-        gc_record(path)?
+        gc_dir(path)?
+        let record = edges(path)?
+        for ar in record.action.archives { sources.push(ar.sha256.clone()) }
+        if record.action.source.sha256 != "" { sources.push(record.action.source.sha256.clone()) }
         if exists("$path/standalone") && read("$path/standalone")? == read("$path/digest")?.trim() { continue }
-        let identity = load_identity(path)?
-        for dep in identity.inputs {
+        for dep in record.inputs {
+            if !record_id(dep.id) { fail problem("invalid dependency for ${leaf(path)}") }
             let input = "$store/${dep.id}"
             gc_dir(input)?
             gc_dir("$input/files/${dep.slot}")?
@@ -88,15 +98,29 @@ fn gc(home: str, apply: bool) -> Vec<str> needs { Machine } fails { Problem } {
             if !live.contains(dep.id) { live.push(dep.id.clone()) }
         }
     }
+    // Anything else under a record name is unreachable, including records
+    // that are corrupt, half removed or from an older policy.
     let unused: Vec<str> = []
     for id in names(store)? {
-        if live.contains(id) || id.len < 66 || !valid_hash(id[0..64]) || id.byte(64) != '-' || !word(id[65..id.len]) { continue }
+        if live.contains(id) || !record_id(id) { continue }
         // A legacy record has no v3 identity or verifiable dependency graph.
         // Keep these until migration, rather than guessing what is safe to delete.
         if legacy_record("$store/$id") { continue }
-        gc_record("$store/$id")?
         unused.push(id.clone())
     }
-    if apply { for id in unused { remove("$store/$id")? } }
+    if dir("$home/runtime") {
+        let current = Sys.assets() ?? ""
+        for name in names("$home/runtime")? {
+            if name != current { unused.push("runtime/$name") }
+        }
+    }
+    // Pins are tiny and record where a blob came from; keep them.
+    for name in if dir("$home/sources") { names("$home/sources")? } else { [] } {
+        let blob = valid_hash(name) || (name.len == 128 && valid_hash(name[0..64]) && valid_hash(name[64..128]))
+        if blob && !sources.contains(name) { unused.push("sources/$name") }
+    }
+    if apply {
+        for entry in unused { discard(cfg, if entry.contains("/") { "$home/$entry" } else { "$store/$entry" })? }
+    }
     unused
 }

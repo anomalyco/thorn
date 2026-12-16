@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Local only. Compare intervals inside the sandboxes, not total CLI latency.
+# Each task sleeps long enough that a slow sandbox start on a loaded machine
+# still overlaps its sibling.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 thorn=$PWD/bin/thorn
@@ -7,11 +9,11 @@ mkdir -p .cache
 tmp=$(mktemp -d "$PWD/.cache/scheduler.XXXXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 cd "$tmp"
-export THORN_HOME=$tmp/home THORN_OFFLINE=1 THORN_JOBS=2
+export THORN_HOME=$tmp/home THORN_OFFLINE=1 THORN_JOBS=2 LC_ALL=C
 
 cat > project.js <<'JS'
 function task(name) {
-  return thorn.build({ name, script: 'echo "$EPOCHREALTIME" > "$out/time"; sleep 1; echo "$EPOCHREALTIME" >> "$out/time"' })
+  return thorn.build({ name, script: 'echo "$EPOCHREALTIME" > "$out/time"; sleep 4; echo "$EPOCHREALTIME" >> "$out/time"' })
 }
 const a = task("alpha")
 const b = task("beta")

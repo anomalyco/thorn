@@ -1,11 +1,14 @@
-// Parallelism is opt-in for single-threaded hosts. Each scheduling thread
-// tracks only the children it launched.
+// Workers fork without exec, so jobs > 1 is only for single-threaded hosts.
+// Each scheduling thread tracks and reaps only the children it launched.
 #ifdef __linux__
+#include <poll.h>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #endif
 
 static _Thread_local struct {
     pid_t pid;
+    int fd;
     uint64_t step;
 } workers[16];
 
@@ -27,46 +30,74 @@ int thorn_worker(uint64_t step) {
     }
     workers[i].pid = pid;
     workers[i].step = step;
+    workers[i].fd = -1;
+#if defined(__linux__) && defined(SYS_pidfd_open)
+    workers[i].fd = syscall(SYS_pidfd_open, pid, 0);
+#endif
     return 1;
 }
 
-// Never reap the host's unrelated children.
+static void forget(size_t i) {
+    if (workers[i].fd >= 0) close(workers[i].fd);
+    workers[i].pid = 0;
+}
+
+// Returns the step of the next exited worker. The worker's result files say
+// whether it succeeded; the error text describes how it exited.
 int64_t thorn_finished(void) {
     for (;;) {
-        int status;
+#ifdef __linux__
+        struct pollfd fds[16];
+        nfds_t n = 0;
+#endif
+        int timeout = -1, live = 0;
         for (size_t i = 0; i < 16; i++) {
             if (!workers[i].pid) continue;
+            int status;
             pid_t pid = waitpid(workers[i].pid, &status, WNOHANG);
-            if (!pid || (pid < 0 && errno == EINTR)) continue;
-            if (pid < 0) return fail("waiting for build: %s", strerror(errno));
-            workers[i].pid = 0;
-            if (WIFSIGNALED(status)) return fail("build worker killed by signal %d", WTERMSIG(status));
-            if (!WIFEXITED(status) || WEXITSTATUS(status)) return fail("build worker failed");
-            return workers[i].step;
+            if (pid < 0 && errno == EINTR) pid = 0;
+            if (pid < 0 && errno != ECHILD) return fail("waiting for build: %s", strerror(errno));
+            if (pid) {
+                // ECHILD: the host ignores SIGCHLD and the kernel reaped it.
+                if (pid < 0) fail("build worker exited");
+                else if (WIFSIGNALED(status)) fail("build worker killed by signal %d", WTERMSIG(status));
+                else fail("build worker exited with status %d", WEXITSTATUS(status));
+                forget(i);
+                return workers[i].step;
+            }
+            live = 1;
+#ifdef __linux__
+            if (workers[i].fd >= 0) fds[n++] = (struct pollfd){.fd = workers[i].fd, .events = POLLIN};
+            else
+#endif
+                timeout = 5;
         }
-        usleep(5000);
+        if (!live) return fail("no build workers");
+#ifdef __linux__
+        poll(fds, n, timeout);
+#else
+        usleep(timeout * 1000);
+#endif
     }
 }
 
 void thorn_drain(void) {
     // SIGTERM is handled as cancellation inside Casket. Wait for cleanup
-    // before the driver's defer removes the run directory.
+    // before the driver's defer removes the run directory, then force it.
     for (size_t i = 0; i < 16; i++)
         if (workers[i].pid) kill(workers[i].pid, SIGTERM);
-    for (size_t i = 0; i < 16; i++) {
-        if (!workers[i].pid) continue;
-        while (waitpid(workers[i].pid, NULL, 0) < 0 && errno == EINTR) {}
-        workers[i].pid = 0;
+    for (int tick = 0;; tick++) {
+        int live = 0;
+        for (size_t i = 0; i < 16; i++) {
+            if (!workers[i].pid) continue;
+            pid_t pid = waitpid(workers[i].pid, NULL, tick < 1000 ? WNOHANG : 0);
+            if (pid > 0 || (pid < 0 && errno != EINTR)) forget(i);
+            else live = 1;
+        }
+        if (!live) return;
+        if (tick == 999)
+            for (size_t i = 0; i < 16; i++)
+                if (workers[i].pid) kill(workers[i].pid, SIGKILL);
+        usleep(10000);
     }
-}
-
-int thorn_step_lock(const char *path) {
-    int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-    if (fd < 0) return fail("%s: %s", path, strerror(errno));
-    while (flock(fd, LOCK_EX)) {
-        if (errno == EINTR) continue;
-        close(fd);
-        return fail("locking %s", path);
-    }
-    return fd;
 }

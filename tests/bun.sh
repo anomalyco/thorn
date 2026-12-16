@@ -42,5 +42,6 @@ cache=$(find "$THORN_HOME/sources" -type f | grep -E '/[0-9a-f]{128}$')
 echo broken > "$cache"
 touch src/recheck
 if "$cli" build thorn.js >log 2>&1; then exit 1; fi
-grep -q 'wrong checksum: https://registry.npmjs.org/semver/' log
+grep -q 'downloading again: corrupt source' log
+grep -q 'offline: missing https://registry.npmjs.org/semver/' log
 echo 'Bun vendoring passed'

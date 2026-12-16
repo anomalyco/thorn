@@ -111,8 +111,15 @@ fn restore(cfg: Config, dir: str, hash: str) -> CacheResult needs { Machine } fa
         }
         let path = "${cfg.home}/store/$id"
         if exists(path) {
-            if verify(path)? != item.digest { fail problem("conflicting cache record: $id") }
-            continue
+            let sum = try { verify(path)? } catch {
+                Problem { message, .. } => {
+                    notify(.Warning, "replacing: $message")
+                    discard(cfg, path)?
+                    ""
+                },
+            }
+            if sum != "" && sum != item.digest { fail problem("conflicting cache record: $id") }
+            if sum != "" { continue }
         }
         notify(.Restore, id[65..id.len])
         let blob = cache_file(cfg, dir, item.blob, "tar.zst")?
@@ -155,5 +162,5 @@ fn import_record(record: str, dest: str, blob: str, identity: Identity, expected
     if sum != expected { fail problem("cache verification failed: ${leaf(dest)}") }
     if standalone { write("$record/standalone", sum)? }
     write("$record/identity.json", std.json.encode(identity))?
-    move_to(record, dest)?
+    publish(record, dest)?
 }

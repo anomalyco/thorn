@@ -39,7 +39,7 @@ fn local_launch(cfg: Config, p: Plan, mut built: Vec<Built>) -> bool needs { Mac
         }
         if i == root {
             if exists("$dest/portable") || exists("$dest/runtime") { return false }
-            item.digest = verify(dest)?
+            item.digest = try { verify(dest)? } catch { _ => return false }
             built[i] = item
             step_event(.Reuse, step, key, 0, 0)
             return true
@@ -69,7 +69,7 @@ fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) 
         prior[i] = Built { dest: "$dest/files", digest: sum.clone(), outputs: s.action.outputs.clone(), reused: true, shareable: true }
         if !p.roots.contains(i) || s.inputs.len() == 0 || s.action.archives.len() != 0 { continue }
         if exists(dest) {
-            if !exists("$dest/standalone") || verify(dest)? != sum { continue }
+            if !exists("$dest/standalone") || (try { verify(dest)? } catch { _ => "" }) != sum { continue }
             step_event(.Reuse, s, key, 0, 0)
         } else {
             if cfg.options.offline || !cfg.options.cache { continue }

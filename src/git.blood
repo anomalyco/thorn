@@ -66,8 +66,9 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
         let tree = record.split(" ")[0].clone()
         if valid_hash(tree) && record == "$tree ${sha("$id:$ref:$tree")}" && dir("$base/$tree") {
             if want != "" && want != tree { fail problem("tree mismatch for $address") }
-            if digest("$base/$tree")? != tree { fail problem("cached module differs from pin: $address") }
-            return git_entry("$base/$tree", entry, address, source)?
+            if digest("$base/$tree")? == tree { return git_entry("$base/$tree", entry, address, source)? }
+            notify(.Warning, "exporting again: damaged module tree $tree")
+            discard(cfg, "$base/$tree")?
         }
     }
     let got = if scoped {
@@ -88,10 +89,11 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
     let tree = digest(tmp)?
     if want != "" && want != tree { fail problem("tree mismatch for $address") }
     let root = "$base/$tree"
-    if exists(root) {
-        if digest(root)? != tree { fail problem("cached module differs from pin: $address") }
-        remove(tmp)?
-    } else { move_to(tmp, root)? }
+    if exists(root) && digest(root)? != tree {
+        notify(.Warning, "replacing damaged module tree $tree")
+        discard(cfg, root)?
+    }
+    if exists(root) { remove(tmp)? } else { publish(tmp, root)? }
     if !(cfg.pins is .Read) {
         let data = set(set(set(object(), "commit", text(rev)), "tree", text(tree)), "ref", text(selected))
         record(cfg, "imports", key, data)?
@@ -101,6 +103,14 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
         move_to("$tmp.tree", "$base/$id-$rev.tree")?
     }
     git_entry(root, entry, address, source)?
+}
+
+// Git shares bare repositories and a tree cache. Release this lock before
+// building so only the export is serialized.
+fn build_git(cfg: Config, file: str, address: str) -> str needs { Machine } fails { Problem } {
+    let fd = step_lock("${cfg.tmp}/git.lock")?
+    defer { casket.close_fd(fd) }
+    git_module(cfg, file, address, "source", false)?
 }
 
 fn git_entry(root: str, requested: str, address: str, source: bool) -> str needs { Machine } fails { Problem } {
