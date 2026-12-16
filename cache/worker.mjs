@@ -42,9 +42,16 @@ export async function serve(request, bucket, key, onMiss) {
 }
 
 export default {
-  fetch(request, env, ctx) {
-    return serve(request, env.CACHE, publicKey, id => {
+  // Hits are immutable, so keep them in the edge cache keyed without the query string.
+  async fetch(request, env, ctx, cache = caches.default) {
+    const url = new URL(request.url)
+    const key = request.method === "GET" && new Request(url.origin + url.pathname)
+    const hit = key && await cache.match(key)
+    if (hit) return hit
+    const response = await serve(request, env.CACHE, publicKey, id => {
       ctx.waitUntil(env.BUILDS.fetch(`https://builder/${id}`, { method: "POST" }).catch(() => {}))
     })
+    if (key && response.status === 200) ctx.waitUntil(cache.put(key, response.clone()))
+    return response
   },
 }

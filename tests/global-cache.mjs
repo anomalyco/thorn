@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { createHash, generateKeyPairSync, sign } from "node:crypto"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import test from "node:test"
-import { serve } from "../cache/worker.mjs"
+import worker, { serve } from "../cache/worker.mjs"
 
 test("only signed, exact-key, immutable cache writes; metadata and archive round trip", async () => {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519")
@@ -76,4 +76,33 @@ test("the publisher signs only public registry recipes with pinned sources", t =
     ["bloodhound", { ...pinned, git: "https://github.com/a/b" }],
     ["bloodhound", { ...pinned, local: "/src" }],
   ]) assert.match(publish(name, source), /potentially private/)
+})
+
+test("edge cache serves immutable hits and never caches misses", async () => {
+  const id = "e".repeat(64)
+  const stored = new Map()
+  const cache = {
+    match: async req => stored.get(req.url)?.clone(),
+    put: async (req, res) => { stored.set(req.url, res) },
+  }
+  let reads = 0
+  const misses = []
+  const env = {
+    CACHE: { head: async () => (reads++, reads > 1 ? { customMetadata: { meta: "m" } } : null) },
+    BUILDS: { fetch: async url => misses.push(url) },
+  }
+  const pending = []
+  const ctx = { waitUntil: p => pending.push(p) }
+  const get = query => worker.fetch(new Request(`https://anoma.ly/thorn/cache/v1/${id}.meta${query}`), env, ctx, cache)
+  assert.equal((await get("")).status, 404)
+  await Promise.all(pending)
+  assert.equal(stored.size, 0)
+  assert.equal(misses.length, 1)
+  assert.equal(await (await get("")).text(), "m")
+  await Promise.all(pending)
+  assert.equal(await (await get("?bust=1")).text(), "m")
+  assert.equal(reads, 2)
+  const head = await worker.fetch(new Request(`https://anoma.ly/thorn/cache/v1/${id}.meta`, { method: "HEAD" }), env, ctx, cache)
+  assert.equal(head.status, 200)
+  assert.equal(reads, 3)
 })
