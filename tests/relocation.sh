@@ -6,8 +6,8 @@ thorn=${THORN_BIN:-"$PWD/bin/thorn"}
 mkdir -p .cache
 tmp=$(mktemp -d "$PWD/.cache/relocation.XXXXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
+source tests/lib.sh
 export THORN_OFFLINE=1 HOME=$tmp
-unset THORN_REGISTRY
 mkdir -p "$tmp/project/src"
 echo portable > "$tmp/project/src/data"
 # Give the sandbox a real ELF with room for its output path. No toolchain

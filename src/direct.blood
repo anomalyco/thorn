@@ -69,18 +69,18 @@ fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) 
         prior[i] = Built { dest: "$dest/files", digest: sum.clone(), outputs: s.action.outputs.clone(), reused: true, shareable: true }
         if !p.roots.contains(i) || s.inputs.len() == 0 || s.action.archives.len() != 0 { continue }
         if exists(dest) {
-            if !exists("$dest/standalone") || (try { verify(dest)? } catch { _ => "" }) != sum { continue }
+            if (try { verify(dest)? } catch { _ => "" }) != sum { continue }
+            if !exists("$dest/standalone") {
+                let present = true
+                for dep in identity.inputs {
+                    if !exists("${cfg.home}/store/${dep.id}") { present = false }
+                }
+                if !present { continue }
+            }
             step_event(.Reuse, s, key, 0, 0)
         } else {
             if cfg.options.offline || !cfg.options.cache { continue }
-            let work = "${cfg.tmp}/direct-$i"
-            mkdir(work)?
-            let restored = try { global_restore(cfg, work, dest, key, identity, true)? } catch {
-                Problem { message, .. } => {
-                    notice(.Miss, name, message)
-                    ""
-                },
-            }
+            let restored = global_restore(cfg, dest, key, identity, true)?
             if restored == "" { continue }
             prior[i].digest = restored
             step_event(.Restored, s, key, 0, 0)

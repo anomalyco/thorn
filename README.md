@@ -21,7 +21,7 @@ export PATH="$HOME/.local/bin:$PATH"
 thorn --version
 ```
 
-See [the dogfood guide](DOGFOOD.md) for a first install, tested packages and how to report problems. For native builds on a Mac, see [MACOS.md](MACOS.md).
+See [the dogfood guide](DOGFOOD.md) for a first install, suggested packages and how to report problems. For native builds on a Mac, see [MACOS.md](MACOS.md).
 
 Linux builds need user namespaces and permission to create nested mounts. Restricted containers may block builds. The Linux executable is static; individual packages such as Node target glibc. The Mac executable uses Apple system libraries and the system sandbox. Neither platform requires a package manager to run Thorn.
 
@@ -244,7 +244,7 @@ thorn run -- hello
 
 `thorn.build()` returns a description. `plan` shows the graph. `build` executes the work and prints the output path. Run it again and look for `cached`. Change `hello.c` and build again: you get a new path and the original stays intact.
 
-The script runs inside Casket with a writable copy of `src`, an empty home, temporary storage and no external network. Only declared outputs survive. Interactive shells and `thorn run` have ordinary host access.
+The script runs inside Casket with a writable copy of `src`, an empty home, temporary storage and no network, not even the host's loopback. Only declared outputs survive. Interactive shells and `thorn run` have ordinary host access.
 
 ## Use another package's files
 
@@ -368,7 +368,7 @@ thorn restore ./cache "$digest"
 THORN_OFFLINE=1 thorn run examples/project.js -- rg --version
 ```
 
-The digest verifies the cache bytes. It doesn't authenticate the publisher. Cache v3 uses canonical build paths, so compatible machines can restore under different user directories. It verifies the dependency closure, materializes local references and rejects unsupported embedded paths. Generate a new cache when migrating from older formats. It includes build dependencies conservatively. For registry builds, Thorn automatically checks the [signed global cache](cache/README.md) after a local miss and falls back to building. Set `THORN_CACHE=0` to skip it or `THORN_OFFLINE=1` to disable downloads.
+The digest verifies the cache bytes. It doesn't authenticate the publisher. Each record only has to match the build key it claims, and Thorn reuses it for every later build with that key, so an index can replace the build of any package it names, including registry packages such as the compiler. Restored records aren't marked as imported. Only restore indexes from publishers you trust as much as the registry. Cache v3 uses canonical build paths, so compatible machines can restore under different user directories. It verifies the dependency closure, materializes local references and rejects unsupported embedded paths. Generate a new cache when migrating from older formats. It includes build dependencies conservatively. For registry builds, Thorn automatically checks the [signed global cache](cache/README.md) after a local miss and falls back to building. An entry that fails its signature or digest checks is reported and ignored. Set `THORN_CACHE=0` to skip it or `THORN_OFFLINE=1` to disable downloads.
 
 ## Build tools
 
@@ -396,7 +396,7 @@ On Linux, Make builds itself with the upstream bootstrap script, and Go builds f
 - `source: "."` snapshots the recipe directory. A Git address as a source fetches files without adopting the upstream recipe. HTTPS sources strip one top-level directory by default. Set `strip: 0` for a flat tar or ZIP archive, or `file: "tool"` for a standalone file. Specify `{ url, sha256 }` to verify the first download. Otherwise `thorn lock` can record a first-use digest.
 - Linux schedules up to four independent steps at once. Set `THORN_JOBS` to a value from `1` to `16`; use `1` to run serially.
 - `THORN_HOME` selects the store (default `~/.local/share/thorn`). `THORN_REGISTRY` selects another registry checkout. `THORN_OFFLINE=1` requires all inputs to be cached.
-- Only use trusted recipes. The sandbox isolates build inputs; it isn't a boundary for hostile programs.
+- Only use trusted recipes. The sandbox isolates build inputs; it isn't a boundary for hostile programs. On Linux a PID namespace stops every process when the build ends. macOS has none: a process that leaves the build's process group, such as a daemon or `setsid` child, keeps running after the build. See [MACOS.md](MACOS.md#recipe-portability).
 
 ## Working on Thorn
 
@@ -406,23 +406,10 @@ PsychoScript resolves its pinned regex package at build time. Keep a sibling `bl
 
 ```sh
 ./build.sh
-./smoke.sh
-tests/cli.sh
-tests/library.sh
-tests/releases.sh
-tests/profile.sh
-tests/private.sh
-tests/bun.sh
-tests/sysroot.sh
-tests/portable.sh
-tests/catalog.sh
-tests/discover.sh
-tests/registry.sh
-tests/relocation.sh
-tests/scheduler.sh
-tests/gc.sh
-tests/upgrade.sh
-tests/acceptance.sh
+tests/all.sh            # offline tests
+tests/all.sh --network  # also download packages and use the production cache
 ```
+
+Offline on Linux: `tests/cli.sh`, `catalog.sh`, `discover.sh`, `registry.sh`, `releases.sh`, `private.sh`, `profile.sh`, `sysroot.sh`, `relocation.sh`, `scheduler.sh`, `gc.sh`, `launch.sh`, `library.sh` (also builds the [embedding example](LIBRARY.md)), `upgrade.sh` and `cache-trust.sh` (both relink an isolated copy against a loopback HTTPS origin and disposable keys), and `node --test tests/global-cache.mjs tests/demand.mjs` for the cache Workers. Networked: `./smoke.sh`, `tests/portable.sh`, `bun.sh`, `acceptance.sh` (runs `environment.sh`) and `global-cache.sh`, which needs live production records. On macOS, `tests/all.sh` runs `macos.sh` and `profile.sh`, plus `macos-tools.sh` with `--network`. Tests ignore inherited `THORN_*` settings ([tests/lib.sh](tests/lib.sh)); a platform-specific test exits 77 when skipped.
 
 The [five-tool environment](examples/project.js) exercises Git, Python, Node, PostgreSQL and ripgrep. The tests cover scoped overrides, Git locking, using a cached build offline, real shared libraries and cross-compilation. See [Releasing](RELEASING.md) for the local build and publication process.

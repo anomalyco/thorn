@@ -53,9 +53,20 @@ It supplies private writable paths, so recipes must use `$out`, `$HOME` and
 `$TMPDIR`. The runtime's `bin` contains links to selected macOS tools
 (listed in `scripts/macos`), including Apple Bash and BSD utilities. The
 runner must grant Casket read access to those individual executables.
-Avoid embedding absolute store or staging paths in outputs: Darwin doesn't
-mount the Linux `store_prefix()`, and the cache relocator only recognizes
-that prefix. Use relative links and compiler path trimming where possible.
+Darwin doesn't mount the Linux `store_prefix()`: `$out` and the sources
+are temporary host paths, and inputs are this machine's store paths. The
+cache relocator only recognizes the Linux prefix. A build whose output
+mentions its temporary `$out` fails, and `thorn pack` refuses a record
+that mentions the store. Use relative links and compiler path trimming.
+
+The macOS sandbox is weaker than Linux's:
+
+- There is no PID namespace. Thorn stops the build's process group, but a
+  process that calls `setsid` or daemonizes keeps running and can still
+  write files it opened in the output. Verification later reports the change.
+- The build key covers the runtime's links to `/bin` and `/usr/bin`, not the
+  tools behind them, so an OS update doesn't change cache keys.
+- A sandbox profile error is reported as an unsupported Darwin sandbox policy.
 
 Linux sysroots, GNU-specific options and fixed Linux paths are not portable.
 A successful host build does not imply that every registry recipe supports

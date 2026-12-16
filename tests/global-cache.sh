@@ -6,7 +6,7 @@ thorn=${THORN_BIN:-"$PWD/bin/thorn"}
 mkdir -p .cache
 tmp=$(mktemp -d "$PWD/.cache/global-cache.XXXXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
-unset THORN_OFFLINE THORN_CACHE THORN_GITHUB_REPO THORN_REGISTRY
+source tests/lib.sh
 export THORN_VERBOSE=1
 run() {
   local store=$1 expected=$2

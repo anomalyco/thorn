@@ -21,6 +21,12 @@ struct Config {
     transient: bool = false
     launch: bool = false
     full: bool = false
+    cache_origin: str = "https://anoma.ly/thorn/cache/v1"
+    // Independent keys for the trusted local publisher and the Cloudflare builder.
+    cache_keys: Vec<str> = [
+        "177c94aac5a8e545b247dca1fc6461f50e12805d93b8a330782b882e43c38a3b",
+        "ded0c1eaefc40fb6fdaac1b5b32124407054e0a264437a5447c6ca4702430599",
+    ]
 }
 
 // Steps of one run wait for each other silently.

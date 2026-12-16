@@ -1,19 +1,21 @@
 namespace thorn;
 
-fn literal(s: str) -> casket.Value { casket.Value { text: s.clone() } }
-fn mount(name: str, source: str, at: str) -> casket.Root { casket.Root { name: name.clone(), source: source.clone(), kind: "read", at: at.clone() } }
-fn variable(name: str, value: str) -> casket.Variable { casket.Variable { name: name.clone(), value: literal(value) } }
+fn mount(name: str, source: str, at: str) -> casket.Root {
+    let root = casket.read(name, source)
+    root.at = at.clone()
+    root
+}
+fn variable(name: str, value: str) -> casket.Variable { casket.Variable { name: name.clone(), value: casket.literal(value) } }
 fn slot_var(name: str, root: str) -> casket.Variable { casket.Variable { name: name.clone(), value: casket.Value { root: root.clone() } } }
 
-fn resolve_arg(arg: Arg, refs: Vec<str>) -> casket.Value fails { Problem } {
-    if arg.input == 0 { return literal(arg.text) }
-    if arg.input > refs.len() || (arg.text != "" && !relative(arg.text)) { fail problem("invalid input reference: ${arg.text}") }
-    let path = refs[arg.input - 1]
-    // Two input edges can select the same path; mount it only once.
-    for i in 0..refs.len() {
-        if refs[i] == path { return casket.Value { root: "input$i", suffix: arg.text.clone() } }
-    }
-    fail problem("missing input")
+fn input_ref(arg: Arg, refs: Vec<str>) -> str fails { Problem } {
+    if arg.input == 0 || arg.input > refs.len() || (arg.text != "" && !relative(arg.text)) { fail problem("invalid input reference: ${arg.text}") }
+    refs[arg.input - 1].clone()
+}
+
+fn resolve_arg(arg: Arg, roots: Vec<str>) -> casket.Value fails { Problem } {
+    if arg.input == 0 { return casket.literal(arg.text) }
+    casket.Value { root: input_ref(arg, roots)?, suffix: arg.text.clone() }
 }
 
 fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -> casket.Action needs { Machine } fails { Problem } {
@@ -26,10 +28,13 @@ fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -
         variable("TZ", "UTC"), variable("SOURCE_DATE_EPOCH", "946684800"),
     ]
     let paths: Vec<str> = []
+    // Two input edges can select the same path; mount it only once.
+    let inputs: Vec<str> = []
     for i in 0..refs.len() {
-        let seen = false
-        for j in 0..i { if refs[j] == refs[i] { seen = true } }
-        if !seen { roots.push(mount("input$i", refs[i], builder_path(refs[i]))) }
+        let j: u64 = 0
+        while refs[j] != refs[i] { j += 1 }
+        inputs.push("input$j")
+        if j == i { roots.push(mount("input$i", refs[i], builder_path(refs[i]))) }
     }
     let sysroot = "$work/prefix"
     let layers: Vec<str> = []
@@ -70,15 +75,12 @@ fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -
         roots.push(casket.Root { name: "output_$slot", kind: "output", at: "$dest/$slot" })
         env.push(slot_var(slot, "output_$slot"))
     }
-    for e in a.env {
-        if !word(e.name) || e.name.contains("-") { fail problem("invalid variable ${e.name}") }
-        env.push(casket.Variable { name: e.name.clone(), value: resolve_arg(e.value, refs)? })
-    }
+    for e in a.env { env.push(casket.Variable { name: e.name.clone(), value: resolve_arg(e.value, inputs)? }) }
     let args: Vec<casket.Value> = []
     if a.script != "" {
-        args = [casket.Value { root: "shell", suffix: "bash" }, literal("--noprofile"), literal("--norc"), literal("-eo"), literal("pipefail"), literal("-c"), literal(a.script)]
+        args = [casket.Value { root: "shell", suffix: "bash" }, casket.literal("--noprofile"), casket.literal("--norc"), casket.literal("-eo"), casket.literal("pipefail"), casket.literal("-c"), casket.literal(a.script)]
     } else {
-        for arg in a.argv { args.push(resolve_arg(arg, refs)?) }
+        for arg in a.argv { args.push(resolve_arg(arg, inputs)?) }
     }
     if !std.os.linux() {
         for i in 0..roots.len() { roots[i].at = "" }

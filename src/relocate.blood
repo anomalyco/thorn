@@ -32,19 +32,33 @@ fn has_reference(path: str, needle: [u8]) -> bool needs { std.sys.Fs } fails { s
     false
 }
 
+// A relative link that climbs out of the output tree refers to another package.
+fn escapes(rel: str, target: str) -> bool {
+    if target.starts_with("/") { return false }
+    let depth = rel.split("/").len() - 1
+    for part in target.split("/") {
+        if part == ".." {
+            if depth == 0 { return true }
+            depth -= 1
+        } else if part != "" && part != "." { depth += 1 }
+    }
+    false
+}
+
 // Collect paths, not contents: most packages need no second tree. Never follow
 // output links, including when replacing a link to a different package.
-fn scan_tree(base: str, rel: str, mut paths: Vec<str>) needs { Machine } fails { Problem } {
+fn scan_tree(base: str, rel: str, mut paths: Vec<str>, mut external: bool) needs { Machine } fails { Problem } {
     let prefix = "${store_prefix()}/"
     let needle = std.bytes.of_str(prefix)
     for name in names("$base/$rel")? {
         let child = "$rel/$name"
         let path = "$base/$child"
         match kind(path) {
-            std.sys.FileKind.Dir => scan_tree(base, child, mut paths)?,
+            std.sys.FileKind.Dir => scan_tree(base, child, mut paths, mut external)?,
             std.sys.FileKind.Symlink => {
                 let target = std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")
                 if target.contains(prefix) { paths.push(child.clone()) }
+                if escapes(child, target) { external = true }
             },
             std.sys.FileKind.File => {
                 if has_reference(path, needle.view_of()) ?? fail problem("cannot scan $path") {
@@ -56,23 +70,45 @@ fn scan_tree(base: str, rel: str, mut paths: Vec<str>) needs { Machine } fails {
     }
 }
 
+// Darwin builds see host paths, which the relocator can't rewrite.
+// Return the first file or link under rel that mentions needle.
+fn host_reference(base: str, rel: str, needle: str) -> str needs { Machine } fails { Problem } {
+    let bytes = std.bytes.of_str(needle)
+    for name in names("$base/$rel")? {
+        let child = "$rel/$name"
+        let path = "$base/$child"
+        let found = match kind(path) {
+            std.sys.FileKind.Dir => {
+                let inner = host_reference(base, child, needle)?
+                if inner != "" { return inner }
+                false
+            },
+            std.sys.FileKind.Symlink => (std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")).contains(needle),
+            std.sys.FileKind.File => has_reference(path, bytes.view_of()) ?? fail problem("cannot scan $path"),
+            std.sys.FileKind.Other => fail problem("unsupported output: $path"),
+        }
+        if found { return child }
+    }
+    ""
+}
+
 // ELF string tables, ar members and CPython marshal strings contain literal
 // paths. Preserve all byte offsets, lengths and terminators: padding belongs
 // between path components, not after the filename. Never truncate a prefix.
-fn relocate_file(path: str, prefix: str, target: str, standalone: str) needs { Machine } fails { Problem } {
+// Return whether every reference points into the package named own.
+fn relocate_file(path: str, prefix: str, target: str, own: str) -> bool needs { Machine } fails { Problem } {
     let data = std.sys.Fs.read(path) ?? fail problem("cannot read $path")
     let n = data.len()
-    if standalone != "" {
+    let alone = own != ""
+    if alone {
         let needle = std.bytes.of_str(prefix)
-        let own = std.bytes.of_str("$prefix$standalone/")
+        let self_ref = std.bytes.of_str("$prefix$own/")
         let start: u64 = 0
-        while start < n {
+        while alone && start < n {
             let at = std.bytes.find(data.view_of(), start, n, needle.view_of())
             if at == n { break }
-            if at + own.len() > n || std.bytes.find(data.view_of(), at, at + own.len(), own.view_of()) != at {
-                fail problem("cached output requires another store package")
-            }
-            start = at + own.len()
+            if at + self_ref.len() > n || std.bytes.find(data.view_of(), at, at + self_ref.len(), self_ref.view_of()) != at { alone = false }
+            start = at + self_ref.len()
         }
     }
     if std.bytes.find_byte(data.view_of(), 0, n, 0u8) == n {
@@ -82,7 +118,7 @@ fn relocate_file(path: str, prefix: str, target: str, standalone: str) needs { M
             fail problem("relocated interpreter line too long: $path")
         }
         write(path, relocated)?
-        return
+        return alone
     }
     let elf = n >= 64 && data[0] == 127u8 && data[1] == 'E' && data[2] == 'L' && data[3] == 'F'
     let archive = n >= 8 && std.text.from_utf8_lossy(data.view_of()[0..8]) == "!<arch>\n"
@@ -105,20 +141,27 @@ fn relocate_file(path: str, prefix: str, target: str, standalone: str) needs { M
         offset = at + prefix.len
     }
     try { std.sys.Fs.write(path, data)? } catch { _ => fail problem("cannot relocate $path") }
+    alone
 }
 
+// Mark the record standalone when it is named and needs no other store package.
 fn materialize(record: str, store: str, outputs: Vec<str>, standalone: str) -> str needs { Machine } fails { Problem } {
     let files = "$record/files"
     if !dir(files) || names(files)?.len() != outputs.len() { fail problem("invalid output tree") }
     let paths: Vec<str> = []
+    let external = false
     for slot in outputs {
         if !dir("$files/$slot") { fail problem("missing output $slot") }
-        scan_tree(files, slot, mut paths)?
+        scan_tree(files, slot, mut paths, mut external)?
     }
     seal(files)?
     let sum = digest(files)?
     write("$record/digest", "$sum\n")?
-    if paths.len() == 0 { return sum }
+    let alone = standalone != "" && !external
+    if paths.len() == 0 {
+        if alone { write("$record/standalone", sum)? }
+        return sum
+    }
 
     // Keep canonical bytes for downstream builds and packs. Copy before
     // writing so a restored hardlink cannot modify another file.
@@ -129,16 +172,13 @@ fn materialize(record: str, store: str, outputs: Vec<str>, standalone: str) -> s
         let path = "$files/$rel"
         if kind(path) == std.sys.FileKind.Symlink {
             let target = std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")
-            if standalone != "" && target.replace("$prefix$standalone/", "").contains(prefix) {
-                fail problem("cached link requires another store package")
-            }
+            if target.replace("$prefix$standalone/", "").contains(prefix) { alone = false }
             remove(path)?
             link_to(target.replace(prefix, "$store/"), path)?
-        } else {
-            relocate_file(path, prefix, "$store/", standalone)?
-        }
+        } else if !relocate_file(path, prefix, "$store/", standalone)? { alone = false }
     }
     seal(files)?
+    if alone { write("$record/standalone", sum)? }
     write("$record/runtime", runtime_stamp(store, sum, digest(files)?))?
     sum
 }

@@ -12,8 +12,7 @@ fn reference(b: Built, slot: str) -> str fails { Problem } {
 
 fn assemble(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
     for f in a.files {
-        let _ = resolve_arg(f.value, refs)?
-        let base = refs[f.value.input-1]
+        let base = input_ref(f.value, refs)?
         let src = absolute("$base/${f.value.text}")?
         if src != base && !src.starts_with("$base/") { fail problem("path escapes output: $src") }
         let target = "$result/out/${f.name}"
@@ -73,12 +72,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
     if reused {
         step_event(.Reuse, s, key, 0, 0)
     } else if shareable && !cfg.options.offline && cfg.options.cache && cfg.options.github_repo == "" && a.archives.len() == 0 {
-        sum = try { global_restore(cfg, work, dest, key, identity, false)? } catch {
-            Problem { message, .. } => {
-                notice(.Miss, a.name, message)
-                ""
-            },
-        }
+        sum = global_restore(cfg, dest, key, identity, false)?
         if sum != "" {
             reused = true
             step_event(.Restored, s, key, 0, 0)
@@ -102,6 +96,14 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
             step_event(.Build, s, "", 0, 0)
             sandbox(cfg, action, work)?
             for slot in a.outputs { move_to("$result/output_$slot", "$result/$slot")? }
+            // Darwin's $out is Casket's staging path, removed after the build.
+            // Sources and object files may stay mentioned, as in debug maps.
+            if !std.os.linux() {
+                for slot in a.outputs {
+                    let leak = host_reference(result, slot, "/outputs/output_")?
+                    if leak != "" { fail problem("$leak embeds its temporary output path; Darwin outputs must not record their install prefix") }
+                }
+            }
         }
         let record = "$work/record"
         mkdir(record)?

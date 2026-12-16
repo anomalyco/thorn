@@ -6,6 +6,7 @@ mkdir -p .cache
 tmp=$(mktemp -d "$PWD/.cache/library.XXXXXXXX")
 trap 'find "$tmp" -type d -exec chmod u+w {} +; rm -rf "$tmp"' EXIT
 ./build.sh --library "$tmp/thorn"
+repo=$PWD
 cp examples/embed/workspace.blood "$tmp/"
 cp -R tests/embedding "$tmp/app"
 cd "$tmp"
@@ -57,4 +58,12 @@ BLOOD
 sed -i 's|"app"|"app", "sealed"|' workspace.blood
 if ./thorn/build-app sealed.main sealed >sealed.log 2>&1; then echo "Engine built outside open()"; exit 1; fi
 grep -q 'priv struct literal' sealed.log || { cat sealed.log; exit 1; }
+sed -i 's|"app", "sealed"|"app"|' workspace.blood
+rm -rf sealed
+# LIBRARY.md's example host builds against the same SDK.
+rm -rf app
+cp -R "$repo/examples/embed/app" app
+./thorn/build-app demo.main demo
+env -i PATH=/empty ./demo "$tmp/example" >out
+grep -Eqx 'steps: [0-9]+, [0-9]+ built, hello@.*: hello' out || { cat out; exit 1; }
 echo "standalone Blood host passed"

@@ -87,12 +87,20 @@ fn check(a: Action) fails { Problem } {
     }
     for tool in a.tools { if tool.input == 0 { fail problem("expected package tool") } }
     if count != 1 || a.outputs.len() == 0 { fail problem("${a.name}: expected one nonempty action and at least one output") }
-    for i in 0..a.outputs.len() {
-        let slot = a.outputs[i]
+    // Outputs and env entries become variables beside these.
+    let reserved: Vec<str> = ["HOME", "TMPDIR", "LC_ALL", "TZ", "SOURCE_DATE_EPOCH", "PATH"]
+    let names: Vec<str> = []
+    for slot in a.outputs {
         if !word(slot) || slot.contains("-") { fail problem("invalid output $slot") }
-        for j in 0..i {
-            if a.outputs[j] == slot { fail problem("duplicate output $slot") }
-        }
+        if reserved.contains(slot) { fail problem("output name $slot is reserved") }
+        if names.contains(slot) { fail problem("duplicate output $slot") }
+        names.push(slot.clone())
+    }
+    for e in a.env {
+        if !word(e.name) || e.name.contains("-") { fail problem("invalid variable ${e.name}") }
+        if reserved.contains(e.name) { fail problem("variable ${e.name} is reserved") }
+        if names.contains(e.name) { fail problem("variable ${e.name} duplicates an output or variable") }
+        names.push(e.name.clone())
     }
     if a.vendor != "" && a.vendor != "cargo" && a.vendor != "bun" { fail problem("unknown vendor: ${a.vendor}") }
     if (a.vendor == "bun") != (a.workspaces.len() > 0) { fail problem("expected Bun workspace selection") }
