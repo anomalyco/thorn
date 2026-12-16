@@ -88,6 +88,13 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
             step_event(.Build, s, "", 0, 0)
             sandbox(cfg, action, work)?
             for slot in a.outputs { move_to("$result/output_$slot", "$result/$slot")? }
+            // Darwin mounts $out and sources at temporary host paths.
+            if !std.os.linux() {
+                for slot in a.outputs {
+                    let leak = host_reference(result, slot, "${cfg.tmp}/")?
+                    if leak != "" { fail problem("$leak embeds a temporary build path; Darwin outputs must not record their output or source paths") }
+                }
+            }
         }
         let record = "$work/record"
         mkdir(record)?

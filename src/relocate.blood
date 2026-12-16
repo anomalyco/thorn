@@ -70,6 +70,28 @@ fn scan_tree(base: str, rel: str, mut paths: Vec<str>, mut external: bool) needs
     }
 }
 
+// Darwin builds see host paths, which the relocator can't rewrite.
+// Return the first file or link under rel that mentions needle.
+fn host_reference(base: str, rel: str, needle: str) -> str needs { Machine } fails { Problem } {
+    let bytes = std.bytes.of_str(needle)
+    for name in names("$base/$rel")? {
+        let child = "$rel/$name"
+        let path = "$base/$child"
+        let found = match kind(path) {
+            std.sys.FileKind.Dir => {
+                let inner = host_reference(base, child, needle)?
+                if inner != "" { return inner }
+                false
+            },
+            std.sys.FileKind.Symlink => (std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")).contains(needle),
+            std.sys.FileKind.File => has_reference(path, bytes.view_of()) ?? fail problem("cannot scan $path"),
+            std.sys.FileKind.Other => fail problem("unsupported output: $path"),
+        }
+        if found { return child }
+    }
+    ""
+}
+
 // ELF string tables, ar members and CPython marshal strings contain literal
 // paths. Preserve all byte offsets, lengths and terminators: padding belongs
 // between path components, not after the filename. Never truncate a prefix.

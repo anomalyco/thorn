@@ -58,6 +58,12 @@ fn add_record(mut cache: Cache, dir: str, path: str, expected: str) needs { Mach
     let sum = verify(path)?
     if expected != "" && expected != sum { fail problem("dependency mismatch: $id") }
     let identity = load_identity(path)?
+    if !std.os.linux() {
+        for slot in identity.action.outputs {
+            let leak = host_reference(canonical(path), slot, "${parent(path)}/")?
+            if leak != "" { fail problem("cannot pack $id: $leak embeds this machine's store path") }
+        }
+    }
     for d in identity.inputs { add_record(mut cache, dir, "${parent(path)}/${d.id}", d.digest)? }
     let stage = "$dir/.pack-${casket.Native.random()}"
     notify(.Pack, id[65..id.len])
