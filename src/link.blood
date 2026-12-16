@@ -98,8 +98,14 @@ fn resolve_module(cfg: Config, file: str, address: str) -> Module needs { Machin
 fn load(mut g: Graph, cfg: Config, m: Module) -> u64 needs { Machine } fails { Problem } {
     let file = m.file
     for p in g.active { if p == file { fail problem("import cycle: ${std.text.join(g.active, " -> ")} -> $file") } }
-    let key = std.json.encode(m)
-    for i in 0..g.keys.len() { if g.keys[i] == key { return i } }
+    // Registry bundles pin their own imports, but one recipe version is one module.
+    let key = "$file\n${m.version}"
+    for i in 0..g.keys.len() {
+        if g.keys[i] == key {
+            if m.request != "" { g.code.push("\nmodules[$i].requests.push(${std.json.encode(m.request)});\n") }
+            return i
+        }
+    }
     if g.active.len() >= 64 { fail problem("import depth exceeded at $file") }
     g.active.push(file.clone())
     let src = read(file)?
@@ -110,7 +116,8 @@ fn load(mut g: Graph, cfg: Config, m: Module) -> u64 needs { Machine } fails { P
         edges.push("[${std.json.encode(address)},$child]")
     }
     let idx = g.names.len()
-    let meta = "request:${std.json.encode(m.request)},version:${std.json.encode(m.version)}"
+    let requests = if m.request == "" { "[]" } else { "[${std.json.encode(m.request)}]" }
+    let meta = "requests:$requests,version:${std.json.encode(m.version)}"
     g.code.push("\nmodules.push({$meta,edges:new Map([${std.text.join(edges, ",")}]),load:(thorn)=>{\n${src[0..h.start]}return ${src[h.end..src.len]}\n}});\n")
     g.names.push(file.clone())
     g.keys.push(key)

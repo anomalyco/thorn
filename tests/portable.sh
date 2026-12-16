@@ -22,7 +22,7 @@ JS
 if run plan invalid.js 2>error; then exit 1; fi
 grep -q 'tools must contain packages only' error
 run lock project/package.js
-jq -e '.packages["root:gcc"].bundle and .packages["root:libc"].bundle' project/thorn.lock >/dev/null
+jq -e '.packages["root:gcc"].bundle and ([.packages | to_entries[] | select(.key | test("^registry:[0-9a-f]{64}:libc$")) | .value.bundle] | length > 0)' project/thorn.lock >/dev/null
 [[ $(run run project/package.js -- hello) == hello ]]
 [[ $(env -i HOME="$tmp" THORN_OFFLINE=1 PATH=/empty ./thorn run project/package.js -- hello) == hello ]]
 run install hello

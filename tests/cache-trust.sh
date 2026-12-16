@@ -15,6 +15,7 @@ done
 cat > "$work/link.sh" <<'SH'
 host=$(uname -sm)
 sha=(sha256sum)
+commit=test registry_revision=test
 prepare() { "$blood" load .; }
 SH
 sed -n '/^export THORN_BUILD=/,$p' build.sh >> "$work/link.sh"
@@ -60,7 +61,7 @@ session = Path("src/session.blood").read_text()
 keys = re.search(r"cache_keys: Vec<str> = \[[^\]]*\]", session).group()
 replace("src/session.blood", keys, f'cache_keys: Vec<str> = ["{public("signer.key")}"]')
 replace("src/session.blood", '"https://anoma.ly/thorn/cache/v1"', f'"https://127.0.0.1:{server.server_port}/v1"')
-replace("native/upgrade.c", "CURLOPT_CAINFO, ca", f'CURLOPT_CAINFO, "{Path("server.crt").resolve()}"')
+replace("native/host.c", "CURLOPT_CAINFO, ca)", f'CURLOPT_CAINFO, "{Path("server.crt").resolve()}")')
 subprocess.run(["bash","-eu","link.sh"], check=True)
 
 reg = Path("registry")

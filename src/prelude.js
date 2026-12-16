@@ -88,7 +88,7 @@ function evaluate(id, platform, redirects, config) {
     },
   }
   const value = mod.load(thorn)
-  if (mod.request) {
+  if (mod.requests.length) {
     const pkg = packages.get(value)
     if (!pkg) throw new Error("a published recipe must export a package")
     const version = pkg.spec.version ?? mod.version
@@ -96,7 +96,7 @@ function evaluate(id, platform, redirects, config) {
         !(mod.version.split(".").length < 3 && version.startsWith(mod.version + "."))) {
       throw new Error(pkg.spec.name + "@" + mod.version + " does not match recipe version " + version)
     }
-    if (version) resolved[mod.request] = version
+    if (version) for (const request of mod.requests) resolved[request] = version
     pkg.version = version
   }
   if (shared) instances.set(cacheKey, value)
