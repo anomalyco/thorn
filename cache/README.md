@@ -28,26 +28,23 @@ allowlist maps exact build hashes to reviewed public Linux package selections
 and plan hashes. A request cannot supply a URL, recipe or version. Thorn
 continues locally; a later install can use the signed result.
 
-One SQLite-backed Durable Object holds the queue. Inserting a key and arming
-the alarm is a transaction. The entry stays in the queue while building and
-between retries. A single alarm processes one job at a time, checking R2 again
-before starting a VM. A failed job backs off, then cools down for an hour after
-three failures. Different builds currently share one container slot too.
-The VM also refuses simultaneous builds. Failures can be retried; R2's
-create-only write makes duplicate publication harmless.
+The build hash names a Cloudflare Durable Object and its container. Concurrent
+misses for the same hash arm one alarm. The alarm checks R2 again, starts the
+VM and runs the pinned Thorn CLI directly with the Container exec API. No HTTP
+server or central queue runs in the VM. Cloudflare serializes alarms for each
+key, retries failures with backoff and caps the app at two concurrent containers.
+After exhausting retries, another miss can rearm the key after 30 minutes.
 
-The container has the pinned public CLI, its embedded registry, a small Go
-HTTP server and the approved plans. It recomputes the plan hash before
-running `thorn pack` under Thorn's normal sandbox and only returns a record
-matching the requested key and package. The Durable Object signs the result
-and streams it to R2 with an enforced SHA-256. It never passes the signing
+The Worker verifies the approved plan before running `thorn pack`. It checks the
+pack index, signs the matching result and streams its archive to R2 with an
+enforced SHA-256. It never passes the signing
 key or Cloudflare credentials into the VM. Job status is private under
 `jobs/<key>` in the cache bucket. The cache accepts records up to 100 MB.
 
 ### Deploy the internal builder
 
 Run `cache/demand/deploy` from an authorized maintainer machine with `cf`,
-Wrangler, the `anomaly-secrets` AWS profile and the release public key pin in
+Wrangler, the `anomaly-secrets` AWS profile and the container signing public key pin in
 `src/cache.blood`. The dedicated Ed25519 PKCS#8 key, base64 encoded, lives in
 AWS Secrets Manager at `thorn/production/CACHE_BUILD_SIGNING_KEY`. Only the
 internal builder Worker receives it as a secret. The public upload key and
