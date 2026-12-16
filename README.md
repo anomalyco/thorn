@@ -82,6 +82,16 @@ Thorn links commands into `~/.local/bin`. Put that directory first on `PATH` to 
 
 Installs ignore the current project's lock. Thorn builds the whole request before switching the profile and refuses to overwrite unrelated commands. Uninstalling removes the links and keeps the cached build.
 
+## Install from a private GitHub repository
+
+For a package delegated to a private GitHub commit, sign in with `gh` and select the one repository that Thorn may read:
+
+```sh
+THORN_GITHUB_REPO=example/tools thorn install example-tool
+```
+
+Thorn asks `gh` for the standalone root `thorn.js` at that commit and for checksum-pinned GitHub release assets from the same repository. Use the same setting for subsequent lock or build commands. Other repositories still use the normal Git and HTTPS clients. Offline mode uses only local files.
+
 ## Keep a user profile in Git
 
 Put your everyday tools in `profile.js`:
@@ -351,6 +361,7 @@ export default thorn.build({
 tests/cli.sh
 tests/releases.sh
 tests/profile.sh
+tests/private.sh
 tests/portable.sh
 tests/catalog.sh
 tests/discover.sh

@@ -61,7 +61,13 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
     let base = "${cfg.home}/git"
     let tmp = "${cfg.tmp}/git-${casket.Native.random()}"
     let db = "$base/${sha(repo)}.git"
-    let got = Sys.git(c(repo)?, c(ref)?, c(db)?, c(tmp)?, c"", c("${cfg.root}/ca.pem")?, if cfg.offline { 1 } else { 0 }) ?? fail problem(Sys.error() ?? "git export failed")
+    let private = private_repo()
+    let got = if kind_name == "delegate" && private != "" && repo == "https://github.com/$private" && commit_id(ref) {
+        private_recipe(cfg, private, ref, tmp)?
+        "$ref $ref"
+    } else {
+        Sys.git(c(repo)?, c(ref)?, c(db)?, c(tmp)?, c"", c("${cfg.root}/ca.pem")?, if cfg.offline { 1 } else { 0 }) ?? fail problem(Sys.error() ?? "git export failed")
+    }
     let rev = got[0..40].clone()
     let selected = if want != "" { prop(known, "ref") } else { got[41..got.len].clone() }
     if refresh && !(before is .Null) {

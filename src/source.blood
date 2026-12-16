@@ -15,8 +15,9 @@ fn fetch(cfg: Config, url: str, sum: str) -> str needs { Machine } fails { Probl
     if exists(blob) {
         if file_hash(blob)? != sum { fail problem("corrupt source: $sum") }
     } else {
+        if cfg.offline { fail problem("offline: missing $url") }
         let part = "${cfg.tmp}/part-$sum"
-        download(cfg, url, part)?
+        if !private_asset(url, part)? { download(cfg, url, part)? }
         if file_hash(part)? != sum { fail problem("wrong checksum: $url") }
         move_to(part, blob)?
     }
