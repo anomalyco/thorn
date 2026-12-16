@@ -98,7 +98,6 @@ function evaluate(id, platform, redirects, config) {
     }
     if (version) resolved[mod.request] = version
     pkg.version = version
-    pkg.checksum = mod.checksum
   }
   if (shared) instances.set(cacheKey, value)
   return value
@@ -157,7 +156,6 @@ function finish(entry, platform) {
       else if (source.startsWith("https://") && !source.includes(".git@")) source = { url: source }
       else source = { git: source }
     }
-    if (source.url && def.checksum && !source.sha256) source = { ...source, sha256: def.checksum }
     checkKeys(source, ["url", "sha256", "local", "git", "checksums", "file", "strip"])
     if (source.file !== undefined && source.strip !== undefined) throw new Error("choose source.file or source.strip")
     const { checksums = "", ...material } = source

@@ -78,22 +78,14 @@ fn relative(path: str) -> bool {
 struct Module {
     file: str
     version: str = ""
-    checksum: str = ""
     request: str = ""
 }
 
 fn resolve_module(cfg: Config, file: str, address: str) -> Module needs { Machine } fails { Problem } {
-    if address.starts_with("./") || address.starts_with("../lib/") {
-        let p: str = if address.starts_with("../lib/") {
-            if !file.starts_with("${cfg.home}/recipes/") || !relative(address[3..address.len]) {
-                fail problem("shared lib imports are local to the catalog")
-            }
-            "${parent(parent(file))}/${address[3..address.len]}"
-        } else {
-            let tail = address[2..address.len].clone()
-            if !relative(tail) { fail problem("invalid module path: $address") }
-            "${parent(file)}/$tail"
-        }
+    if address.starts_with("./") {
+        let tail = address[2..address.len].clone()
+        if !relative(tail) { fail problem("invalid module path: $address") }
+        let p = "${parent(file)}/$tail"
         if !p.ends_with(".js") || (std.sys.Fs.resolve(p) ?? "") != p { fail problem("missing or noncanonical module: $p") }
         return Module { file:p }
     }
@@ -118,7 +110,7 @@ fn load(mut g: Graph, cfg: Config, m: Module) -> u64 needs { Machine } fails { P
         edges.push("[${std.json.encode(address)},$child]")
     }
     let idx = g.names.len()
-    let meta = "request:${std.json.encode(m.request)},version:${std.json.encode(m.version)},checksum:${std.json.encode(m.checksum)}"
+    let meta = "request:${std.json.encode(m.request)},version:${std.json.encode(m.version)}"
     g.code.push("\nmodules.push({$meta,edges:new Map([${std.text.join(edges, ",")}]),load:(thorn)=>{\n${src[0..h.start]}return ${src[h.end..src.len]}\n}});\n")
     g.names.push(file.clone())
     g.keys.push(key)
