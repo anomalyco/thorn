@@ -1,0 +1,17 @@
+{
+  "name": "thorn-cache-builder",
+  "account_id": "15d29c8639fd3733b1b5486a2acfd968",
+  "main": "index.mjs",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "containers": [{
+    "class_name": "Builder",
+    "image": "registry.cloudchamber.cfdata.org/15d29c8639fd3733b1b5486a2acfd968/thorn-demand:bacb3df55aa0dd80",
+    "instance_type": "standard-2",
+    "max_instances": 1
+  }],
+  "durable_objects": { "bindings": [{ "class_name": "Builder", "name": "BUILDER" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Builder"] }],
+  "r2_buckets": [{ "binding": "CACHE", "bucket_name": "thorn-global-cache-v1" }]
+}

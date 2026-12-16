@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live Linux smoke test. Requires the public hello and jq records, never a signing key.
+# Live Linux smoke test. Requires the public hello, jq and jq-bin records, never a signing key.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 thorn=${THORN_BIN:-"$PWD/bin/thorn"}
@@ -39,6 +39,10 @@ grep -q '^restored jq@' "$tmp/log"
 [[ $("$HOME/.local/bin/jq" -n '6 * 7') == 42 ]]
 THORN_OFFLINE=1 "$thorn" gc --apply
 [[ $(THORN_OFFLINE=1 "$thorn" run jq -- jq -n '6 * 7' 2>"$tmp/log") == 42 ]]
+
+# A container-signed artifact must be trusted by the shipped CLI too.
+[[ $("$thorn" run jq-bin -- jq -n '6 * 7' 2>"$tmp/log") == 42 ]]
+grep -q '^restored jq-bin@' "$tmp/log"
 
 # A transitive recipe change invalidates the lookup even with old hints.
 cp -R ../thorn-packages/{jq,jq-bin,make,gcc-bootstrap,coreutils-bin,libc,cxxruntime,cache.json,.index} "$tmp/registry/"

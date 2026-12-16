@@ -26,9 +26,10 @@ jobs:
           persist-credentials: false
       - name: Check maintainer scripts and recipe syntax
         run: |
-          for file in build.sh scripts/{link,native,release,install.sh} cache/build tests/*.sh smoke.sh; do bash -n "$file"; done
+          for file in build.sh scripts/{link,native,release,install.sh} cache/build cache/demand/deploy tests/*.sh smoke.sh; do bash -n "$file"; done
           for file in examples/*.js examples/*/*.js; do node --input-type=module --check < "$file"; done
           node --check src/prelude.js
+          node --test tests/global-cache.mjs tests/demand.mjs
           jq -e '.packages["root:gcc"].bundle and .packages["root:node@22"].version' examples/thorn.lock
   npm:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.repository == 'anomalyco/thorn'

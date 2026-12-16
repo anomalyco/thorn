@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Internal Worker + VM. The public cache binding and routes are managed by Thermite.
+set -euo pipefail
+cd "$(dirname "$0")"
+export CLOUDFLARE_ACCOUNT_ID=15d29c8639fd3733b1b5486a2acfd968
+export CLOUDFLARE_CONTAINER_REGISTRY=registry.cloudchamber.cfdata.org
+export WRANGLER_SEND_METRICS=false
+cf auth whoami >/dev/null
+export CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN:-$(jq -er .oauth_token ~/.config/cloudflare/config/default.json)}"
+
+if [[ ${1:-} == --image ]]; then
+  curl -fsSL https://github.com/anomalyco/thorn/releases/download/v0.3.1/thorn-linux-x64 -o image/thorn
+  echo 'ad468f686f642e3070c60fdb17c65c98236ffbfef1fe42f5f0241f7c9985f073  image/thorn' | sha256sum -c -
+  chmod 755 image/thorn
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w' -o image/server server.go
+  tag=$(cat image/{server,thorn,approved.json,Dockerfile} | sha256sum | cut -c1-16)
+  docker build --provenance=false --platform linux/amd64 -t "thorn-demand:$tag" image
+  cf containers push --tag "thorn-demand:$tag"
+  sed -i -E "s/thorn-demand:[a-z0-9]+/thorn-demand:$tag/" wrangler.jsonc
+fi
+
+# Keep the private signing key off disk and out of argv, logs and the Docker build.
+secret() {
+  aws --profile anomaly-secrets --region us-east-1 secretsmanager get-secret-value \
+    --secret-id thorn/production/CACHE_BUILD_SIGNING_KEY --query SecretString --output text
+}
+pin=$(secret | base64 -d | openssl pkey -inform DER -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+[[ ${#pin} == 64 ]] && grep -Fq "signed_by(\"$pin\"" ../../src/cache.blood || exit 1
+wrangler deploy
+secret | wrangler secret put CACHE_BUILD_SIGNING_KEY

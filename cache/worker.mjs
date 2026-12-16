@@ -2,7 +2,7 @@ export const publicKey = "177c94aac5a8e545b247dca1fc6461f50e12805d93b8a330782b88
 const bytes = hex => Uint8Array.from(hex.match(/../g), pair => parseInt(pair, 16))
 const reply = status => new Response(null, { status, headers: { "Cache-Control": "no-store" } })
 
-export async function serve(request, bucket, key) {
+export async function serve(request, bucket, key, onMiss) {
   const { pathname } = new URL(request.url)
   const match = /^\/thorn\/cache\/v1\/([0-9a-f]{64})\.(meta|tar\.zst)$/.exec(pathname)
   if (!match) return reply(404)
@@ -27,7 +27,10 @@ export async function serve(request, bucket, key) {
   if (request.method !== "GET" && request.method !== "HEAD") return reply(405)
   const info = type === "meta"
   const item = info || request.method === "HEAD" ? await bucket.head(object) : await bucket.get(object)
-  if (!item) return reply(404)
+  if (!item) {
+    if (info && request.method === "GET") onMiss?.(id)
+    return reply(404)
+  }
   const body = info ? item.customMetadata.meta : item.body
   return new Response(request.method === "HEAD" ? null : body, {
     headers: {
@@ -39,7 +42,9 @@ export async function serve(request, bucket, key) {
 }
 
 export default {
-  fetch(request, env) {
-    return serve(request, env.CACHE, publicKey)
+  fetch(request, env, ctx) {
+    return serve(request, env.CACHE, publicKey, id => {
+      ctx.waitUntil(env.BUILDS.fetch(`https://builder/${id}`, { method: "POST" }).catch(() => {}))
+    })
   },
 }

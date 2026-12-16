@@ -11,7 +11,10 @@ const worker = cf.workers.Script("cache", {
   name: "thorn-global-cache",
   code: thermite.asset("./worker.mjs"),
   compatibilityDate: "2026-01-01",
-  bindings: { CACHE: { type: "r2_bucket", bucketName: bucket.name } },
+  bindings: {
+    CACHE: { type: "r2_bucket", bucketName: bucket.name },
+    BUILDS: { type: "service", service: "thorn-cache-builder" },
+  },
 }, { adopt: "thorn-global-cache", protect: true })
 
 cf.workers.Route("public", {

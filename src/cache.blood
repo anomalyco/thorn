@@ -141,7 +141,9 @@ fn global_restore(cfg: Config, work: str, dest: str, key: str, identity: Identit
         !valid_hash(body[128..192]) || !valid_hash(body[192..256]) { fail problem("invalid cache metadata") }
     let signature = std.text.from_hex(body[128..256]) ?? fail problem("invalid cache signature")
     let message = "anomaly.thorn.cache.v1\n$key\n${body[0..128]}\n"
-    if !signed_by("177c94aac5a8e545b247dca1fc6461f50e12805d93b8a330782b882e43c38a3b", message, signature.view_of()) {
+    // Independent keys for the trusted local publisher and the Cloudflare builder.
+    if !signed_by("177c94aac5a8e545b247dca1fc6461f50e12805d93b8a330782b882e43c38a3b", message, signature.view_of()) &&
+        !signed_by("ded0c1eaefc40fb6fdaac1b5b32124407054e0a264437a5447c6ca4702430599", message, signature.view_of()) {
         fail problem("invalid cache signature")
     }
     let blob = "$work/cache.tar.zst"

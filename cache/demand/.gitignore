@@ -1,0 +1,5 @@
+image/server
+image/thorn
+.catalog-*/
+.wrangler/
+node_modules/

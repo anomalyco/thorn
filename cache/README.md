@@ -13,11 +13,54 @@ Missing hints and cache misses use the normal dependency-first build. `thorn pac
 always includes the full build graph.
 
 The key hashes the local v3 identity, including platform, builder policy, action,
-shell, inputs and their canonical digests. The pinned Ed25519 key authenticates
+shell, inputs and their canonical digests. Each pinned Ed25519 key authenticates
 `anomaly.thorn.cache.v1\n<build-key>\n<blob-sha256><tree-sha256>\n`.
 The client checks the `.tar.zst` hash before extraction and the tree digest before
 atomic installation, using portable restore's relocation path. Any remote failure
 falls back to building. Local corruption still fails verification.
+
+## Build on a cache miss
+
+The public Worker returns the miss immediately and uses a service binding to
+notify `thorn-cache-builder` in the background. Only `GET` misses for a
+well-formed `.meta` key qualify. The internal service has no public URL. Its
+allowlist maps exact build hashes to reviewed public Linux package selections
+and plan hashes. A request cannot supply a URL, recipe or version. Thorn
+continues locally; a later install can use the signed result.
+
+One SQLite-backed Durable Object holds the queue. Inserting a key and arming
+the alarm is a transaction. The entry stays in the queue while building and
+between retries. A single alarm processes one job at a time, checking R2 again
+before starting a VM. A failed job backs off, then cools down for an hour after
+three failures. Different builds currently share one container slot too.
+The VM also refuses simultaneous builds. Failures can be retried; R2's
+create-only write makes duplicate publication harmless.
+
+The container has the pinned public CLI, its embedded registry, a small Go
+HTTP server and the approved plans. It recomputes the plan hash before
+running `thorn pack` under Thorn's normal sandbox and only returns a record
+matching the requested key and package. The Durable Object signs the result
+and streams it to R2 with an enforced SHA-256. It never passes the signing
+key or Cloudflare credentials into the VM. Job status is private under
+`jobs/<key>` in the cache bucket. The cache accepts records up to 100 MB.
+
+### Deploy the internal builder
+
+Run `cache/demand/deploy` from an authorized maintainer machine with `cf`,
+Wrangler, the `anomaly-secrets` AWS profile and the release public key pin in
+`src/cache.blood`. The dedicated Ed25519 PKCS#8 key, base64 encoded, lives in
+AWS Secrets Manager at `thorn/production/CACHE_BUILD_SIGNING_KEY`. Only the
+internal builder Worker receives it as a secret. The public upload key and
+release signing key are independent. Thorn 0.3.2+ accepts both cache signers.
+
+The deployment uses Wrangler for the Container class and Durable Object
+migration, and `cf containers push` for images. The default command reuses
+the pinned image. To change the allowlist, from `cache/demand` run
+`node catalog.mjs <reviewed package selections...>` with the pinned binary
+at `image/thorn` and the official registry next to the Thorn checkout. Review
+the exact selection and plan changes, run `./deploy --image`, and commit the
+catalog and new image tag. Deploy the internal service before binding the
+public Worker. Run `node --test tests/{global-cache,demand}.mjs` from the root.
 
 ## Publish one reviewed public build
 
@@ -67,7 +110,7 @@ thermite refresh --stage production --check
 commit and the exact packages approved for publication. The builder exports
 that commit, builds with remote cache reads disabled, and signs and publishes
 only the selected records. Existing local builds are reused. Missing requests
-from public clients cannot trigger builds or choose code for the signer.
+from public clients cannot trigger this local publisher or choose its inputs.
 
 Install the trusted copies under `~/.local/opt/thorn-builder/` (`bin/thorn`,
 `cache/build`, `cache/publish.mjs`, `cache/worker.mjs`). Put the two units in
