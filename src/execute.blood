@@ -1,7 +1,7 @@
 namespace thorn;
 
 @derive(std.Json)
-struct Built { dest: str, outputs: Vec<str>, digest: str, reused: bool }
+struct Built { dest: str, outputs: Vec<str>, digest: str, reused: bool, shareable: bool }
 
 fn reference(b: Built, slot: str) -> str fails { Problem } {
     for output in b.outputs {
@@ -28,9 +28,11 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
     mkdir(work)?
     let refs: Vec<str> = []
     let inputs: Vec<Dependency> = []
+    let shareable = modules[s.module].starts_with("${cfg.home}/recipes/") && a.source.local == "" && a.source.git == ""
     for input in s.inputs {
         if input.step >= index { fail problem("invalid build graph") }
         let b = built[input.step]
+        if !b.shareable { shareable = false }
         let path = parent(parent(reference(b, input.slot)?))
         refs.push("${canonical(path)}/${input.slot}")
         inputs.push(Dependency { id: leaf(path), slot: input.slot.clone(), digest: b.digest.clone() })
@@ -63,7 +65,19 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
         sum = verify(dest)?
         if !terminal(2) { log("reuse ${label(s)} $short") }
         else if env("THORN_VERBOSE") == "1" { event(2,"·","2","reuse","${label(s)}  $short") }
-    } else {
+    } else if shareable && !cfg.offline && env("THORN_CACHE") != "0" && private_repo() == "" && a.archives.len() == 0 {
+        sum = try { global_restore(cfg, work, dest, key, identity)? } catch {
+            Problem { message } => {
+                if env("THORN_VERBOSE") == "1" { log("cache miss: $message") }
+                ""
+            },
+        }
+        if sum != "" {
+            reused = true
+            if !terminal(2) { log("restored ${label(s)} $short") }
+        }
+    }
+    if !reused {
         if a.archives.len() > 0 { progress("unpack",label(s)) }
         else if a.files.len() > 0 { progress("compose",label(s)) }
         let result = "$work/result"
@@ -89,7 +103,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
         sum = materialize(record, "${cfg.home}/store", a.outputs)?
         move_to(record, dest)?
     }
-    Built { dest: "$dest/files", outputs: a.outputs.clone(), digest: sum, reused }
+    Built { dest: "$dest/files", outputs: a.outputs.clone(), digest: sum, reused, shareable }
 }
 
 fn explain(p: Plan, id: u64, wanted: str, prefix: str) needs { Machine } fails { Problem } {

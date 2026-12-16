@@ -33,7 +33,7 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
             if input.step >= i { fail problem("invalid build graph") }
         }
         started.push(false)
-        built.push(Built { dest: "", outputs: [], digest: "", reused: false })
+        built.push(Built { dest: "", outputs: [], digest: "", reused: false, shareable: false })
     }
     let running: u64 = 0
     let first: u64 = 0

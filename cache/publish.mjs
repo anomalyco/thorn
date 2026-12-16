@@ -1,0 +1,48 @@
+// Run separately from the builder. Never send the index, sources, or sibling records.
+import { createHash, createPublicKey, sign } from "node:crypto"
+import { readFileSync, statSync } from "node:fs"
+import { join } from "node:path"
+
+import { publicKey } from "./worker.mjs"
+
+const sha = data => createHash("sha256").update(data).digest("hex")
+const hash = /^[a-f0-9]{64}$/
+const [dir, index, id, key] = process.argv.slice(2)
+if (!dir || !hash.test(index) || !key || process.env.THORN_GITHUB_REPO)
+  throw Error("usage: node cache/publish.mjs DIR REVIEWED_PUBLIC_INDEX_SHA256 RECORD_ID KEY_FILE")
+
+const body = readFileSync(join(dir, `${index}.json`))
+if (sha(body) !== index) throw Error("index digest mismatch")
+const cache = JSON.parse(body)
+if (cache.version !== 3) throw Error("expected portable cache v3")
+const seen = new Set()
+for (const record of cache.records) {
+  const { action, inputs, source } = record.identity
+  if (!hash.test(record.blob) || !hash.test(record.digest) || !hash.test(record.id.slice(0, 64)) ||
+      record.id !== `${sha(JSON.stringify(record.identity))}-${action.name}` || seen.has(record.id) ||
+      inputs.some(dep => !seen.has(dep.id)) || action.source.local || action.source.git ||
+      source || /blood/i.test(JSON.stringify(record.identity)))
+    throw Error("refusing invalid or potentially private pack")
+  seen.add(record.id)
+}
+const record = cache.records.find(r => r.id === id)
+if (!record || record.identity.action.archives.length) throw Error("select one public build record")
+const path = join(dir, `${record.blob}.tar.zst`)
+if (statSync(path).size > 100000000) throw Error("cache object too large")
+const blob = readFileSync(path)
+if (sha(blob) !== record.blob) throw Error("blob digest mismatch")
+const build = id.slice(0, 64)
+const hashes = record.blob + record.digest
+const message = Buffer.from(`anomaly.thorn.cache.v1\n${build}\n${hashes}\n`)
+const pem = readFileSync(key)
+const signer = createPublicKey(pem).export({ format: "der", type: "spki" })
+if (signer.subarray(-32).toString("hex") !== publicKey) throw Error("not the trusted cache signer")
+const meta = hashes + sign(null, message, pem).toString("hex")
+const url = `https://anoma.ly/labs/thorn-cache/v1/${build}`
+const response = await fetch(`${url}.tar.zst`, {
+  method: "PUT", redirect: "error", headers: { "X-Thorn-Meta": meta }, body: blob,
+})
+if (response.status !== 201 && response.status !== 409) throw Error(`publish: HTTP ${response.status}`)
+const check = await fetch(`${url}.meta`, { redirect: "error" })
+if (!check.ok || await check.text() !== meta) throw Error("published metadata missing or conflicting")
+console.log(`${response.status === 201 ? "published" : "already published"} ${id}`)

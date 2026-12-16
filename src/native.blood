@@ -1,5 +1,7 @@
 namespace thorn;
 extern service Sys {
+    fn cache_get(url: std.ffi.CStr, path: std.ffi.CStr, ca: std.ffi.CStr, limit: u64) -> i32 = "thorn_cache_get";
+    fn cache_verify(key: std.ffi.CStr, meta: std.ffi.CStr) -> i32 = "thorn_cache_verify";
     fn self_path() -> Option<str> = "thorn_self";
     fn worker(step: u64) -> i32 = "thorn_worker";
     fn finished() -> i64 = "thorn_finished";

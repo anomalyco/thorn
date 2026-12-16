@@ -15,7 +15,7 @@ int thorn_upgrade_lock(const char *root) {
 }
 
 // Release files are immutable origin paths. Never follow redirects or accept a partial response.
-int thorn_release_get(const char *url, const char *dst, const char *ca, uint64_t limit) {
+static int bounded_get(const char *url, const char *dst, const char *ca, uint64_t limit, long timeout) {
     CURL *c = curl_easy_init();
     if (!c) return fail("initializing HTTPS");
     FILE *file = fopen(dst, "wbx");
@@ -28,7 +28,7 @@ int thorn_release_get(const char *url, const char *dst, const char *ca, uint64_t
     curl_easy_setopt(c, CURLOPT_USERAGENT, "thorn/stable/" THORN_VERSION);
     curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 15L);
-    curl_easy_setopt(c, CURLOPT_TIMEOUT, 180L);
+    curl_easy_setopt(c, CURLOPT_TIMEOUT, timeout);
     curl_easy_setopt(c, CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)limit);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, file);
     CURLcode status = curl_easy_perform(c);
@@ -38,6 +38,10 @@ int thorn_release_get(const char *url, const char *dst, const char *ca, uint64_t
     if (fclose(file)) return fail("writing %s", dst);
     if (status) return fail("%s: %s", url, curl_easy_strerror(status));
     return code == 200 ? 0 : fail("%s: HTTP %ld", url, code);
+}
+
+int thorn_release_get(const char *url, const char *dst, const char *ca, uint64_t limit) {
+    return bounded_get(url, dst, ca, limit, 180L);
 }
 
 // Pin Thorn's raw Ed25519 public key here before enabling direct releases.

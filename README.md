@@ -323,7 +323,7 @@ thorn restore ./cache "$digest"
 THORN_OFFLINE=1 thorn run examples/project.js -- rg --version
 ```
 
-The digest verifies the cache bytes. It doesn't authenticate the publisher. Cache v3 uses canonical build paths, so compatible machines can restore under different user directories. It verifies the dependency closure, materializes local references and rejects unsupported embedded paths. Generate a new cache when migrating from older formats. It includes build dependencies conservatively. There is no automatic remote lookup yet.
+The digest verifies the cache bytes. It doesn't authenticate the publisher. Cache v3 uses canonical build paths, so compatible machines can restore under different user directories. It verifies the dependency closure, materializes local references and rejects unsupported embedded paths. Generate a new cache when migrating from older formats. It includes build dependencies conservatively. For registry builds, Thorn automatically checks the [signed global cache](cache/README.md) after a local miss and falls back to building. Set `THORN_CACHE=0` to skip it or `THORN_OFFLINE=1` to disable downloads.
 
 ## Build tools
 

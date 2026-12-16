@@ -120,15 +120,37 @@ fn restore(home: str, tmp: str, root: str, dir: str, hash: str) needs { Machine 
             continue
         }
         if terminal(2) { progress("restore", id[65..id.len]) }
-        let record = "$tmp/new"
-        unpack(cache_file(root, tmp, dir, item.blob, "tar.zst")?, "$record/files", "")?
-        let sum = materialize(record, "$home/store", item.identity.action.outputs)?
-        if sum != item.digest { fail problem("cache verification failed: $id") }
-        write("$record/identity.json", std.json.encode(item.identity))?
-        move_to(record, path)?
+        let blob = cache_file(root, tmp, dir, item.blob, "tar.zst")?
+        import_record("$tmp/new", path, blob, item.identity, item.digest)?
         count += 1
         if !terminal(2) { log("restored $id") }
     }
     clear_progress()
     if terminal(2) { event(2,"✓","32","restored","$count new · ${cache.records.len()-count} cached") }
+}
+
+// Metadata is exactly blob SHA-256 || canonical tree SHA-256 || Ed25519 signature,
+// all lowercase hex. The build key commits to the complete local identity.
+fn global_restore(cfg: Config, work: str, dest: str, key: str, identity: Identity) -> str needs { Machine } fails { Problem } {
+    let base = "https://anoma.ly/labs/thorn-cache/v1/$key"
+    let ca = "${cfg.root}/ca.pem"
+    let meta = "$work/cache.meta"
+    ok(Sys.cache_get(c("$base.meta")?, c(meta)?, c(ca)?, 256))?
+    let body = read(meta)?
+    if body.len != 256 { fail problem("invalid cache metadata") }
+    ok(Sys.cache_verify(c(key)?, c(body)?))?
+    let blob = "$work/cache.tar.zst"
+    ok(Sys.cache_get(c("$base.tar.zst")?, c(blob)?, c(ca)?, 100000000))?
+    if file_hash(blob)? != body[0..64] { fail problem("invalid cache blob") }
+    let sum = body[64..128].clone()
+    import_record("$work/global", dest, blob, identity, sum)?
+    sum
+}
+
+fn import_record(record: str, dest: str, blob: str, identity: Identity, expected: str) needs { Machine } fails { Problem } {
+    unpack(blob, "$record/files", "")?
+    let sum = materialize(record, parent(dest), identity.action.outputs)?
+    if sum != expected { fail problem("cache verification failed: ${leaf(dest)}") }
+    write("$record/identity.json", std.json.encode(identity))?
+    move_to(record, dest)?
 }

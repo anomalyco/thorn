@@ -184,6 +184,7 @@ int thorn_download(const char *url, const char *dst, const char *ca) {
 #include "git.c"
 #include "scheduler.c"
 #include "upgrade.c"
+#include "cache.c"
 
 // Casket inherits stdout and stderr. Keep the command's stdout machine-readable,
 // and retain the tail of a failed build without buffering compiler output in RAM.
