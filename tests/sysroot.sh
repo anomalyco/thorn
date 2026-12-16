@@ -13,16 +13,18 @@ const compiler = thorn.build({
   name: "compiler", sysroot: true,
   script: 'echo build-only > "$out/compiler"',
 })
-const support = thorn.build({
+const supportSpec = {
   name: "support", sysroot: true,
   script: 'echo dependency > "$out/support"',
-})
+}
+const support = thorn.build(supportSpec)
+const duplicate = thorn.build(supportSpec)
 const library = thorn.build({
   name: "library", tools: [compiler], requires: [support], sysroot: true,
   script: 'test -f /usr/compiler && echo header > "$out/header"',
 })
 export default thorn.build({
-  name: "consumer", tools: [library],
+  name: "consumer", tools: [library, duplicate],
   script: 'test ! -f /usr/compiler && cat /usr/header /usr/support > "$out/result"',
 })
 JS

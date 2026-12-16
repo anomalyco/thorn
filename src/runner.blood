@@ -32,16 +32,19 @@ fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -
         if !seen { roots.push(mount("input$i", refs[i], builder_path(refs[i]))) }
     }
     let sysroot = "$work/prefix"
-    let layered = false
+    let layers: Vec<str> = []
     for tool in a.tools {
         if tool.input > refs.len() { fail problem("missing tool input") }
         let prefix = refs[tool.input-1]
         if tool.sysroot {
             if !std.os.linux() { fail problem("no sysroots on Darwin") }
+            // Separate imports can resolve to the same store output.
+            if layers.contains(prefix) { continue }
+            layers.push(prefix.clone())
             ok(Sys.merge(c(prefix)?, c(sysroot)?))?
-            layered = true
         } else { paths.push("${builder_path(prefix)}/bin") }
     }
+    let layered = layers.len() != 0
     if layered {
         roots.push(mount("usr", sysroot, "/usr"))
         for sub in ["lib", "lib64"] {
