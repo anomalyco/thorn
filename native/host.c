@@ -158,17 +158,21 @@ static int get(const char *url, const char *dst, const char *ca, const char *age
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
         if (fclose(f)) {
             curl_easy_cleanup(c);
-            return fail("writing %s: %s", dst, strerror(errno));
+            int rc = fail("writing %s: %s", dst, strerror(errno));
+            unlink(dst);
+            return rc;
         }
         if (!transient(status, code))
             break;
     }
     curl_easy_cleanup(c);
-    if (status == CURLE_HTTP_RETURNED_ERROR)
-        return fail("%s: HTTP %ld", url, code);
-    if (status)
-        return fail("%s: %s", url, curl_easy_strerror(status));
-    return code == 200 ? 0 : fail("%s: HTTP %ld", url, code);
+    int rc = status == CURLE_HTTP_RETURNED_ERROR ? fail("%s: HTTP %ld", url, code)
+             : status                            ? fail("%s: %s", url, curl_easy_strerror(status))
+             : code != 200                       ? fail("%s: HTTP %ld", url, code)
+                                                 : 0;
+    if (rc)
+        unlink(dst);
+    return rc;
 }
 int thorn_download(const char *url, const char *dst, const char *ca, uint64_t limit, uint64_t timeout, int follow,
                    int attempts) {

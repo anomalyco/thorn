@@ -219,7 +219,8 @@ static int file_copy(const char *src, const char *dst, int mode) {
     if (out >= 0 && close(out) && !err)
         err = errno;
     return err ? fail("copy %s to %s: %s", src, dst, strerror(err)) : 0;
-}// One physical walk for copying, composing a tool prefix, sealing and deleting.
+}
+// One physical walk for copying, composing a tool prefix, sealing and deleting.
 // Do not follow symlinks, including at collisions when joining two tool trees.
 enum { COPY, MERGE, SEAL, REMOVE, PACK };
 static int walk(const char *src, const char *dst, int op, struct archive *out) {
@@ -356,7 +357,7 @@ const char *thorn_pack(const char *src, const char *dst) {
         rc = fail("initializing tree digest");
     if (!rc)
         rc = walk(src, "", PACK, out);
-    if (archive_write_close(out) != ARCHIVE_OK)
+    if (archive_write_close(out) != ARCHIVE_OK && !rc)
         rc = fail("closing archive: %s", archive_error_string(out));
     archive_write_free(out);
     if (!*dst && !rc && !EVP_DigestFinal_ex(ctx, d, NULL))
