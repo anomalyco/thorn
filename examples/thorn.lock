@@ -159,7 +159,7 @@
     "root:git": {
       "recipe": "2.js",
       "bundle": "80410717f75ab2c076722d0238eb0012557722b2c715163989c3f19ce573b0ad",
-      "revision": "c34156d3b86dc181bf17651eb9cc81efa90fb6f2",
+      "revision": "cbef6872113b8c6360761e696c6a485c97aadd45",
       "version": "2.56.1"
     },
     "root:rust": {
