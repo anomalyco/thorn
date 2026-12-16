@@ -60,7 +60,7 @@ private under `jobs/<key>` in the cache bucket: `building`, `retrying`,
 
 Run `cache/demand/deploy` from an authorized maintainer machine with `cf`,
 Wrangler, Docker, the `anomaly-secrets` AWS profile and the container signing public key pin in
-`src/cache.blood`. The dedicated Ed25519 PKCS#8 key, base64 encoded, lives in
+`src/session.blood` (`cache_keys`). The dedicated Ed25519 PKCS#8 key, base64 encoded, lives in
 AWS Secrets Manager at `thorn/production/CACHE_BUILD_SIGNING_KEY`. Only the
 internal builder Worker receives it as a secret. The public upload key and
 release signing key are independent. Thorn 0.3.2+ accepts both cache signers.
@@ -82,7 +82,7 @@ image. Review the selection and plan changes and commit the catalog, pins and
 new image tag. Deploy the internal service before binding the public Worker.
 Run `node --test tests/{global-cache,demand}.mjs` from the root.
 
-The catalog derives each key the way `src/cache.blood` does. Dependency keys
+The catalog derives each key the way `src/execute.blood` does. Dependency keys
 are checked against the registry's `cache.json`. A key that drifts from
 Thorn's yields a `wrong build` failure on the first miss.
 

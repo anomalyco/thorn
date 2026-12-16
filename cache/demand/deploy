@@ -31,6 +31,6 @@ secret() {
     --secret-id thorn/production/CACHE_BUILD_SIGNING_KEY --query SecretString --output text
 }
 pin=$(secret | base64 -d | openssl pkey -inform DER -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
-[[ ${#pin} == 64 ]] && grep -Fq "signed_by(\"$pin\"" ../../src/cache.blood || exit 1
+[[ ${#pin} == 64 ]] && grep -Fq "\"$pin\"," ../../src/session.blood || exit 1
 wrangler deploy
 secret | wrangler secret put CACHE_BUILD_SIGNING_KEY
