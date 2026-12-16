@@ -1,11 +1,11 @@
 namespace thorn;
 
-struct Listing { name: str, description: str, homepage: str }
+struct Listing { name: str, description: str, homepage: str, build: str }
 
 fn listing(reg: str, name: str) -> Listing needs { Machine } fails { Problem } {
     let path = "$reg/$name/package.json"
     let data = if exists(path) { json(path)? } else { object() }
-    Listing { name: name.clone(), description: prop(data,"description"), homepage: prop(data,"homepage") }
+    Listing { name: name.clone(), description: prop(data,"description"), homepage: prop(data,"homepage"), build: prop(data,"build") }
 }
 
 // A development registry may also contain tooling and unpublished resolvers.
@@ -59,6 +59,7 @@ fn info(reg: str, address: str) needs { Machine } fails { Problem } {
     if !terminal(1) {
         let data = set(pin,"name",text(name))
         data = set(data,"description",text(item.description))
+        if item.build != "" { data = set(data,"build",text(item.build)) }
         say(std.json.encode(set(data,"homepage",text(item.homepage))))
         return
     }
@@ -67,6 +68,7 @@ fn info(reg: str, address: str) needs { Machine } fails { Problem } {
     let title = if version == "" { address.clone() } else { "$name@$version" }
     heading(title,item.description)
     if item.homepage != "" { say("${ink(on,"36",item.homepage)}\n") }
+    if item.build != "" { say("${ink(on,"2","Build")}     ${item.build}") }
     say("${ink(on,"2","Install")}   thorn install $address")
     say("${ink(on,"2","Versions")}  thorn versions $name\n")
 }

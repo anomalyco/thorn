@@ -31,7 +31,8 @@ case "$1" in
     test "$*" = 'api --hostname github.com -H Accept: application/vnd.github.raw+json repos/example/tools/contents/thorn.js?ref=1234567890123456789012345678901234567890' || exit 1
     cat "$HOME/recipe" ;;
   release)
-    test "$*" = "release download v1.0.0 --repo github.com/example/tools --pattern sample --output $9" || exit 1
+    test "$*" = "release download v1.0.0 --repo github.com/example/tools --pattern sample --output $9" ||
+      test "$*" = "release download v1.0.0 --repo github.com/example/tools --archive tar.gz --output $9" || exit 1
     cp "$HOME/asset" "$9" ;;
   *) exit 1 ;;
 esac
@@ -52,4 +53,11 @@ rm "$THORN_HOME/sources/$hash"
 echo mismatch > asset
 if "$cli" build; then exit 1; fi
 [[ ! -e $THORN_HOME/sources/$hash ]]
+export THORN_HOME=$tmp/archive-store
+rm thorn.lock
+echo verified > asset
+sed -i 's|releases/download/v1.0.0/sample|archive/refs/tags/v1.0.0.tar.gz|' recipe
+"$cli" lock
+path=$("$cli" build)
+cmp asset "$path/result"
 echo "private delegation passed"

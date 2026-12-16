@@ -13,10 +13,10 @@ cd "$testdir"
 [[ $(wc -l <packages) -ge 100 ]]
 while read -r name; do
   "$cli" info "$name" | jq -e --arg name "$name" '
-    .name == $name and (.description|length)>0 and (.version|length)>0 and
+    .name == $name and (.build|length)>0 and (.description|length)>0 and (.version|length)>0 and
     (.homepage|startswith("https://"))' >/dev/null || { echo "bad metadata: $name";exit 1; }
 done <packages
-"$cli" plan zlib | jq -e '.steps[-1].version=="1.2.13.dfsg"' >/dev/null
+"$cli" plan zlib | jq -e '.steps[-1].version=="1.2.13"' >/dev/null
 if "$cli" info jq@999.99.99 >/dev/null 2>&1; then exit 1; fi
 [[ ! -s thorn.lock && -z $(ls -A "$testdir/sources") ]]
 echo "catalog passed: $(wc -l <packages) packages"

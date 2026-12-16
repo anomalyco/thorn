@@ -90,7 +90,7 @@ For a package delegated to a private GitHub commit, sign in with `gh` and select
 THORN_GITHUB_REPO=example/tools thorn install example-tool
 ```
 
-Thorn asks `gh` for the standalone root `thorn.js` at that commit and for checksum-pinned GitHub release assets from the same repository. Use the same setting for subsequent lock or build commands. Other repositories still use the normal Git and HTTPS clients. Offline mode uses only local files.
+Thorn asks `gh` for the standalone root `thorn.js` at that commit and for checksum-pinned tagged source archives and release assets from the same repository. Use the same setting for subsequent lock or build commands. Other repositories still use the normal Git and HTTPS clients. Offline mode uses only local files.
 
 ## Keep a user profile in Git
 
@@ -344,7 +344,9 @@ export default thorn.build({
 
 `tools` takes packages. They are ordinary graph inputs: locking, replacement and cache identity work the same as for any other dependency. Scripts start with the bundled Bash and a small set of BusyBox commands. `run: [tool.path("bin/program"), "arg"]` runs a program directly without a shell.
 
-`thorn.unpack()` creates a package from checksum-pinned archives without needing a compiler first. For instance, the Go recipe unpacks an upstream release. GCC, Make, libc and other build inputs use a pinned set of Debian archives, read directly without installing packages on the host. Packages with `sysroot: true` contribute their files to a private `/usr` inside the sandbox. Only the declared tools and their `requires` are included.
+Use `thorn info NAME` to see how the registry builds the selected package. Source recipes compile inside the sandbox; a cache hit reuses the result. Where offered, `NAME-bin` installs a pinned upstream distribution instead. The build label describes the package itself, not its entire dependency tree.
+
+On Linux, Make builds itself with the upstream bootstrap script, and Go builds from source with an older Go compiler. The initial compiler, libc and utilities still come from pinned archives via `thorn.unpack()`. No host package manager is involved. Both `thorn.build()` and `thorn.unpack()` can expose a Linux tool as a `sysroot: true` layer under the sandbox's `/usr`. Its `requires` are included when another build uses it as a tool; `tools` are only used to build the package itself.
 
 - `source: "."` snapshots the recipe directory. A Git address as a source fetches files without adopting the upstream recipe. HTTPS sources strip one top-level directory by default. Set `strip: 0` for a flat tar or ZIP archive, or `file: "tool"` for a standalone file. Specify `{ url, sha256 }` to verify the first download. Otherwise `thorn lock` can record a first-use digest.
 - Linux schedules up to four independent steps at once. Set `THORN_JOBS` to a value from `1` to `16`; use `1` to run serially.
@@ -362,6 +364,7 @@ tests/cli.sh
 tests/releases.sh
 tests/profile.sh
 tests/private.sh
+tests/sysroot.sh
 tests/portable.sh
 tests/catalog.sh
 tests/discover.sh

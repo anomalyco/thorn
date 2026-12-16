@@ -34,11 +34,22 @@ fn private_recipe(cfg: Config, repo: str, commit: str, dest: str) needs { Machin
     copy(cache, "$dest/thorn.js")?
 }
 
-/// Match only an exact release asset on github.com, never an arbitrary URL or glob.
+/// Allow only exact release assets and tagged source archives for the selected repo.
 fn private_asset(url: str, dest: str) -> bool needs { Machine } fails { Problem } {
     let repo = private_repo()
+    if repo == "" { return false }
+    let archive = "https://github.com/$repo/archive/refs/tags/"
+    let suffix = ".tar.gz"
+    if url.starts_with(archive) && url.ends_with(suffix) {
+        let tag = url[archive.len..url.len - suffix.len].clone()
+        if !valid_version(tag) { fail problem("expected a release tag for $repo") }
+        progress("download", "$tag.tar.gz")
+        let _ = github_cli(["release", "download", tag, "--repo", "github.com/$repo",
+            "--archive", "tar.gz", "--output", dest.clone()])?
+        return true
+    }
     let prefix = "https://github.com/$repo/releases/download/"
-    if repo == "" || !url.starts_with(prefix) { return false }
+    if !url.starts_with(prefix) { return false }
     let parts = url[prefix.len..url.len].clone().split("/")
     if parts.len() != 2 || !valid_version(parts[0]) || !valid_version(parts[1]) {
         fail problem("expected a release tag and asset filename for $repo")

@@ -74,7 +74,7 @@ function evaluate(id, platform, redirects, config) {
       return override
     },
     build(spec) {
-      checkKeys(spec, ["version","name","outputs","source","tools","env","script","run","vendor","runsOn"])
+      checkKeys(spec, ["version","name","outputs","source","tools","env","script","run","vendor","runsOn","sysroot","requires"])
       if ((spec.script !== undefined) === (spec.run !== undefined)) throw new Error("expected exactly one of script or run")
       return declare(id, platform, spec)
     },
