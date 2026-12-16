@@ -35,7 +35,7 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
         known = field(field(json(upstream)?, "imports"), "root:$address")
     }
     if known is .Null && cfg.pins is .Read && !cfg.transient && kind_name != "delegate" {
-        fail problem("unlocked import $address; run thorn lock")
+        fail fault(.Unlocked, "unlocked import $address", "run thorn lock")
     }
     let raw = if spec.contains("://") { spec.clone() } else { "https://$spec" }
     if owner != "root" && raw.starts_with("file:") { fail problem("transitive local git repository not allowed") }
@@ -82,7 +82,7 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
     if refresh && !(before is .Null) {
         let old = prop(before, "ref")
         if old != "" && old != selected { fail problem("ref kind changed for $address") }
-        if selected.starts_with("refs/tags/") && rev != prop(before, "commit") { fail problem("tag moved: $address; pin the intended commit explicitly") }
+        if selected.starts_with("refs/tags/") && rev != prop(before, "commit") { fail fault(.Integrity, "tag moved: $address", "pin the intended commit explicitly") }
     }
     seal(tmp)?
     let tree = digest(tmp)?

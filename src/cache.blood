@@ -70,7 +70,6 @@ fn pack(dir: str, outputs: Vec<str>) -> CacheResult needs { Machine } fails { Pr
     mkdir(dir)?
     let cache = Cache { version: 3, records: [] }
     for path in outputs { add_record(mut cache, dir, parent(parent(path)), "")? }
-    notify(.Clear, "")
     let body = std.json.encode(cache)
     let sum = sha(body)
     write("$dir/$sum.json", body)?
@@ -81,11 +80,11 @@ fn cache_file(cfg: Config, dir: str, hash: str, ext: str) -> str needs { Machine
     if !valid_hash(hash) { fail problem("expected a SHA-256 digest") }
     let path = "$dir/$hash.$ext"
     if dir.starts_with("https://") {
-        if cfg.options.offline { fail problem("offline: missing $path") }
+        if cfg.options.offline { fail fault(.Offline, "offline: missing $path", "unset THORN_OFFLINE to allow downloads") }
         ok(Sys.download(c(path)?, c("${cfg.tmp}/download")?, c("${cfg.root}/ca.pem")?))?
         path = "${cfg.tmp}/download"
     }
-    if file_hash(path)? != hash { fail problem("cache digest mismatch: $path") }
+    if file_hash(path)? != hash { fail fault(.Integrity, "cache digest mismatch: $path", "") }
     path
 }
 
@@ -120,7 +119,6 @@ fn restore(cfg: Config, dir: str, hash: str) -> CacheResult needs { Machine } fa
         count += 1
         notify(.Restored, id)
     }
-    notify(.Clear, "")
     CacheResult { digest: hash.clone(), total: cache.records.len(), added: count }
 }
 

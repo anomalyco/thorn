@@ -1,5 +1,6 @@
 namespace thorn;
 
+@derive(std.Json)
 pub struct Listing { name: str, description: str, homepage: str, build: str }
 
 fn listing(reg: str, name: str) -> Listing needs { Machine } fails { Problem } {
@@ -34,12 +35,12 @@ fn info(reg: str, address: str) -> PackageInfo needs { Machine } fails { Problem
     let parts = address.split("@")
     let name = parts[0]
     let selector = if parts.len() == 1 { "latest" } else { parts[1].clone() }
-    if !has_recipe("$reg/$name")? { fail problem("unknown package: $name; try thorn search") }
+    if !has_recipe("$reg/$name")? { fail fault(.NotFound, "unknown package: $name", "try thorn search") }
     // Stop at local routing, before catalog() snapshots recipes or fetches a delegation.
     let pin = route(reg,name,selector)?
     let recipe = prop(pin,"recipe")
     if recipe != "" && (!valid_version(recipe) || !recipe.ends_with(".js") || recipe == "resolve.js" || !exists("$reg/$name/$recipe")) {
-        fail problem("no recipe for $address; try thorn versions $name")
+        fail fault(.NotFound, "no recipe for $address", "try thorn versions $name")
     }
     let item = listing(reg,name)?
     PackageInfo {

@@ -9,7 +9,12 @@ static _Thread_local struct {
     uint64_t step;
 } workers[16];
 
-int thorn_worker(uint64_t step) {
+// A worker records its progress here for the driver to replay.
+static char spool[PATH_MAX];
+const char *thorn_spool(void) { return *spool ? spool : NULL; }
+
+int thorn_worker(uint64_t step, const char *events) {
+    if (strlen(events) >= sizeof spool) return fail("worker event path too long");
     size_t i = 0;
     while (i < 16 && workers[i].pid) i++;
     if (i == 16) return fail("too many build workers");
@@ -23,6 +28,7 @@ int thorn_worker(uint64_t step) {
 #ifdef __linux__
         if (prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != parent) _exit(1);
 #endif
+        strcpy(spool, events);
         return 0;
     }
     workers[i].pid = pid;

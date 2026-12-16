@@ -15,11 +15,30 @@ fn build_git(cfg: Config, file: str, address: str) -> str needs { Machine } fail
 }
 
 fn run_step(cfg: Config, modules: Vec<str>, p: Plan, built: Vec<Built>, i: u64) -> Built needs { Machine } fails { Problem } {
-    step_event(.Check, p.steps[i], "", i+1, p.steps.len())
     try { build_step(cfg, modules, p.steps[i], built, i)? } catch {
-        Problem { message, diagnostic, exit_code, .. } => fail Problem {
-            step: label(p.steps[i]), message: message.clone(), diagnostic: diagnostic.clone(), exit_code: exit_code.clone(),
+        Problem { message, kind, hint, diagnostic, exit_code, .. } => fail Problem {
+            step: label(p.steps[i]), message: message.clone(), kind, hint: hint.clone(), diagnostic: diagnostic.clone(), exit_code: exit_code.clone(),
         },
+    }
+}
+
+// Workers record their progress for the parent, so a host's Events layer
+// only ever runs in the host process.
+layer Spool: Events needs { Runtime } {
+    fn emit(update: Progress) {
+        let path = Sys.spool() ?? { return }
+        try {
+            let prior = if exists(path) { read(path)? } else { "" }
+            write(path, "$prior${std.json.encode(update)}\n")?
+        } catch { _ => () }
+    }
+}
+
+fn replay(path: str) needs { Machine } fails { Problem } {
+    if !exists(path) { return }
+    for line in read(path)?.split("\n") {
+        if line == "" { continue }
+        Events.emit(std.json.decode<Progress>(line) ?? fail problem("invalid worker event"))
     }
 }
 
@@ -69,26 +88,27 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
         }
         for i in ready {
             started[i] = true
+            step_event(.Check, p.steps[i], "", i+1, p.steps.len())
             if running == 0 && ready.len() == 1 {
                 built[i] = run_step(cfg, modules, p, built, i)?
                 break
             }
-            let child = Sys.worker(i)
+            let child = Sys.worker(i, c("${cfg.tmp}/events-$i")?)
             ok(child)?
             if child == 0 {
                 // Never unwind through the parent's defers in a worker.
-                try {
-                    let b = run_step(cfg, modules, p, built, i)?
-                    write("${cfg.tmp}/built-$i", std.json.encode(b))?
-                    notify(.Clear, "")
-                    casket.Native.end(0)
-                } catch {
-                    Problem { message, step, diagnostic, exit_code } => {
-                        let err = Problem { message: message.clone(), step: step.clone(), diagnostic: diagnostic.clone(), exit_code: exit_code.clone() }
-                        try { write("${cfg.tmp}/failed-$i", std.json.encode(err))? } catch { _ => casket.Native.end(1) }
-                        notify(.Clear, "")
+                provide { Spool } {
+                    try {
+                        let b = run_step(cfg, modules, p, built, i)?
+                        write("${cfg.tmp}/built-$i", std.json.encode(b))?
                         casket.Native.end(0)
-                    },
+                    } catch {
+                        Problem { message, kind, hint, step, diagnostic, exit_code } => {
+                            let err = Problem { message: message.clone(), kind, hint: hint.clone(), step: step.clone(), diagnostic: diagnostic.clone(), exit_code: exit_code.clone() }
+                            try { write("${cfg.tmp}/failed-$i", std.json.encode(err))? } catch { _ => casket.Native.end(1) }
+                            casket.Native.end(0)
+                        },
+                    }
                 }
             }
             running += 1
@@ -97,6 +117,7 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
             let done = Sys.finished()
             if done < 0 { fail problem(Sys.error() ?? "worker failed") }
             let i = done.to_u64()
+            replay("${cfg.tmp}/events-$i")?
             if exists("${cfg.tmp}/failed-$i") {
                 let err = read("${cfg.tmp}/failed-$i")?
                 fail std.json.decode<Problem>(err) ?? problem("invalid worker error")

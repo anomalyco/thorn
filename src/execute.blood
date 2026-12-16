@@ -66,7 +66,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
     } else if shareable && !cfg.options.offline && cfg.options.cache && cfg.options.github_repo == "" && a.archives.len() == 0 {
         sum = try { global_restore(cfg, work, dest, key, identity, false)? } catch {
             Problem { message, .. } => {
-                notify(.Miss, message)
+                notice(.Miss, a.name, message)
                 ""
             },
         }
@@ -84,8 +84,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
             for ar in a.archives { unpack(fetch(cfg, ar.url, ar.sha256)?, "$result/out", ar.prefix)? }
             for link in a.links { link_to(link.value.text, "$result/out/${link.name}")? }
         } else {
-            let host = if std.os.linux() { "linux-amd64" } else { "darwin-arm64" }
-            if a.runsOn != host { fail problem("${a.name}: no ${a.runsOn} builder available") }
+            if a.runsOn != host_platform()? { fail problem("${a.name}: no ${a.runsOn} builder available") }
             mkdir("$work/src")?
             if src.url != "" { stage_source(cfg, src, "$work/src")? }
             if a.vendor == "bun" { vendor_bun(cfg, a, work, refs)? }
@@ -119,7 +118,6 @@ fn build_resolved(r: Resolution) -> Build needs { Machine } fails { Problem } {
         if item.dest == "" { continue }
         if item.reused { result.reused += 1 } else { result.built += 1 }
     }
-    notify(.Clear, "")
     for id in p.roots {
         if id >= built.len() { fail problem("unknown root") }
         let b = built[id]
@@ -162,7 +160,7 @@ fn command_dirs(build: Build) -> Vec<str> needs { Machine } fails { Problem } {
         if dirs.contains(bin) { continue }
         for name in names(bin)? {
             if Sys.executable(c("$bin/$name")?) == 0 { continue }
-            if commands.contains(name) { fail problem("ambiguous command $name; select only one package that provides it") }
+            if commands.contains(name) { fail fault(.Usage, "ambiguous command $name", "select only one package that provides it") }
             commands.push(name.clone())
         }
         dirs.push(bin)

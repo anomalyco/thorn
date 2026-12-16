@@ -43,7 +43,7 @@ fn begin(engine: Engine) -> Session needs { Machine } fails { Problem } {
     let root = runtime(home, tmp)?
     let cfg = Config {
         home: home.clone(), options: opts.clone(), tmp: tmp.clone(), root,
-        registry: "", platform: if std.os.linux() { "linux-amd64" } else { "darwin-arm64" },
+        registry: "", platform: host_platform()?,
     }
     ready = true
     Session { fd, cfg }

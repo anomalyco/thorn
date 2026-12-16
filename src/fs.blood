@@ -37,7 +37,7 @@ fn leaf(path: str) -> str {
 
 fn remove(path: str) needs { Machine } fails { Problem } { ok(Sys.remove(c(path)?))? }
 fn clean(path: str) needs { Machine } {
-    try { remove(path)? } catch { Problem { message, .. } => notify(.Warning, message) }
+    try { remove(path)? } catch { Problem { message, .. } => notice(.Warning, path, message) }
 }
 
 fn copy(src: str, dst: str) needs { Machine } fails { Problem } { ok(Sys.copy(c(src)?, c(dst)?))? }

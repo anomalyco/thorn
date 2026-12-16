@@ -62,7 +62,7 @@ fn index_data(file: str) -> Index needs { Machine } fails { Problem } {
 }
 
 fn versions(reg: str, name: str) -> Versions needs { Machine } fails { Problem } {
-    if !word(name) || !dir("$reg/$name") { fail problem("unknown package: $name") }
+    if !word(name) || !dir("$reg/$name") { fail fault(.NotFound, "unknown package: $name", "") }
     let file = "$reg/.index/$name.json"
     let lines: Vec<str> = []
     if exists(file) {
@@ -97,7 +97,7 @@ fn select_version(reg: str, name: str, selector: str) -> Release needs { Machine
     if !exists(file) {
         if selector != "latest" && selector != "lts" && !numeric(selector) { fail problem("unknown version $name@$selector") }
         if exists("$reg/$name/resolve.js") && !exists("$reg/$name/delegate.json") && (selector == "latest" || selector == "lts" || exists("$reg/$name/$selector.js") || !selector.contains(".")) {
-            fail problem("missing index for $name; run ./registry index in thorn-packages")
+            fail fault(.NotFound, "missing index for $name", "run ./registry index in thorn-packages")
         }
         return Release { version: selector.clone() }
     }
@@ -122,11 +122,11 @@ fn select_version(reg: str, name: str, selector: str) -> Release needs { Machine
     if !idx.fixed && valid_version(selector) && selector.byte(0) >= '0' && selector.byte(0) <= '9' && (exact || !numeric(selector)) {
         return Release { version: selector.clone() }
     }
-    fail problem("no stable release for $name@$selector; try thorn versions $name")
+    fail fault(.NotFound, "no stable release for $name@$selector", "try thorn versions $name")
 }
 
 fn route(reg: str, name: str, selector: str) -> std.json.Value needs { Machine } fails { Problem } {
-    if !dir("$reg/$name") { fail problem("unknown package: $name; check the name or use a Git import") }
+    if !dir("$reg/$name") { fail fault(.NotFound, "unknown package: $name", "check the name or use a Git import") }
     let release = select_version(reg, name, selector)?
     let dir = "$reg/$name"
     let v = release.version
@@ -178,7 +178,7 @@ fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine } fai
         selection = field(field(json(upstream)?, "packages"), "root:$address")
     }
     if selection is .Null {
-        if cfg.locked && !cfg.transient && cfg.pins is .Read { fail problem("unlocked package $address; run thorn lock") }
+        if cfg.locked && !cfg.transient && cfg.pins is .Read { fail fault(.Unlocked, "unlocked package $address", "run thorn lock") }
         selection = route(cfg.registry, name, selector)?
     }
     let repo = prop(selection, "repository")
@@ -212,7 +212,7 @@ fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine } fai
                 seal(stage)?
                 bundle = digest(stage)?
             }
-            if want != "" && bundle != want { fail problem("missing pinned recipe for $address; restore the snapshot or update explicitly") }
+            if want != "" && bundle != want { fail fault(.Unlocked, "missing pinned recipe for $address", "restore the snapshot or update explicitly") }
             if !dir("$base/$bundle") { move_to(stage, "$base/$bundle")? }
             selection = set(selection, "bundle", text(bundle))
             if want == "" {

@@ -77,7 +77,7 @@ fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) 
             mkdir(work)?
             let restored = try { global_restore(cfg, work, dest, key, identity, true)? } catch {
                 Problem { message, .. } => {
-                    notify(.Miss, message)
+                    notice(.Miss, name, message)
                     ""
                 },
             }

@@ -50,14 +50,14 @@ fn upgrade_file(t: UpgradeTarget, dst: str, ca: str) needs { Machine, UpgradeSys
 pub enum Upgrade { Current { version: str }, Deferred { version: str }, Updated { version: str } }
 
 pub fn upgrade(offline: bool) -> Upgrade needs { Machine, UpgradeSys } fails { Problem } {
-    if offline { fail problem("offline: cannot check Thorn releases") }
+    if offline { fail fault(.Offline, "offline: cannot check Thorn releases", "unset THORN_OFFLINE to allow downloads") }
     let exe = absolute(Sys.self_path() ?? fail problem("missing executable path"))?
-    if exe.contains("/node_modules/") { fail problem("managed by npm; upgrade @anomaly/thorn with your package manager") }
-    if exe.contains("/Cellar/") { fail problem("managed by Homebrew; run brew upgrade anomalyco/tap/thorn") }
+    if exe.contains("/node_modules/") { fail fault(.Usage, "managed by npm", "upgrade @anomaly/thorn with your package manager") }
+    if exe.contains("/Cellar/") { fail fault(.Usage, "managed by Homebrew", "run brew upgrade anomalyco/tap/thorn") }
     if exe.starts_with("/usr/bin/") || exe.starts_with("/nix/store/") { fail problem("upgrade Thorn with your system package manager") }
     let root = parent(exe)
     if leaf(exe) != "thorn" || !exists("$root/install.json") {
-        fail problem("not a direct Thorn install; use your package manager or reinstall Thorn")
+        fail fault(.Usage, "not a direct Thorn install", "use your package manager or reinstall Thorn")
     }
     let fd = UpgradeSys.lock(c(root)?)
     ok(fd)?
