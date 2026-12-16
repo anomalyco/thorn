@@ -41,25 +41,33 @@ static int export_tree(git_repository *repo, git_tree *tree, const char *base) {
                 return giterr(n);
             size_t len = git_blob_rawsize(b);
             const void *data = git_blob_rawcontent(b);
-            int ok = 0;
+            int err = 0;
             if (git_tree_entry_filemode(e) == GIT_FILEMODE_LINK) {
                 char link[PATH_MAX];
-                if (len < sizeof link && !memchr(data, 0, len)) {
+                if (len >= sizeof link || memchr(data, 0, len))
+                    err = EINVAL;
+                else {
                     memcpy(link, data, len);
                     link[len] = 0;
-                    ok = !symlink(link, dst);
+                    err = symlink(link, dst) ? errno : 0;
                 }
             } else {
-                int fd = open(dst, O_CREAT | O_WRONLY | O_EXCL,
+                int fd = open(dst, O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC,
                               git_tree_entry_filemode(e) == GIT_FILEMODE_BLOB_EXECUTABLE ? 0755 : 0644);
-                if (fd >= 0) {
-                    ok = write(fd, data, len) == (ssize_t)len;
-                    close(fd);
+                if (fd < 0)
+                    err = errno;
+                for (size_t off = 0; !err && off < len;) {
+                    ssize_t n = write(fd, (const char *)data + off, len - off);
+                    if (n < 0 && errno != EINTR)
+                        err = errno;
+                    off += n > 0 ? (size_t)n : 0;
                 }
+                if (fd >= 0 && close(fd) && !err)
+                    err = errno;
             }
             git_blob_free(b);
-            if (!ok)
-                return fail("writing %s", dst);
+            if (err)
+                return fail("writing %s: %s", dst, strerror(err));
         } else
             return fail("submodules are not supported: %s", dst);
     }
