@@ -63,12 +63,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
         sum = verify(dest)?
         step_event(.Reuse, s, key, 0, 0)
     } else if shareable && !cfg.options.offline && cfg.options.cache && cfg.options.github_repo == "" && a.archives.len() == 0 {
-        sum = try { global_restore(cfg, work, dest, key, identity, false)? } catch {
-            Problem { message, .. } => {
-                notify(.Miss, message)
-                ""
-            },
-        }
+        sum = global_restore(cfg, dest, key, identity, false)?
         if sum != "" {
             reused = true
             step_event(.Restored, s, key, 0, 0)

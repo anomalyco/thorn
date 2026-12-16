@@ -116,7 +116,9 @@ fn restore(cfg: Config, dir: str, hash: str) -> CacheResult needs { Machine } fa
         }
         notify(.Restore, id[65..id.len])
         let blob = cache_file(cfg, dir, item.blob, "tar.zst")?
-        import_record("${cfg.tmp}/new", path, blob, item.identity, item.digest, false)?
+        let record = "${cfg.tmp}/new"
+        import_record(record, path, blob, item.identity, item.digest, false)?
+        move_to(record, path)?
         count += 1
         notify(.Restored, id)
     }
@@ -124,36 +126,66 @@ fn restore(cfg: Config, dir: str, hash: str) -> CacheResult needs { Machine } fa
     CacheResult { digest: hash.clone(), total: cache.records.len(), added: count }
 }
 
+// Look up each key at most once per session; "" is a miss. A remote entry
+// that fails verification is reported. A standalone lookup that needs other
+// store packages leaves its verified record for the dependency-first build.
+fn global_restore(cfg: Config, dest: str, key: str, identity: Identity, standalone: bool) -> str needs { Machine } fails { Problem } {
+    let work = "${cfg.tmp}/global-$key"
+    let record = "$work/record"
+    if exists("$work/miss") { return "" }
+    if !exists(record) {
+        mkdir(work)?
+        let found = try {
+            ok(Sys.cache_get(c("${cfg.cache_origin}/$key.meta")?, c("$work/cache.meta")?, c("${cfg.root}/ca.pem")?, 256))?
+            true
+        } catch {
+            Problem { message, .. } => {
+                notify(.Miss, message)
+                false
+            },
+        }
+        let valid = found && try {
+            fetch_signed(cfg, work, key, dest, identity, standalone)?
+            true
+        } catch {
+            Problem { message, .. } => {
+                notify(.Warning, "rejected cached ${identity.action.name}: $message")
+                false
+            },
+        }
+        if !valid {
+            write("$work/miss", "")?
+            return ""
+        }
+    }
+    if standalone && !exists("$record/standalone") { return "" }
+    let sum = read("$record/digest")?.trim()
+    move_to(record, dest)?
+    sum
+}
+
 // Metadata is exactly blob SHA-256 || canonical tree SHA-256 || Ed25519 signature,
 // all lowercase hex. The build key commits to the complete local identity.
-fn global_restore(cfg: Config, work: str, dest: str, key: str, identity: Identity, standalone: bool) -> str needs { Machine } fails { Problem } {
-    let base = "https://anoma.ly/thorn/cache/v1/$key"
-    let ca = "${cfg.root}/ca.pem"
-    let meta = "$work/cache.meta"
-    ok(Sys.cache_get(c("$base.meta")?, c(meta)?, c(ca)?, 256))?
-    let body = read(meta)?
+fn fetch_signed(cfg: Config, work: str, key: str, dest: str, identity: Identity, standalone: bool) needs { Machine } fails { Problem } {
+    let body = read("$work/cache.meta")?
     if body.len != 256 || !valid_hash(body[0..64]) || !valid_hash(body[64..128]) ||
         !valid_hash(body[128..192]) || !valid_hash(body[192..256]) { fail problem("invalid cache metadata") }
     let signature = std.text.from_hex(body[128..256]) ?? fail problem("invalid cache signature")
     let message = "anomaly.thorn.cache.v1\n$key\n${body[0..128]}\n"
-    // Independent keys for the trusted local publisher and the Cloudflare builder.
-    if !signed_by("177c94aac5a8e545b247dca1fc6461f50e12805d93b8a330782b882e43c38a3b", message, signature.view_of()) &&
-        !signed_by("ded0c1eaefc40fb6fdaac1b5b32124407054e0a264437a5447c6ca4702430599", message, signature.view_of()) {
-        fail problem("invalid cache signature")
+    let trusted = false
+    for pin in cfg.cache_keys {
+        if signed_by(pin, message, signature.view_of()) { trusted = true }
     }
+    if !trusted { fail problem("invalid cache signature") }
     let blob = "$work/cache.tar.zst"
-    ok(Sys.cache_get(c("$base.tar.zst")?, c(blob)?, c(ca)?, 100000000))?
+    ok(Sys.cache_get(c("${cfg.cache_origin}/$key.tar.zst")?, c(blob)?, c("${cfg.root}/ca.pem")?, 100000000))?
     if file_hash(blob)? != body[0..64] { fail problem("invalid cache blob") }
-    let sum = body[64..128].clone()
-    import_record("$work/global", dest, blob, identity, sum, standalone)?
-    sum
+    import_record("$work/record", dest, blob, identity, body[64..128], standalone)?
 }
 
 fn import_record(record: str, dest: str, blob: str, identity: Identity, expected: str, standalone: bool) needs { Machine } fails { Problem } {
     unpack(blob, "$record/files", "")?
     let sum = materialize(record, parent(dest), identity.action.outputs, if standalone { leaf(dest) } else { "" })?
     if sum != expected { fail problem("cache verification failed: ${leaf(dest)}") }
-    if standalone { write("$record/standalone", sum)? }
     write("$record/identity.json", std.json.encode(identity))?
-    move_to(record, dest)?
 }
