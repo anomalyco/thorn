@@ -1,35 +1,75 @@
 namespace thorn;
 
+// Bump when the builder namespace or canonical output format changes.
+fn policy() -> str { if std.os.linux() { "thorn:linux-v3" } else { "thorn:darwin-v3" } }
+
 @derive(std.Json)
-struct Record { id: str, blob: str }
+struct Dependency { id: str, slot: str, digest: str }
 @derive(std.Json)
-struct Cache { version: u64, prefix: str, records: Vec<Record> }
+struct Identity { policy: str, action: Action, inputs: Vec<Dependency>, source: str, shell: str }
+@derive(std.Json)
+struct Record { id: str, blob: str, digest: str, identity: Identity }
+@derive(std.Json)
+struct Cache { version: u64, records: Vec<Record> }
+
+fn validate_identity(id: str, identity: Identity) fails { Problem } {
+    let a = identity.action
+    check(a)?
+    if identity.policy != policy() || id != "${sha(std.json.encode(identity))}-${a.name}" {
+        fail problem("invalid build identity: $id")
+    }
+    for dep in identity.inputs {
+        if dep.id.len < 66 || !valid_hash(dep.id[0..64]) || dep.id.byte(64) != '-' || !word(dep.id[65..dep.id.len]) || !word(dep.slot) || !valid_hash(dep.digest) {
+            fail problem("invalid dependency for $id")
+        }
+    }
+}
+
+fn load_identity(path: str) -> Identity needs { Machine } fails { Problem } {
+    let body = read("$path/identity.json")?
+    let identity = try { std.json.decode<Identity>(body)? } catch { _ => fail problem("invalid identity: $path") }
+    validate_identity(leaf(path), identity)?
+    identity
+}
 
 fn verify(path: str) -> str needs { Machine } fails { Problem } {
-    let got = digest("$path/files")?
+    let identity = load_identity(path)?
+    if !dir(path) || !dir("$path/files") { fail problem("invalid record: $path") }
+    for slot in identity.action.outputs {
+        if !dir("$path/files/$slot") { fail problem("missing output $slot in $path") }
+    }
+    let got = digest(canonical(path))?
     if got != read("$path/digest")?.trim() { fail problem("cache verification failed: $path") }
+    if dir("$path/portable") || exists("$path/runtime") {
+        let stamp = runtime_stamp(parent(path), got, digest("$path/files")?)
+        if !dir("$path/portable") || stamp != read("$path/runtime")? { fail problem("runtime cache verification failed: $path") }
+    }
     got
 }
 
-fn add_record(mut cache: Cache, dir: str, path: str) needs { Machine } fails { Problem } {
+fn add_record(mut cache: Cache, dir: str, path: str, expected: str) needs { Machine } fails { Problem } {
     let id = leaf(path)
-    if path != "${cache.prefix}/$id" || id.len < 66 || !valid_hash(id[0..64]) { fail problem("invalid record $path") }
-    for r in cache.records { if r.id == id { return } }
-    let _ = verify(path)?
-    let input = read("$path/inputs.json")?
-    let deps = try { std.json.decode<Vec<str>>(input)? } catch { _ => fail problem("invalid inputs for $id") }
-    for d in deps { add_record(mut cache, dir, parent(parent(d)))? }
+    for r in cache.records {
+        if r.id == id {
+            if expected != "" && expected != r.digest { fail problem("dependency mismatch: $id") }
+            return
+        }
+    }
+    let sum = verify(path)?
+    if expected != "" && expected != sum { fail problem("dependency mismatch: $id") }
+    let identity = load_identity(path)?
+    for d in identity.inputs { add_record(mut cache, dir, "${parent(path)}/${d.id}", d.digest)? }
     let stage = "$dir/.pack-${casket.Native.random()}"
     if terminal(2) { progress("pack", id[65..id.len]) }
-    let blob = Sys.pack(c(path)?, c(stage)?) ?? fail problem(Sys.error() ?? "pack failed")
+    let blob = Sys.pack(c(canonical(path))?, c(stage)?) ?? fail problem(Sys.error() ?? "pack failed")
     move_to(stage, "$dir/$blob.tar.zst")?
-    cache.records.push(Record { id, blob })
+    cache.records.push(Record { id, blob, digest: sum, identity })
 }
 
 fn pack(cfg: Config, dir: str, outputs: Vec<str>) needs { Machine } fails { Problem } {
     mkdir(dir)?
-    let cache = Cache { version: 2, prefix: "${cfg.home}/store", records: [] }
-    for path in outputs { add_record(mut cache, dir, parent(parent(path)))? }
+    let cache = Cache { version: 3, records: [] }
+    for path in outputs { add_record(mut cache, dir, parent(parent(path)), "")? }
     clear_progress()
     let body = std.json.encode(cache)
     let sum = sha(body)
@@ -57,17 +97,35 @@ fn cache_file(root: str, tmp: str, dir: str, hash: str, ext: str) -> str needs {
 fn restore(home: str, tmp: str, root: str, dir: str, hash: str) needs { Machine } fails { Problem } {
     let body = read(cache_file(root, tmp, dir, hash, "json")?)?
     let cache = try { std.json.decode<Cache>(body)? } catch { _ => fail problem("invalid cache index") }
-    if cache.version != 2 || cache.prefix != "$home/store" || cache.records.len() == 0 { fail problem("incompatible cache index or prefix") }
+    if cache.version != 3 || cache.records.len() == 0 { fail problem("incompatible cache index") }
     let count: u64 = 0
-    for item in cache.records {
+    for i in 0..cache.records.len() {
+        let item = cache.records[i]
         let id = item.id
-        if id.len < 66 || !valid_hash(id[0..64]) || id.byte(64) != '-' || !word(id[65..id.len]) { fail problem("invalid record: $id") }
+        validate_identity(id, item.identity)?
+        if !valid_hash(item.digest) || !valid_hash(item.blob) { fail problem("invalid record: $id") }
+        // Pack emits dependencies first. Bind each edge to the exact tree
+        // and output it consumed, even when part of the closure exists.
+        for dep in item.identity.inputs {
+            let found = false
+            for j in 0..i {
+                let prior = cache.records[j]
+                if prior.id == dep.id && prior.digest == dep.digest && prior.identity.action.outputs.contains(dep.slot) { found = true }
+            }
+            if !found { fail problem("missing or mismatched dependency: ${dep.id}") }
+        }
         let path = "$home/store/$id"
-        if exists(path) { let _ = verify(path)?; continue }
+        if exists(path) {
+            if verify(path)? != item.digest { fail problem("conflicting cache record: $id") }
+            continue
+        }
         if terminal(2) { progress("restore", id[65..id.len]) }
-        unpack(cache_file(root, tmp, dir, item.blob, "tar.zst")?, "$tmp/new", "")?
-        let _ = verify("$tmp/new")?
-        move_to("$tmp/new", path)?
+        let record = "$tmp/new"
+        unpack(cache_file(root, tmp, dir, item.blob, "tar.zst")?, "$record/files", "")?
+        let sum = materialize(record, "$home/store", item.identity.action.outputs)?
+        if sum != item.digest { fail problem("cache verification failed: $id") }
+        write("$record/identity.json", std.json.encode(item.identity))?
+        move_to(record, path)?
         count += 1
         if !terminal(2) { log("restored $id") }
     }

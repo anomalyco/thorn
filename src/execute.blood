@@ -26,12 +26,13 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
     let work = "${cfg.tmp}/$index"
     mkdir(work)?
     let refs: Vec<str> = []
-    let identities: Vec<str> = []
+    let inputs: Vec<Dependency> = []
     for input in s.inputs {
         if input.step >= index { fail problem("invalid build graph") }
         let b = built[input.step]
-        refs.push(reference(b, input.slot)?)
-        identities.push(b.digest.clone())
+        let path = parent(parent(reference(b, input.slot)?))
+        refs.push("${canonical(path)}/${input.slot}")
+        inputs.push(Dependency { id: leaf(path), slot: input.slot.clone(), digest: b.digest.clone() })
     }
     let src = a.source
     let path = ""
@@ -42,15 +43,15 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
         path = "${parent(modules[s.module])}/${src.local[2..src.local.len]}"
         if absolute(path)? != path { fail problem("noncanonical source: $path") }
     }
+    let source = ""
     if path != "" {
         if !dir(path) || work.starts_with("$path/") { fail problem("source must be a directory outside the workspace") }
         copy(path, "$work/src")?
-        identities.push(digest("$work/src")?)
+        source = digest("$work/src")?
     }
-    let policy = "thorn:linux-v2"
-    if a.script != "" { identities.push(digest("${cfg.root}/bin")?) }
-    let inputs: Vec<str> = [policy.clone(), cfg.home.clone(), std.json.encode(a), std.json.encode(refs), std.json.encode(identities)]
-    let key = sha(std.json.encode(inputs))
+    let shell = if a.script != "" { digest("${cfg.root}/bin")? } else { "" }
+    let identity = Identity { policy: policy(), action: a.clone(), inputs, source, shell }
+    let key = sha(std.json.encode(identity))
     let dest = "${cfg.home}/store/$key-${a.name}"
     let short = key[0..12].clone()
     let sum = ""
@@ -72,7 +73,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
             mkdir("$work/src")?
             if src.url != "" { unpack(fetch(cfg, src.url, src.sha256)?, "$work/src", "*")? }
             if a.vendor == "cargo" { vendor(cfg, "$work/src")? }
-            let action = job(cfg, a, work, refs, "$dest/files", "$work/src")?
+            let action = job(cfg, a, work, refs, "${store_prefix()}/$key-${a.name}/files", "$work/src")?
             progress("build",label(s))
             sandbox(action, work)?
             for slot in a.outputs { move_to("$result/output_$slot", "$result/$slot")? }
@@ -80,11 +81,8 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
         let record = "$work/record"
         mkdir(record)?
         move_to(result, "$record/files")?
-        write("$record/plan.json", std.json.encode(a))?
-        write("$record/inputs.json", std.json.encode(refs))?
-        seal("$record/files")?
-        sum = digest("$record/files")?
-        write("$record/digest", "$sum\n")?
+        write("$record/identity.json", std.json.encode(identity))?
+        sum = materialize(record, "${cfg.home}/store", a.outputs)?
         move_to(record, dest)?
     }
     Built { dest: "$dest/files", outputs: a.outputs.clone(), digest: sum, reused }

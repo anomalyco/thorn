@@ -17,11 +17,9 @@ fn resolve_arg(arg: Arg, refs: Vec<str>) -> casket.Value fails { Problem } {
 }
 
 fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -> casket.Action needs { Machine } fails { Problem } {
-    let scratch = if (cfg.home == "/tmp" || cfg.home.starts_with("/tmp/")) { "/var/tmp" } else { "/tmp" }
-    let userhome = if (cfg.home == "/home/build" || cfg.home.starts_with("/home/build/")) { "/homedir" } else { "/home/build" }
     let roots: Vec<casket.Root> = [
         mount("sources", src, "/src"), casket.Root { name: "work", kind: "copy", source: "sources", at: "/build" },
-        casket.Root { name: "home", kind: "empty", at: userhome }, casket.Root { name: "tmp", kind: "empty", at: scratch },
+        casket.Root { name: "home", kind: "empty", at: "/home/build" }, casket.Root { name: "tmp", kind: "empty", at: "/tmp" },
     ]
     let env: Vec<casket.Variable> = [
         slot_var("HOME", "home"), slot_var("TMPDIR", "tmp"), variable("LC_ALL", "C"),
@@ -31,7 +29,7 @@ fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -
     for i in 0..refs.len() {
         let seen = false
         for j in 0..i { if refs[j] == refs[i] { seen = true } }
-        if !seen { roots.push(mount("input$i", refs[i], refs[i])) }
+        if !seen { roots.push(mount("input$i", refs[i], builder_path(refs[i]))) }
     }
     let sysroot = "$work/prefix"
     let layered = false
@@ -41,7 +39,7 @@ fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -
         if tool.sysroot {
             ok(Sys.merge(c(prefix)?, c(sysroot)?))?
             layered = true
-        } else { paths.push("$prefix/bin") }
+        } else { paths.push("${builder_path(prefix)}/bin") }
     }
     if layered {
         roots.push(mount("usr", sysroot, "/usr"))
