@@ -48,6 +48,7 @@ test("only signed, exact-key, immutable cache writes; metadata and archive round
 })
 
 test("the publisher signs only public registry recipes with pinned sources", t => {
+  mkdirSync(".cache", { recursive: true })
   const dir = mkdtempSync(".cache/publish-")
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const sha = data => createHash("sha256").update(data).digest("hex")
