@@ -40,7 +40,7 @@ fn bun_package(cfg: Config, pkg: BunPackage, base: str) needs { Machine } fails 
     let actual = npm_digest(path) ?? fail problem("cannot hash $url")
     if actual != sum { fail problem("wrong checksum: $url") }
     if !present { move_to(path, blob)? }
-    unpack(blob, "$base/${pkg.name}@${pkg.cache}@@@1", "*")?
+    unpack(blob, "$base/${pkg.name}@${pkg.cache}@@@1", .Strip)?
 }
 
 fn vendor_bun(cfg: Config, a: Action, work: str, refs: Vec<str>) needs { Machine } fails { Problem } {

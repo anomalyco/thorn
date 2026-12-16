@@ -2,7 +2,7 @@ namespace thorn;
 
 extern service UpgradeSys {
     fn lock(root: std.ffi.CStr) -> i32 = "thorn_upgrade_lock";
-    fn get(url: std.ffi.CStr, path: std.ffi.CStr, ca: std.ffi.CStr, limit: u64) -> i32 = "thorn_release_get";
+    fn get(url: std.ffi.CStr, path: std.ffi.CStr, ca: std.ffi.CStr, limit: u64, timeout: u64) -> i32 = "thorn_release_get";
 }
 
 @derive(std.Json)
@@ -37,12 +37,12 @@ fn upgrade_target(release: UpgradeRelease, name: str) -> UpgradeTarget fails { P
     t
 }
 
-fn release_get(path: str, dst: str, ca: str, limit: u64) needs { Machine, UpgradeSys } fails { Problem } {
-    ok(UpgradeSys.get(c("https://anoma.ly$path")?, c(dst)?, c(ca)?, limit))?
+fn release_get(path: str, dst: str, ca: str, limit: u64, timeout: u64) needs { Machine, UpgradeSys } fails { Problem } {
+    ok(UpgradeSys.get(c("https://anoma.ly$path")?, c(dst)?, c(ca)?, limit, timeout))?
 }
 
 fn upgrade_file(t: UpgradeTarget, dst: str, ca: str) needs { Machine, UpgradeSys } fails { Problem } {
-    release_get(t.url, dst, ca, t.size)?
+    release_get(t.url, dst, ca, t.size, 0)?
     let size = try { std.sys.Fs.stat(dst)?.len } catch { _ => 0u64 }
     if size != t.size || file_hash(dst)? != t.sha256 { fail problem("wrong size or checksum: ${leaf(t.url)}") }
 }
@@ -73,9 +73,9 @@ pub fn upgrade(offline: bool) -> Upgrade needs { Machine, UpgradeSys } fails { P
 }
 
 fn upgrade_direct(exe: str, root: str, tmp: str) -> Upgrade needs { Machine, UpgradeSys } fails { Problem } {
-    unpack("", "$tmp/runtime", "")?
+    unpack_runtime("$tmp/runtime")?
     let ca = "$tmp/runtime/ca.pem"
-    release_get("/release/thorn/cli/stable.json", "$tmp/manifest", ca, 1048576)?
+    release_get("/release/thorn/cli/stable.json", "$tmp/manifest", ca, 1048576, 30)?
     let body = read("$tmp/manifest")?
     let m = std.json.decode<UpgradeManifest>(body) ?? fail problem("invalid Thorn release manifest")
     if m.schema != 1 || m.app != "thorn" || m.artifact != "cli" || m.channel != "stable" || m.sequence == 0 || m.published_at == "" {

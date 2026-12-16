@@ -82,7 +82,7 @@ fn cache_file(cfg: Config, dir: str, hash: str, ext: str) -> str needs { Machine
     let path = "$dir/$hash.$ext"
     if dir.starts_with("https://") {
         if cfg.options.offline { fail problem("offline: missing $path") }
-        ok(Sys.download(c(path)?, c("${cfg.tmp}/download")?, c("${cfg.root}/ca.pem")?))?
+        ok(Sys.download(c(path)?, c("${cfg.tmp}/download")?, c("${cfg.root}/ca.pem")?, 4294967296, 3600, 1, 3))?
         path = "${cfg.tmp}/download"
     }
     if file_hash(path)? != hash { fail problem("cache digest mismatch: $path") }
@@ -130,7 +130,7 @@ fn global_restore(cfg: Config, work: str, dest: str, key: str, identity: Identit
     let base = "https://anoma.ly/thorn/cache/v1/$key"
     let ca = "${cfg.root}/ca.pem"
     let meta = "$work/cache.meta"
-    ok(Sys.cache_get(c("$base.meta")?, c(meta)?, c(ca)?, 256))?
+    ok(Sys.download(c("$base.meta")?, c(meta)?, c(ca)?, 256, 5, 0, 1))?
     let body = read(meta)?
     if body.len != 256 || !valid_hash(body[0..64]) || !valid_hash(body[64..128]) ||
         !valid_hash(body[128..192]) || !valid_hash(body[192..256]) { fail problem("invalid cache metadata") }
@@ -142,7 +142,7 @@ fn global_restore(cfg: Config, work: str, dest: str, key: str, identity: Identit
         fail problem("invalid cache signature")
     }
     let blob = "$work/cache.tar.zst"
-    ok(Sys.cache_get(c("$base.tar.zst")?, c(blob)?, c(ca)?, 100000000))?
+    ok(Sys.download(c("$base.tar.zst")?, c(blob)?, c(ca)?, 100000000, 0, 0, 3))?
     if file_hash(blob)? != body[0..64] { fail problem("invalid cache blob") }
     let sum = body[64..128].clone()
     import_record("$work/global", dest, blob, identity, sum, standalone)?
@@ -150,7 +150,7 @@ fn global_restore(cfg: Config, work: str, dest: str, key: str, identity: Identit
 }
 
 fn import_record(record: str, dest: str, blob: str, identity: Identity, expected: str, standalone: bool) needs { Machine } fails { Problem } {
-    unpack(blob, "$record/files", "")?
+    unpack(blob, "$record/files", .Plain)?
     let sum = materialize(record, parent(dest), identity.action.outputs, if standalone { leaf(dest) } else { "" })?
     if sum != expected { fail problem("cache verification failed: ${leaf(dest)}") }
     if standalone { write("$record/standalone", sum)? }

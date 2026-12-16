@@ -47,9 +47,29 @@ fn file_hash(path: str) -> str needs { Machine } fails { Problem } {
     Sys.sha(c(path)?) ?? fail problem(Sys.error() ?? "hash failed")
 }
 
-fn unpack(path: str, dst: str, prefix: str) needs { Machine } fails { Problem } {
+// Plain keeps archive paths, Strip drops the single top-level directory, Under
+// keeps only one directory and Debian folds a .deb's data archive.
+pub enum Layout { Plain, Strip, Under { dir: str }, Debian }
+
+// The recipe archive prefix: "deb", "*" or "" select a layout, anything else a directory.
+fn archive_layout(prefix: str) -> Layout {
+    if prefix == "deb" { Layout.Debian } else if prefix == "*" { Layout.Strip } else if prefix == "" { Layout.Plain } else { Layout.Under { dir: prefix.clone() } }
+}
+
+fn unpack(path: str, dst: str, layout: Layout) needs { Machine } fails { Problem } {
     mkdir(dst)?
-    ok(Sys.unpack(c(path)?, c(dst)?, c(prefix)?))?
+    let rc = match layout {
+        Layout.Plain => Sys.unpack(c(path)?, c(dst)?, 0, c""),
+        Layout.Strip => Sys.unpack(c(path)?, c(dst)?, 1, c""),
+        Layout.Under { dir } => Sys.unpack(c(path)?, c(dst)?, 2, c(dir)?),
+        Layout.Debian => Sys.unpack(c(path)?, c(dst)?, 3, c""),
+    }
+    ok(rc)?
+}
+
+fn unpack_runtime(dst: str) needs { Machine } fails { Problem } {
+    mkdir(dst)?
+    ok(Sys.unpack_runtime(c(dst)?))?
 }
 
 fn temp(home: str) -> str needs { Machine } fails { Problem } {
@@ -62,7 +82,7 @@ fn runtime(home: str, tmp: str) -> str needs { Machine } fails { Problem } {
     let path = "$home/runtime/${Sys.assets() ?? ""}"
     if !dir(path) {
         mkdir("$home/runtime")?
-        unpack("", "$tmp/runtime", "")?
+        unpack_runtime("$tmp/runtime")?
         seal("$tmp/runtime")?
         move_to("$tmp/runtime", path)?
     }

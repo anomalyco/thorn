@@ -11,6 +11,8 @@ const char *thorn_head(const char *dir) {
     int ok = !git_repository_open(&repo, dir) && !git_reference_name_to_id(&oid, repo, "HEAD");
     if (ok)
         git_oid_tostr(result, sizeof result, &oid);
+    else
+        giterr(dir);
     git_repository_free(repo);
     git_libgit2_shutdown();
     return ok ? result : NULL;
@@ -39,25 +41,33 @@ static int export_tree(git_repository *repo, git_tree *tree, const char *base) {
                 return giterr(n);
             size_t len = git_blob_rawsize(b);
             const void *data = git_blob_rawcontent(b);
-            int ok = 0;
+            int err = 0;
             if (git_tree_entry_filemode(e) == GIT_FILEMODE_LINK) {
                 char link[PATH_MAX];
-                if (len < sizeof link && !memchr(data, 0, len)) {
+                if (len >= sizeof link || memchr(data, 0, len))
+                    err = EINVAL;
+                else {
                     memcpy(link, data, len);
                     link[len] = 0;
-                    ok = !symlink(link, dst);
+                    err = symlink(link, dst) ? errno : 0;
                 }
             } else {
-                int fd = open(dst, O_CREAT | O_WRONLY | O_EXCL,
+                int fd = open(dst, O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC,
                               git_tree_entry_filemode(e) == GIT_FILEMODE_BLOB_EXECUTABLE ? 0755 : 0644);
-                if (fd >= 0) {
-                    ok = write(fd, data, len) == (ssize_t)len;
-                    close(fd);
+                if (fd < 0)
+                    err = errno;
+                for (size_t off = 0; !err && off < len;) {
+                    ssize_t n = write(fd, (const char *)data + off, len - off);
+                    if (n < 0 && errno != EINTR)
+                        err = errno;
+                    off += n > 0 ? (size_t)n : 0;
                 }
+                if (fd >= 0 && close(fd) && !err)
+                    err = errno;
             }
             git_blob_free(b);
-            if (!ok)
-                return fail("writing %s", dst);
+            if (err)
+                return fail("writing %s: %s", dst, strerror(err));
         } else
             return fail("submodules are not supported: %s", dst);
     }
@@ -111,7 +121,10 @@ const char *thorn_git(const char *url, const char *ref, const char *objects, con
                 fail("offline: missing %s", url);
                 goto done;
             }
-            git_libgit2_opts(GIT_OPT_SET_SSL_CERT_LOCATIONS, ca, NULL);
+            if (git_libgit2_opts(GIT_OPT_SET_SSL_CERT_LOCATIONS, ca, NULL)) {
+                giterr(ca);
+                goto done;
+            }
             if (git_remote_create_anonymous(&remote, repo, url) ||
                 git_remote_connect(remote, GIT_DIRECTION_FETCH, NULL, NULL, NULL)) {
                 giterr(url);
@@ -127,7 +140,7 @@ const char *thorn_git(const char *url, const char *ref, const char *objects, con
                 int found = 0;
                 for (size_t i = 0; i < count; i++) {
                     const char *n = heads[i]->name;
-                    if (!strcmp(n, ref) || (!strstr(ref, "refs/") && strcmp(ref, "HEAD") &&
+                    if (!strcmp(n, ref) || (strncmp(ref, "refs/", 5) && strcmp(ref, "HEAD") &&
                                             (!strcmp(n, tag) || !strcmp(n, branch)))) {
                         if (found++) {
                             fail("ambiguous ref %s", ref);

@@ -81,7 +81,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
         let result = "$work/result"
         if a.files.len() != 0 { assemble(a, refs, result)? }
         else if a.archives.len() != 0 {
-            for ar in a.archives { unpack(fetch(cfg, ar.url, ar.sha256)?, "$result/out", ar.prefix)? }
+            for ar in a.archives { unpack(fetch(cfg, ar.url, ar.sha256)?, "$result/out", archive_layout(ar.prefix))? }
             for link in a.links { link_to(link.value.text, "$result/out/${link.name}")? }
         } else {
             let host = if std.os.linux() { "linux-amd64" } else { "darwin-arm64" }
