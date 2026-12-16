@@ -1,0 +1,115 @@
+namespace thorn;
+
+extern service UpgradeSys {
+    fn lock(root: std.ffi.CStr) -> i32 = "thorn_upgrade_lock";
+    fn get(url: std.ffi.CStr, path: std.ffi.CStr, ca: std.ffi.CStr, limit: u64) -> i32 = "thorn_release_get";
+    fn verify(path: std.ffi.CStr, sha: std.ffi.CStr) -> i32 = "thorn_release_verify";
+}
+
+@derive(std.Json)
+struct UpgradeTarget { url: str, sha256: str, size: u64 }
+
+@derive(std.Json)
+struct UpgradeRelease {
+    version: str
+    rollout_percent: u64
+    required: bool = false
+    targets: std.json.Value
+    distributions: Vec<std.json.Value>
+}
+
+@derive(std.Json)
+struct UpgradeManifest {
+    schema: u64
+    app: str
+    artifact: str
+    channel: str
+    sequence: u64
+    published_at: str
+    release: UpgradeRelease
+}
+
+fn upgrade_target(release: UpgradeRelease, name: str) -> UpgradeTarget fails { Problem } {
+    let data = std.json.encode(field(release.targets, name))
+    let t = std.json.decode<UpgradeTarget>(data) ?? fail problem("missing or invalid $name release target")
+    if !valid_hash(t.sha256) || !valid_version(leaf(t.url)) || t.url != "/release/thorn/files/${t.sha256}/${leaf(t.url)}" || t.size == 0 || t.size > 268435456 {
+        fail problem("invalid $name release target")
+    }
+    t
+}
+
+fn release_get(path: str, dst: str, ca: str, limit: u64) needs { Machine, UpgradeSys } fails { Problem } {
+    ok(UpgradeSys.get(c("https://anoma.ly$path")?, c(dst)?, c(ca)?, limit))?
+}
+
+fn upgrade_file(t: UpgradeTarget, dst: str, ca: str) needs { Machine, UpgradeSys } fails { Problem } {
+    release_get(t.url, dst, ca, t.size)?
+    let size = try { std.sys.Fs.stat(dst)?.len } catch { _ => 0u64 }
+    if size != t.size || file_hash(dst)? != t.sha256 { fail problem("wrong size or checksum: ${leaf(t.url)}") }
+}
+
+fn upgrade(args: Vec<str>) needs { Machine, UpgradeSys } fails { Problem } {
+    if args.len() != 0 { fail problem("expected no arguments; try thorn help upgrade") }
+    if env("THORN_OFFLINE") == "1" { fail problem("offline: cannot check Thorn releases") }
+    if std.os.target_os() != 0u8 { fail problem("direct upgrades require Linux x64; use your package manager or reinstall Thorn") }
+    let exe = absolute("/proc/self/exe")?
+    if exe.contains("/node_modules/") { fail problem("managed by npm; upgrade @anomaly/thorn with your package manager") }
+    if exe.contains("/Cellar/") { fail problem("managed by Homebrew; run brew upgrade anomalyco/tap/thorn") }
+    if exe.starts_with("/usr/bin/") || exe.starts_with("/nix/store/") { fail problem("upgrade Thorn with your system package manager") }
+    let root = parent(exe)
+    if leaf(exe) != "thorn" || !exists("$root/install.json") {
+        fail problem("not a direct Thorn install; use your package manager or reinstall Thorn")
+    }
+    let fd = UpgradeSys.lock(c(root)?)
+    ok(fd)?
+    defer { casket.close_fd(fd) }
+    let receipt = json("$root/install.json")?
+    if prop(receipt,"app") != "thorn" || prop(receipt,"artifact") != "cli" || prop(receipt,"channel") != "stable" || prop(receipt,"method") != "direct" || prop(receipt,"root") != root {
+        fail problem("invalid Thorn install receipt")
+    }
+    let tmp = "$root/.upgrade-${casket.Native.random()}"
+    try { std.sys.Fs.create_dir_mode(tmp, 448u32)? } catch { _ => fail problem("cannot stage upgrade in $root") }
+    defer { clean(tmp) }
+    upgrade_direct(exe, root, tmp)?
+}
+
+fn upgrade_direct(exe: str, root: str, tmp: str) needs { Machine, UpgradeSys } fails { Problem } {
+    unpack("", "$tmp/runtime", "")?
+    let ca = "$tmp/runtime/ca.pem"
+    release_get("/release/thorn/cli/stable.json", "$tmp/manifest", ca, 1048576)?
+    let body = read("$tmp/manifest")?
+    let m = std.json.decode<UpgradeManifest>(body) ?? fail problem("invalid Thorn release manifest")
+    if m.schema != 1 || m.app != "thorn" || m.artifact != "cli" || m.channel != "stable" || m.sequence == 0 || m.published_at == "" {
+        fail problem("unexpected Thorn release manifest")
+    }
+    let r = m.release
+    if !valid_version(r.version) || r.rollout_percent > 100 { fail problem("invalid Thorn release") }
+    let target = upgrade_target(r, "linux-x64")?
+    // Anomaly Release follows channel state, including rollbacks and same-version rebuilds.
+    if file_hash("/proc/self/exe")? == target.sha256 { say("thorn ${r.version} is up to date"); return }
+    if !r.required && r.rollout_percent < 100 {
+        let path = "$root/.rollout"
+        if !exists(path) {
+            write("$tmp/bucket", "${casket.Native.random() % 100u32}")?
+            move_to("$tmp/bucket", path)?
+        }
+        let bucket = std.text.parse_u64(read(path)?) ?? 100u64
+        if bucket >= 100 { fail problem("invalid Thorn rollout bucket") }
+        if bucket >= r.rollout_percent { say("thorn ${r.version} is not yet available for this install"); return }
+    }
+    let sig = upgrade_target(r, "linux-x64-sig")?
+    if sig.size != 64 { fail problem("invalid Thorn signature size") }
+    upgrade_file(sig, "$tmp/signature", ca)?
+    ok(UpgradeSys.verify(c("$tmp/signature")?, c(target.sha256)?))?
+    let next = "$tmp/thorn"
+    upgrade_file(target, next, ca)?
+    let path = c(next)?
+    try { let _ = casket.CopySys.chmod(path, 493u32)? } catch { _ => fail problem("cannot make Thorn executable") }
+    let cmd = std.sys.command(next.clone())
+    std.sys.arg(mut cmd, "--version")
+    let out = try { std.sys.Process.run_status(cmd)? } catch { _ => fail problem("cannot start downloaded Thorn") }
+    let success = match out.status { .Code { code } => code == 0, _ => false }
+    if !success || out.stdout.trim() != "thorn ${r.version}" { fail problem("downloaded Thorn failed its version check") }
+    move_to(next, exe)?
+    say("thorn upgraded to ${r.version}")
+}

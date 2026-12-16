@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Run after ./build.sh. Compile an isolated copy with a loopback origin and disposable trust roots.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $(uname -sm) == "Linux x86_64" ]] || { echo 'upgrade fixture requires Linux x64'; exit 0; }
+mkdir -p .cache/upgrade-check
+work=$(mktemp -d "$PWD/.cache/upgrade-check/test.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+cp -a src native workspace.blood VERSION scripts "$work/"
+mkdir -p "$work"/{.cache/link,bin}
+cp -a pkg psychoscript "$work/"
+for path in .cache/{native,libarchive-*,curl-*,libgit2-*,runtime.tgz}; do
+  ln -s "$PWD/$path" "$work/$path"
+done
+# Reuse the maintainer build's native compile and Blood link commands.
+cat > "$work/link.sh" <<'SH'
+host=$(uname -sm)
+sha=(sha256sum)
+prepare() { "$blood" load .; }
+SH
+sed -n '/^export THORN_BUILD=/,$p' build.sh >> "$work/link.sh"
+export PATH="$HOME/.local/blood:$PATH" blood=${BLOOD:-blood}
+cd "$work"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+  -addext subjectAltName=IP:127.0.0.1 -keyout server.key -out server.crt 2>/dev/null
+openssl genpkey -algorithm ed25519 -out signer.key
+python3 - <<'PY'
+import hashlib, http.server, json, re, shutil, ssl, subprocess, threading
+from pathlib import Path
+
+requests = []
+files = {}
+class Server(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        requests.append((self.path, self.headers["User-Agent"]))
+        data = files.get(self.path)
+        self.send_response(404 if data is None else 200)
+        self.send_header("Content-Length", str(len(data or b"")))
+        self.end_headers()
+        if data is not None:
+            self.wfile.write(data)
+    def log_message(self, *args): pass
+
+server = http.server.HTTPServer(("127.0.0.1", 0), Server)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain("server.crt", "server.key")
+server.socket = ctx.wrap_socket(server.socket, server_side=True)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+
+def replace(file, old, new):
+    path = Path(file)
+    text = path.read_text()
+    assert text.count(old) == 1
+    path.write_text(text.replace(old, new))
+
+pub = subprocess.check_output(["openssl","pkey","-in","signer.key","-pubout","-outform","DER"])[-32:]
+pin = re.search(r'thorn_release_key\[\] = "[^"]*"', Path("native/upgrade.c").read_text()).group()
+replace("native/upgrade.c", pin, 'thorn_release_key[] = "' + ''.join(f'\\x{x:02x}' for x in pub) + '"')
+replace("native/upgrade.c", 'CURLOPT_CAINFO, ca', 'CURLOPT_CAINFO, "server.crt"')
+replace("src/upgrade.blood", "https://anoma.ly", f"https://127.0.0.1:{server.server_port}")
+subprocess.run(["bash","-eu","link.sh"], check=True)
+
+root = Path("install").resolve()
+root.mkdir(mode=0o700)
+exe = root/"thorn"
+shutil.copy("bin/thorn", exe)
+original = exe.read_bytes()
+Path("alias").symlink_to(exe)
+env = {"HOME": str(root), "THORN_HOME": "invalid", "NO_PROXY":"*"}
+def run(expect, *args, ok=False, offline=False):
+    out = subprocess.run(["./alias", *args], env={**env,"THORN_OFFLINE":str(int(offline))}, text=True, capture_output=True)
+    assert (out.returncode == 0) == ok and expect in out.stdout + out.stderr, out
+    assert not list(root.glob(".upgrade-*"))
+
+run("thorn upgrade", "upgrade", "--help", ok=True)
+run("expected no arguments", "upgrade", "node")
+run("offline", "upgrade", offline=True)
+run("not a direct", "upgrade")
+receipt = dict(app="thorn", artifact="cli", channel="stable", method="direct", root=str(root))
+(root/"install.json").write_text(json.dumps(receipt))
+root.chmod(0o777)
+run("unsafe", "upgrade")
+(root/"install.json").write_text(json.dumps(dict(receipt, root="/wrong")))
+root.chmod(0o700)
+run("invalid Thorn install receipt", "upgrade")
+(root/"install.json").write_text(json.dumps(receipt))
+run("thorn ", "--version", ok=True)
+assert not requests
+
+def target(data):
+    sha = hashlib.sha256(data).hexdigest()
+    url = f"/release/thorn/files/{sha}/thorn"
+    files[url] = data
+    return dict(url=url, sha256=sha, size=len(data))
+
+manifest = "/release/thorn/cli/stable.json"
+def publish(binary, **extra):
+    r = dict(version="0.1.0", rollout_percent=100, distributions=[dict(kind="direct")], targets={"linux-x64": binary})
+    r.update(extra)
+    files[manifest] = json.dumps(dict(schema=1, app="thorn", artifact="cli", channel="stable",
+        sequence=1, published_at="2026-10-01T00:00:00Z", release=r)).encode()
+
+run("HTTP 404", "upgrade")
+publish(target(original))
+run("up to date", "upgrade", ok=True)
+payload = b'#!/bin/sh\n[ "$1" = --version ] && echo thorn 0.1.0\n'
+binary = target(payload)
+publish(binary, rollout_percent=0)
+run("not yet available", "upgrade", ok=True)
+(root/".rollout").write_text("25")
+publish(binary, rollout_percent=25)
+run("not yet available", "upgrade", ok=True)
+publish(dict(binary, url="https://invalid.example/other"))
+run("invalid linux-x64 release target", "upgrade")
+assert all(path == manifest for path, _ in requests)
+publish(binary)
+run("linux-x64-sig", "upgrade")
+files[manifest] = files[manifest].replace(b'"stable"', b'"dev"')
+run("unexpected", "upgrade")
+publish(binary, targets={"linux-x64":binary, "linux-x64-sig":target(bytes(64))})
+run("invalid Thorn release signature", "upgrade")
+assert binary["url"] not in [path for path, _ in requests]
+Path("message").write_text("anomaly.thorn.linux-artifact.v1\n" + binary["sha256"] + "\n")
+sig = subprocess.check_output(["openssl","pkeyutl","-sign","-rawin","-inkey","signer.key","-in","message"])
+targets = {"linux-x64":binary, "linux-x64-sig":target(sig)}
+publish(binary, targets=targets, version="0.1.1")
+run("version check", "upgrade")
+publish(binary, targets=targets, required=True, rollout_percent=0)
+files[binary["url"]] = payload[:-1]
+run("size", "upgrade")
+files[binary["url"]] = b'x' * len(payload)
+run("checksum", "upgrade")
+assert exe.read_bytes() == original
+files[binary["url"]] = payload
+run("upgraded to 0.1.0", "upgrade", ok=True)
+assert exe.read_bytes() == payload and Path("alias").is_symlink()
+assert {agent for _, agent in requests} == {"thorn/stable/" + Path("VERSION").read_text().strip()}
+print("thorn upgrade: ok")
+PY
