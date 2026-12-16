@@ -53,13 +53,17 @@ int thorn_lock(const char *path, int flags) {
     }
     return fd;
 }
-// Make a tree durable before publishing it by rename.
+// Make a file or tree durable before publishing it by rename. On Linux one
+// syncfs flushes a large tree cheaper than an fsync per file.
 int thorn_sync(const char *path) {
+    struct stat st;
+    if (lstat(path, &st))
+        return fail("%s: %s", path, strerror(errno));
 #ifdef __linux__
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0)
         return fail("%s: %s", path, strerror(errno));
-    int rc = syncfs(fd);
+    int rc = S_ISDIR(st.st_mode) ? syncfs(fd) : fsync(fd);
     close(fd);
     return rc ? fail("sync %s: %s", path, strerror(errno)) : 0;
 #else
