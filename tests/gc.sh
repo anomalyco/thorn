@@ -36,6 +36,9 @@ old=("$store"/*)
 "$cli" install probe@2
 "$cli" install probe@3
 echo mine > "$store/notes"
+legacy="$store/$(printf 'a%.0s' {1..64})-old"
+mkdir -p "$legacy/files/out"
+touch "$legacy/plan.json" "$legacy/inputs.json"
 "$cli" gc > preview
 [[ $(grep -c '^would remove ' preview) == 3 ]]
 for path in "${old[@]}"; do
@@ -69,7 +72,7 @@ mv real "$store"
 
 "$cli" gc --apply
 for path in "${old[@]}"; do [[ ! -e $path ]]; done
-[[ $(cat "$store/notes") == mine && $(probe) == 3.0.0 ]]
+[[ -d $legacy && $(cat "$store/notes") == mine && $(probe) == 3.0.0 ]]
 "$cli" rollback
 [[ $(probe) == 2.0.0 ]]
 [[ $("$cli" gc) == 'nothing to remove' ]]

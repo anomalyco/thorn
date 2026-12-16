@@ -8,7 +8,7 @@ trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 export HOME=$tmp THORN_HOME=$tmp/data THORN_OFFLINE=1 TERM=xterm-256color
 unset NO_COLOR THORN_REGISTRY THORN_VERBOSE
 cd "$tmp"
-for cmd in run shell versions install list uninstall plan build why lock update pack restore; do
+for cmd in search info registry sync rollback upgrade run shell versions install list uninstall plan build why lock update gc pack restore; do
   "$cli" help "$cmd" > help
   "$cli" "$cmd" --help | cmp - help
   grep -Fq "thorn $cmd" help

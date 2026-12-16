@@ -17,7 +17,7 @@ struct Config {
 }
 
 fn main() -> u8 {
-    provide { std.sys.Host, Sys, casket.Native, casket.CopySys, casket.DarwinSys, std.sys.ProcSys, std.mem.Arena, ps.NoHost, ps.InternalSecrets } {
+    provide { std.sys.Host, Sys, UpgradeSys, casket.Native, casket.CopySys, casket.DarwinSys, std.sys.ProcSys, std.mem.Arena, ps.NoHost, ps.InternalSecrets } {
         if (std.sys.Env.arg(0) ?? "") == "--casket-helper" {
             return try { casket.helper(std.sys.Env.arg(1) ?? "")? } catch { _ => 125u8 }
         }
@@ -30,7 +30,7 @@ fn main() -> u8 {
     }
 }
 
-fn cli() needs { Machine, ps.Host, ps.Secrets } fails { Problem } {
+fn cli() needs { Machine, UpgradeSys, ps.Host, ps.Secrets } fails { Problem } {
     let mode = std.sys.Env.arg(0) ?? "--help"
     if mode == "--help" || mode == "-h" || mode == "help" {
         help(std.sys.Env.arg(1) ?? "")?
@@ -53,9 +53,10 @@ fn cli() needs { Machine, ps.Host, ps.Secrets } fails { Problem } {
         if flags && mode == "versions" && value == "--all" { all = true; continue }
         args.push(value.clone())
     }
+    if mode == "upgrade" { upgrade(args)?; return }
     if mode == "versions" && args.len() != 1 { fail problem("expected one package; try thorn versions node") }
     let user = env("HOME")
-    if user == "" && (env("THORN_HOME") == "" || mode == "install" || mode == "uninstall") { fail problem("HOME is not set") }
+    if user == "" && (env("THORN_HOME") == "" || mode == "install" || mode == "uninstall" || mode == "sync" || mode == "rollback") { fail problem("HOME is not set") }
     let data = std.sys.Env.var("XDG_DATA_HOME") ?? "$user/.local/share"
     let base = std.sys.Env.var("THORN_HOME") ?? "$data/thorn"
     if !base.starts_with("/") { fail problem("set HOME or THORN_HOME to an absolute path") }
@@ -65,12 +66,20 @@ fn cli() needs { Machine, ps.Host, ps.Secrets } fails { Problem } {
     let fd = Sys.lock(c("$home/lock")?)
     ok(fd)?
     defer { casket.close_fd(fd) }
+    if mode == "gc" { gc(home, args)?; return }
     let tmp = temp(home)?
     defer { if exists(tmp) { clean(tmp) } }
+    if mode == "rollback" || mode == "list" || mode == "uninstall" { profile(home, tmp, mode, args, [])?; return }
     let root = runtime(home, tmp)?
-    let registry = std.sys.Env.var("THORN_REGISTRY") ?? "$root/registry"
+    if mode == "registry" { registry_update(home, tmp, root, args)?; return }
+    let registry = registry_path(home, root)?
+    if mode == "search" { search(registry, std.text.join(args, " "))?; return }
+    if mode == "info" {
+        if args.len() != 1 { fail problem("usage: thorn info name[@version]") }
+        info(registry, args[0])?
+        return
+    }
     if mode == "versions" { versions(registry, args[0], all)?; return }
-    if mode == "list" || mode == "uninstall" { profile(home, tmp, mode, args, [])?; return }
     if mode == "restore" {
         if args.len() != 2 { fail problem("expected cache and index digest; try thorn help restore") }
         restore(home, tmp, root, args[0], args[1])?
@@ -83,7 +92,7 @@ fn cli() needs { Machine, ps.Host, ps.Secrets } fails { Problem } {
     let command: Vec<str> = []
     let entry = ""
     let only = ""
-    let platform = "linux-amd64"
+    let platform = if std.os.linux() { "linux-amd64" } else { "darwin-arm64" }
     if first { i = 1 } else { i = 0 }
     while i < args.len() {
         let a = args[i]
@@ -104,6 +113,7 @@ fn cli() needs { Machine, ps.Host, ps.Secrets } fails { Problem } {
     if mode == "run" && command.len() == 0 { fail problem("expected -- command; try thorn run node -- node --version") }
     let transient = packages.len() > 0
     if mode == "install" && !transient { fail problem("expected a package name; try thorn install node@lts") }
+    if mode == "sync" && (transient || args.len() > 1) { fail problem("usage: thorn sync [file.js]") }
     let project = absolute(".")?
     if transient {
         if entry != "" { fail problem("choose a recipe or a list of packages") }
@@ -125,6 +135,7 @@ fn cli() needs { Machine, ps.Host, ps.Secrets } fails { Problem } {
     }
     let lock = "$project/thorn.lock"
     let locked = exists(lock)
+    if mode == "sync" && !locked { fail problem("missing thorn.lock; run thorn lock first") }
     let cfg = Config { root: root.clone(), home: home.clone(), tmp: tmp.clone(), mode: mode.clone(), platform, registry: absolute(registry)?, only: only.clone(), locked, transient, raw, offline: env("THORN_OFFLINE") == "1" }
     let previous = if locked { read(lock)? } else { "" }
     write("$tmp/lock", if locked { previous.clone() } else { "{\"version\":1,\"imports\":{}}" })?

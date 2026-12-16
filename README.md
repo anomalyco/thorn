@@ -1,6 +1,6 @@
 # thorn
 
-A package manager and build system for **Linux x86-64**. Try a tool in a temporary shell, give your team the same tools, or write a package in JavaScript.
+A package manager and build system for **Linux x86-64**, with experimental [Apple Silicon support](MACOS.md). Try a tool in a temporary shell, give your team the same tools, or write a package in JavaScript.
 
 ```sh
 thorn run node@22.14.0 -- node --version
@@ -12,7 +12,7 @@ thorn run node@24.11.1 -- node --version
 
 ## Install
 
-Thorn ships as one statically linked executable for Linux x86-64. Put it on your `PATH`:
+Thorn ships as one statically linked executable for Linux x86-64. For macOS arm64, see [building on Apple silicon](MACOS.md). Put it on your `PATH`:
 
 ```sh
 mkdir -p ~/.local/bin
@@ -43,6 +43,8 @@ In a terminal, `thorn plan` shows build order and `thorn versions node` groups r
 ## Try a tool without installing it globally
 
 ```sh
+thorn search database
+thorn info node@lts
 thorn versions node
 thorn shell node@22 ripgrep
 ```
@@ -79,6 +81,49 @@ thorn uninstall postgres
 Thorn links commands into `~/.local/bin`. Put that directory first on `PATH` to prefer them over system tools. `thorn list` shows the exact installed versions. Each package has one active version; use `thorn run` to try another without switching.
 
 Installs ignore the current project's lock. Thorn builds the whole request before switching the profile and refuses to overwrite unrelated commands. Uninstalling removes the links and keeps the cached build.
+
+## Keep a user profile in Git
+
+Put your everyday tools in `profile.js`:
+
+```js
+const node = thorn.import("node@lts")
+const jq = thorn.import("jq")
+const fzf = thorn.import("fzf")
+
+export default [node, jq, fzf]
+```
+
+```sh
+thorn lock profile.js
+thorn sync profile.js
+thorn list
+thorn rollback
+```
+
+`sync` replaces the whole user profile with the locked selection. It removes links for omitted packages. A failed build or a conflicting command leaves the current profile active. `rollback` swaps the last two profiles without fetching or building anything.
+
+## Update the right thing
+
+```sh
+thorn registry update       # download the latest recipe snapshot
+thorn update profile.js --only node    # refresh the project's Node pin
+thorn sync profile.js       # activate a locked user profile
+thorn upgrade               # update Thorn itself on a supported direct install
+```
+
+The default [registry](https://github.com/anomalyco/thorn-packages) is a Git repository. Each binary includes a snapshot. `registry update` verifies and switches to a local copy of the latest Git tree. `THORN_REGISTRY_URL` selects a mirror. `THORN_REGISTRY` selects a checkout directly and takes precedence. Resolution uses local data and does not run the registry's discovery scripts.
+
+`upgrade` is manual. It uses [Anomaly Release](UPGRADE.md) for signed direct installations. Live distribution is pending setup. If a package manager installed Thorn, use it to upgrade. Ordinary commands make no update checks.
+
+## Clean up unused builds
+
+```sh
+thorn gc                    # preview only
+thorn gc --apply            # remove the listed builds
+```
+
+Close running environments first. Thorn keeps the current and previous user profiles and every build they depend on. Project lockfiles record how to rebuild packages, not a request to retain them in the store.
 
 ## Share a project
 
@@ -268,7 +313,7 @@ thorn restore ./cache "$digest"
 THORN_OFFLINE=1 thorn run examples/project.js -- rg --version
 ```
 
-The digest verifies the cache bytes. It doesn't authenticate the publisher. This preview needs matching absolute store paths and compatible host libraries. It packs build dependencies conservatively. There is no automatic remote lookup yet.
+The digest verifies the cache bytes. It doesn't authenticate the publisher. Cache v3 uses canonical build paths, so compatible machines can restore under different user directories. It verifies the dependency closure, materializes local references and rejects unsupported embedded paths. Generate a new cache when migrating from older formats. It includes build dependencies conservatively. There is no automatic remote lookup yet.
 
 ## Build tools
 
@@ -291,7 +336,8 @@ export default thorn.build({
 
 `thorn.unpack()` creates a package from checksum-pinned archives without needing a compiler first. For instance, the Go recipe unpacks an upstream release. GCC, Make, libc and other build inputs use a pinned set of Debian archives, read directly without installing packages on the host. Packages with `sysroot: true` contribute their files to a private `/usr` inside the sandbox. Only the declared tools and their `requires` are included.
 
-- `source: "."` snapshots the recipe directory. A Git address as a source fetches files without adopting the upstream recipe. HTTPS archives must contain one top-level directory. Specify `{ url, sha256 }` to verify the first download. Otherwise `thorn lock` can record a first-use digest.
+- `source: "."` snapshots the recipe directory. A Git address as a source fetches files without adopting the upstream recipe. HTTPS sources strip one top-level directory by default. Set `strip: 0` for a flat tar or ZIP archive, or `file: "tool"` for a standalone file. Specify `{ url, sha256 }` to verify the first download. Otherwise `thorn lock` can record a first-use digest.
+- Linux schedules up to four independent steps at once. Set `THORN_JOBS` to a value from `1` to `16`; use `1` to run serially.
 - `THORN_HOME` selects the store (default `~/.local/share/thorn`). `THORN_REGISTRY` selects another registry checkout. `THORN_OFFLINE=1` requires all inputs to be cached.
 - Only use trusted recipes. The sandbox isolates build inputs; it isn't a boundary for hostile programs.
 
@@ -306,6 +352,13 @@ tests/cli.sh
 tests/releases.sh
 tests/profile.sh
 tests/portable.sh
+tests/catalog.sh
+tests/discover.sh
+tests/registry.sh
+tests/relocation.sh
+tests/scheduler.sh
+tests/gc.sh
+tests/upgrade.sh
 tests/acceptance.sh
 ```
 

@@ -41,6 +41,9 @@ stage=$(mktemp -d "$PWD/.cache/embedded.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage"/{registry,bin}
 cp src/prelude.js "$stage/"
+if [[ -e $registry/.git && -z $(git -C "$registry" status --porcelain) ]]; then
+  git -C "$registry" rev-parse HEAD > "$stage/registry/.revision"
+fi
 mkdir -p "$stage/licenses"
 cp .cache/native/usr/share/doc/ca-certificates/copyright "$stage/licenses/ca-certificates"
 cp .cache/libgit2-1.9.2/COPYING "$stage/licenses/libgit2"

@@ -39,6 +39,11 @@ fn gc_roots(base: str, store: str, mut live: Vec<str>) -> bool needs { Machine }
     parts.contains("previous")
 }
 
+fn legacy_record(path: str) -> bool needs { Machine } {
+    !exists("$path/identity.json") && kind("$path/plan.json") == std.sys.FileKind.File &&
+        kind("$path/inputs.json") == std.sys.FileKind.File && dir("$path/files")
+}
+
 fn gc_record(path: str) needs { Machine } fails { Problem } {
     gc_dir(path)?
     for part in names(path)? {
@@ -70,6 +75,7 @@ fn gc(home: str, args: Vec<str>) needs { Machine } fails { Problem } {
     let i: u64 = 0
     while i < live.len() {
         let path = "$store/${live[i]}"
+        if legacy_record(path) { continue }
         gc_record(path)?
         let identity = load_identity(path)?
         for dep in identity.inputs {
@@ -86,6 +92,9 @@ fn gc(home: str, args: Vec<str>) needs { Machine } fails { Problem } {
     let unused: Vec<str> = []
     for id in names(store)? {
         if live.contains(id) || id.len < 66 || !valid_hash(id[0..64]) || id.byte(64) != '-' || !word(id[65..id.len]) { continue }
+        // A legacy record has no v3 identity or verifiable dependency graph.
+        // Keep these until migration, rather than guessing what is safe to delete.
+        if legacy_record("$store/$id") { continue }
         gc_record("$store/$id")?
         unused.push(id.clone())
     }

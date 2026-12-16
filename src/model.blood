@@ -1,7 +1,14 @@
 namespace thorn;
 
 @derive(std.Json)
-struct Source { @std.Json(omit_empty: true) git: str = "", url: str = "", sha256: str = "", local: str = "" }
+struct Source {
+    @std.Json(omit_empty: true) git: str = ""
+    url: str = ""
+    sha256: str = ""
+    local: str = ""
+    @std.Json(omit_empty: true) file: str = ""
+    strip: u64 = 1
+}
 
 /// 0 is a literal, otherwise a one-based reference into the step's own input list.
 @derive(std.Json)
@@ -87,6 +94,7 @@ fn check(a: Action) fails { Problem } {
         }
     }
     if a.vendor != "" && a.vendor != "cargo" { fail problem("unknown vendor: ${a.vendor}") }
+    if a.source.strip > 1 || (a.source.file != "" && (!relative(a.source.file) || a.source.file.contains("/") || a.source.url == "")) { fail problem("invalid source file or strip count") }
     if a.source.git != "" && (a.source.local != "" || a.source.url != "" || a.source.sha256 != "") { fail problem("ambiguous source") }
     if a.source.url != "" || a.source.sha256 != "" {
         if !a.source.url.starts_with("https://") || !valid_hash(a.source.sha256) || a.source.local != "" {

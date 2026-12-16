@@ -79,8 +79,8 @@ function evaluate(id, platform, redirects, config) {
       return declare(id, platform, spec)
     },
     unpack(spec) {
-      checkKeys(spec, ["name","version","archives","links","sysroot","requires"])
-      if (platform !== "linux-amd64") throw new Error("no archive for " + platform)
+      checkKeys(spec, ["name","version","archives","links","sysroot","requires","platform"])
+      if (platform !== (spec.platform ?? "linux-amd64")) throw new Error("no archive for " + platform)
       return declare(id, platform, spec)
     },
     compose(files) {
@@ -158,7 +158,8 @@ function finish(entry, platform) {
       else source = { git: source }
     }
     if (source.url && def.checksum && !source.sha256) source = { ...source, sha256: def.checksum }
-    checkKeys(source, ["url", "sha256", "local", "git", "checksums"])
+    checkKeys(source, ["url", "sha256", "local", "git", "checksums", "file", "strip"])
+    if (source.file !== undefined && source.strip !== undefined) throw new Error("choose source.file or source.strip")
     const { checksums = "", ...material } = source
     const step = steps.length
     steps.push({ module, inputs, checksums, version: def.version ?? spec.version ?? "", action: {

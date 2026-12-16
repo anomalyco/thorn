@@ -33,10 +33,10 @@ fn newer(a: str, b: str) -> bool {
 }
 
 struct Release { version: str, recipe: str = "" }
-struct Index { releases: Vec<Release>, aliases: std.json.Value }
+struct Index { releases: Vec<Release>, aliases: std.json.Value, fixed: bool }
 fn index_data(file: str) -> Index needs { Machine } fails { Problem } {
     let data = json(file)?
-    let idx = Index { releases: [], aliases: field(data, "aliases") }
+    let idx = Index { releases: [], aliases: field(data, "aliases"), fixed: field(data, "fixed") is .Bool { value: true } }
     let vs = field(data, "versions")
     if vs is .List { items } {
         for i in 0..items.len() {
@@ -139,6 +139,9 @@ fn select_version(reg: str, name: str, selector: str) -> Release needs { Machine
         return Release { version: selector.clone() }
     }
     let idx = index_data(file)?
+    if idx.fixed && selector == "latest" && idx.releases.len() == 1 {
+        return Release { version: idx.releases[0].version.clone() }
+    }
     let alias = prop(idx.aliases, selector)
     let best = Release { version: "" }
     let parts = selector.split(".").len()
@@ -153,7 +156,7 @@ fn select_version(reg: str, name: str, selector: str) -> Release needs { Machine
         }
     }
     if best.version != "" { return best }
-    if valid_version(selector) && selector.byte(0) >= '0' && selector.byte(0) <= '9' && (exact || !numeric(selector)) {
+    if !idx.fixed && valid_version(selector) && selector.byte(0) >= '0' && selector.byte(0) <= '9' && (exact || !numeric(selector)) {
         return Release { version: selector.clone() }
     }
     fail problem("no stable release for $name@$selector; try thorn versions $name")
@@ -234,25 +237,23 @@ fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine } fai
             let revision = prop(selection, "revision")
             let tree = "$stage/$name"
             if dir("$reg/$name") { copy("$reg/$name", tree)? }
-            if exists("$tree/resolve.js") { remove("$tree/resolve.js")? }
-            if exists("$tree/delegate.json") { remove("$tree/delegate.json")? }
+            strip_metadata(tree)?
             seal(stage)?
             bundle = digest(stage)?
-            if want != "" && bundle != want && revision != "" && exists("$reg/.git") {
+            if want != "" && bundle != want && revision != "" {
                 if !commit_id(revision) { fail problem("invalid registry revision") }
                 remove(stage)?
                 mkdir(stage)?
-                let _ = Sys.git(c(reg)?, c(revision)?, c"", c(tree)?, c(name)?, c"", 1) ?? fail problem("missing registry revision $revision")
-                if exists("$tree/resolve.js") { remove("$tree/resolve.js")? }
-                if exists("$tree/delegate.json") { remove("$tree/delegate.json")? }
+                registry_export(cfg, revision, name, tree)?
+                strip_metadata(tree)?
                 seal(stage)?
                 bundle = digest(stage)?
             }
             if want != "" && bundle != want { fail problem("missing pinned recipe for $address; restore the snapshot or update explicitly") }
             if !dir("$base/$bundle") { move_to(stage, "$base/$bundle")? }
             selection = set(selection, "bundle", text(bundle))
-            if want == "" && exists("$reg/.git") {
-                if Sys.head(c(reg)?) is .Some { value } { selection = set(selection, "revision", text(value)) }
+            if want == "" {
+                if registry_revision(cfg)? is .Some { value } { selection = set(selection, "revision", text(value)) }
             }
         }
         path = "$base/$bundle/$name/$entry"
@@ -260,4 +261,10 @@ fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine } fai
     }
     if cfg.mode == "lock" || cfg.mode == "update" { record(cfg, "packages", key, selection)? }
     Module { file: path, version: prop(selection, "version"), request: key }
+}
+
+fn strip_metadata(tree: str) needs { Machine } fails { Problem } {
+    for file in ["resolve.js", "package.json", "delegate.json"] {
+        if exists("$tree/$file") { remove("$tree/$file")? }
+    }
 }

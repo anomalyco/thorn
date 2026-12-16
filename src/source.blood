@@ -10,10 +10,12 @@ fn download(cfg: Config, url: str, path: str) needs { Machine } fails { Problem 
 fn fetch(cfg: Config, url: str, sum: str) -> str needs { Machine } fails { Problem } {
     if !valid_hash(sum) { fail problem("invalid digest for $url") }
     let blob = "${cfg.home}/sources/$sum"
+    let fd = step_lock("${cfg.tmp}/source-$sum")?
+    defer { casket.close_fd(fd) }
     if exists(blob) {
         if file_hash(blob)? != sum { fail problem("corrupt source: $sum") }
     } else {
-        let part = "${cfg.tmp}/part"
+        let part = "${cfg.tmp}/part-$sum"
         download(cfg, url, part)?
         if file_hash(part)? != sum { fail problem("wrong checksum: $url") }
         move_to(part, blob)?
@@ -85,4 +87,13 @@ fn vendor(cfg: Config, path: str) needs { Machine } fails { Problem } {
     let file = "$dir/config.toml"
     let prev = if kind(file) == std.sys.FileKind.File { read(file)? } else { "" }
     write(file, "$prev\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n[source.vendored-sources]\ndirectory = \"vendor\"\n")?
+}
+
+fn stage_source(cfg: Config, src: Source, dest: str) needs { Machine } fails { Problem } {
+    let blob = fetch(cfg, src.url, src.sha256)?
+    if src.file != "" {
+        copy(blob, "$dest/${src.file}")?
+    } else {
+        unpack(blob, dest, if src.strip == 0 { "" } else { "*" })?
+    }
 }

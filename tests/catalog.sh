@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Verify that the local indexes tell the truth without building or calling any resolver.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .cache
+testdir=$(mktemp -d "$PWD/.cache/catalog.XXXXXXXX")
+trap 'chmod -R u+w "$testdir"; rm -rf "$testdir"' EXIT
+export THORN_HOME=$testdir THORN_OFFLINE=1
+unset THORN_REGISTRY THORN_REGISTRY_URL
+cli=$PWD/bin/thorn
+cd "$testdir"
+"$cli" search >packages
+[[ $(wc -l <packages) -ge 100 ]]
+while read -r name; do
+  "$cli" info "$name" | jq -e --arg name "$name" '
+    .name == $name and (.description|length)>0 and (.version|length)>0 and
+    (.homepage|startswith("https://"))' >/dev/null || { echo "bad metadata: $name";exit 1; }
+done <packages
+"$cli" plan zlib | jq -e '.steps[-1].version=="1.2.13.dfsg"' >/dev/null
+if "$cli" info jq@999.99.99 >/dev/null 2>&1; then exit 1; fi
+[[ ! -s thorn.lock && -z $(ls -A "$testdir/sources") ]]
+echo "catalog passed: $(wc -l <packages) packages"

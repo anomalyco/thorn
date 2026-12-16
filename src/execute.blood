@@ -1,5 +1,6 @@
 namespace thorn;
 
+@derive(std.Json)
 struct Built { dest: str, outputs: Vec<str>, digest: str, reused: bool }
 
 fn reference(b: Built, slot: str) -> str fails { Problem } {
@@ -36,7 +37,7 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
     }
     let src = a.source
     let path = ""
-    if src.git != "" { path = git_module(cfg, modules[s.module], src.git, "source", false)? }
+    if src.git != "" { path = build_git(cfg, modules[s.module], src.git)? }
     else if src.local == "." { path = parent(modules[s.module]) }
     else if src.local != "" {
         if !src.local.starts_with("./") || !relative(src.local[2..src.local.len]) { fail problem("invalid source: ${src.local}") }
@@ -55,6 +56,8 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
     let dest = "${cfg.home}/store/$key-${a.name}"
     let short = key[0..12].clone()
     let sum = ""
+    let fd = step_lock("${cfg.tmp}/store-$key")?
+    defer { casket.close_fd(fd) }
     let reused = exists(dest)
     if reused {
         sum = verify(dest)?
@@ -69,9 +72,10 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
             for ar in a.archives { unpack(fetch(cfg, ar.url, ar.sha256)?, "$result/out", ar.prefix)? }
             for link in a.links { link_to(link.value.text, "$result/out/${link.name}")? }
         } else {
-            if a.runsOn != "linux-amd64" { fail problem("${a.name}: no ${a.runsOn} builder available") }
+            let host = if std.os.linux() { "linux-amd64" } else { "darwin-arm64" }
+            if a.runsOn != host { fail problem("${a.name}: no ${a.runsOn} builder available") }
             mkdir("$work/src")?
-            if src.url != "" { unpack(fetch(cfg, src.url, src.sha256)?, "$work/src", "*")? }
+            if src.url != "" { stage_source(cfg, src, "$work/src")? }
             if a.vendor == "cargo" { vendor(cfg, "$work/src")? }
             let action = job(cfg, a, work, refs, "${store_prefix()}/$key-${a.name}/files", "$work/src")?
             progress("build",label(s))
@@ -130,15 +134,10 @@ fn execute(cfg: Config, modules: Vec<str>, plan: str, wanted: str) -> Vec<str> n
         for id in p.roots { explain(p, id, wanted, "")? }
         return []
     }
-    let built: Vec<Built> = []
+    let built = schedule(cfg, modules, p)?
     let reused: u64 = 0
-    for i in 0..p.steps.len() {
-        if color(2) && env("THORN_VERBOSE") != "1" { progress("check","${label(p.steps[i])}  ${i+1}/${p.steps.len()}") }
-        let b = try { build_step(cfg, modules, p.steps[i], built, i)? } catch {
-            Problem { message } => fail problem("${label(p.steps[i])}: $message"),
-        }
+    for b in built {
         if b.reused { reused += 1 }
-        built.push(b)
     }
     clear_progress()
     let lines: Vec<str> = []
@@ -152,6 +151,7 @@ fn execute(cfg: Config, modules: Vec<str>, plan: str, wanted: str) -> Vec<str> n
             lines.push(reference(b, slot)?)
         }
     }
+    if cfg.mode == "sync" { sync_profile(cfg, p, lines)? }
     if cfg.mode == "shell" || cfg.mode == "run" { lines = command_dirs(lines)? }
     if terminal(2) && (cfg.mode == "run" || cfg.mode == "shell" || cfg.mode == "build") {
         let summary = if reused == built.len() { "cached" } else if reused == 0 { "${built.len()} built" } else { "${built.len()-reused} built · $reused cached" }

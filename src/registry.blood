@@ -15,6 +15,7 @@ fn registry_path(home: str, root: str) -> str needs { Machine } fails { Problem 
 
 fn registry_revision(cfg: Config) -> Option<str> needs { Machine } fails { Problem } {
     let reg = cfg.registry
+    if reg == "${cfg.root}/registry" && exists("$reg/.revision") { return .Some { value: read("$reg/.revision")?.trim() } }
     if reg == "${cfg.home}/registry/tree" { return .Some { value: read("$reg/.revision")? } }
     if exists("$reg/.git") { return Sys.head(c(reg)?) }
     .None
@@ -35,7 +36,7 @@ fn registry_export(cfg: Config, revision: str, name: str, tree: str) needs { Mac
     let local = exists("${cfg.registry}/.git")
     let repo = if local { cfg.registry.clone() } else { registry_source()? }
     let db = if local { "" } else { "${cfg.home}/git/${sha(repo)}.git" }
-    let _ = Sys.git(c(repo)?, c(revision)?, c(db)?, c(tree)?, c(name)?, c"", 1) ?? fail problem("missing registry revision $revision")
+    let _ = Sys.git(c(repo)?, c(revision)?, c(db)?, c(tree)?, c(name)?, c("${cfg.root}/ca.pem")?, if cfg.offline { 1 } else { 0 }) ?? fail problem("missing registry revision $revision")
 }
 
 /// Mirror build.sh's runtime allowlist. Never follow a link out of the Git export.

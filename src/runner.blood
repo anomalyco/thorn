@@ -37,6 +37,7 @@ fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -
         if tool.input > refs.len() { fail problem("missing tool input") }
         let prefix = refs[tool.input-1]
         if tool.sysroot {
+            if !std.os.linux() { fail problem("no sysroots on Darwin") }
             ok(Sys.merge(c(prefix)?, c(sysroot)?))?
             layered = true
         } else { paths.push("${builder_path(prefix)}/bin") }
@@ -50,8 +51,16 @@ fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -
     }
     if a.script != "" {
         roots.push(mount("shell", "${cfg.root}/bin", "/bin"))
-        if !layered { roots.push(mount("utils", "${cfg.root}/bin", "/usr/bin")) }
-        paths.push("/bin")
+        if std.os.linux() {
+            if !layered { roots.push(mount("utils", "${cfg.root}/bin", "/usr/bin")) }
+            paths.push("/bin")
+        } else {
+            let bin = "${cfg.root}/bin"
+            for name in names(bin)? {
+                roots.push(mount("system_$name", absolute("$bin/$name")?, ""))
+            }
+            paths.push(bin)
+        }
     }
     if paths.len() != 0 { env.push(variable("PATH", std.text.join(paths, ":"))) }
     for slot in a.outputs {
@@ -68,13 +77,16 @@ fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -
     } else {
         for arg in a.argv { args.push(resolve_arg(arg, refs)?) }
     }
+    if !std.os.linux() {
+        for i in 0..roots.len() { roots[i].at = "" }
+    }
     casket.Action { roots, argv: args, cwd: casket.Value { root: "work" }, env }
 }
 
 fn sandbox(action: casket.Action, base: str) needs { Machine } fails { Problem } {
     // A concurrent upgrade may replace the path between build steps. Spawn
     // the exact same image that evaluated this plan, even after a rename.
-    let exe = "/proc/self/exe"
+    let exe = Sys.self_path() ?? fail problem("missing executable path")
     let prior: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
     let guard: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
     guard.words[0] = std.sys.BATCH_GUARD_BITS
