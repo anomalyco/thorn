@@ -1,6 +1,5 @@
 namespace thorn;
 extern service Sys {
-    fn cache_get(url: std.ffi.CStr, path: std.ffi.CStr, ca: std.ffi.CStr, limit: u64) -> i32 = "thorn_cache_get";
     fn capture(base: std.ffi.CStr) -> i32 = "thorn_capture";
     fn tail(path: std.ffi.CStr) -> Option<str> = "thorn_log_tail";
     fn self_path() -> Option<str> = "thorn_self";
@@ -19,8 +18,9 @@ extern service Sys {
     fn resolve(path: std.ffi.CStr) -> Option<str> = "thorn_resolve";
     fn executable(path: std.ffi.CStr) -> i32 = "thorn_executable";
     fn sha(path: std.ffi.CStr) -> Option<str> = "thorn_sha";
-    fn download(url: std.ffi.CStr, dst: std.ffi.CStr, ca: std.ffi.CStr) -> i32 = "thorn_download";
-    fn unpack(path: std.ffi.CStr, dst: std.ffi.CStr, prefix: std.ffi.CStr) -> i32 = "thorn_unpack";
+    fn download(url: std.ffi.CStr, dst: std.ffi.CStr, ca: std.ffi.CStr, limit: u64, timeout: u64, follow: i32, attempts: i32) -> i32 = "thorn_download";
+    fn unpack(path: std.ffi.CStr, dst: std.ffi.CStr, mode: i32, prefix: std.ffi.CStr) -> i32 = "thorn_unpack";
+    fn unpack_runtime(dst: std.ffi.CStr) -> i32 = "thorn_unpack_runtime";
     fn copy(src: std.ffi.CStr, dst: std.ffi.CStr) -> i32 = "thorn_copy";
     fn merge(src: std.ffi.CStr, dst: std.ffi.CStr) -> i32 = "thorn_merge";
     fn seal(path: std.ffi.CStr) -> i32 = "thorn_seal";

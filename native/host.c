@@ -29,6 +29,7 @@
 extern const unsigned char runtime_start[], runtime_end[];
 const char *thorn_version(void) { return THORN_VERSION; }
 const char *thorn_assets(void) { return THORN_ASSETS; }
+// Returned strings live in one per-thread buffer, valid until the next call on that thread.
 static _Thread_local char error[4096], result[PATH_MAX];
 static int fail(const char *fmt, ...) {
     va_list ap;
@@ -65,12 +66,21 @@ const char *thorn_self(void) {
 #ifdef __APPLE__
     char path[PATH_MAX];
     uint32_t size = sizeof path;
-    return _NSGetExecutablePath(path, &size) ? NULL : realpath(path, result);
+    if (_NSGetExecutablePath(path, &size) || !realpath(path, result)) {
+        fail("cannot locate Thorn executable");
+        return NULL;
+    }
+    return result;
 #else
     return "/proc/self/exe";
 #endif
 }
-const char *thorn_resolve(const char *p) { return realpath(p, result); }
+const char *thorn_resolve(const char *p) {
+    if (realpath(p, result))
+        return result;
+    fail("%s: %s", p, strerror(errno));
+    return NULL;
+}
 int thorn_executable(const char *p) {
     struct stat st;
     return !stat(p, &st) && S_ISREG(st.st_mode) && !access(p, X_OK);
@@ -102,45 +112,72 @@ const char *thorn_sha(const char *path) {
     }
     return hex(d);
 }
-int thorn_download(const char *url, const char *dst, const char *ca) {
+// One HTTPS GET policy. Retry only connection, timeout and server-side failures.
+static int transient(CURLcode status, long code) {
+    return status == CURLE_COULDNT_RESOLVE_HOST || status == CURLE_COULDNT_CONNECT ||
+           status == CURLE_OPERATION_TIMEDOUT || status == CURLE_SEND_ERROR || status == CURLE_RECV_ERROR ||
+           status == CURLE_GOT_NOTHING || status == CURLE_PARTIAL_FILE || status == CURLE_HTTP2 ||
+           status == CURLE_HTTP2_STREAM ||
+           (status == CURLE_HTTP_RETURNED_ERROR && (code >= 500 || code == 429));
+}
+static int get(const char *url, const char *dst, const char *ca, const char *agent, uint64_t limit, long timeout,
+               int follow, int attempts) {
     CURL *c = curl_easy_init();
     if (!c)
         return fail("initializing HTTPS");
     curl_easy_setopt(c, CURLOPT_URL, url);
     curl_easy_setopt(c, CURLOPT_CAINFO, ca);
-    curl_easy_setopt(c, CURLOPT_USERAGENT, "thorn");
+    curl_easy_setopt(c, CURLOPT_USERAGENT, agent);
     curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
     curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
-    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, (long)!!follow);
     curl_easy_setopt(c, CURLOPT_MAXREDIRS, 8L);
     curl_easy_setopt(c, CURLOPT_FAILONERROR, 1L);
-    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 30L);
-    curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 32L);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(c, CURLOPT_TIMEOUT, timeout);
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1024L);
     curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 60L);
+    curl_easy_setopt(c, CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)limit);
     CURLcode status = CURLE_FAILED_INIT;
     long code = 0;
-    for (int i = 0; i < 3; i++) {
-        FILE *f = fopen(dst, "wb");
+    for (int i = 0; i < attempts; i++) {
+        if (i)
+            sleep(1u << i);
+        int fd = open(dst, O_CREAT | O_TRUNC | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644);
+        FILE *f = fd < 0 ? NULL : fdopen(fd, "wb");
         if (!f) {
+            int err = errno;
+            if (fd >= 0)
+                close(fd);
             curl_easy_cleanup(c);
-            return fail("%s: %s", dst, strerror(errno));
+            return fail("%s: %s", dst, strerror(err));
         }
         curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
         status = curl_easy_perform(c);
-        if (fclose(f))
-            status = CURLE_WRITE_ERROR;
+        code = 0;
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
-        if (!status || (code >= 400 && code < 500))
+        if (fclose(f)) {
+            curl_easy_cleanup(c);
+            return fail("writing %s: %s", dst, strerror(errno));
+        }
+        if (!transient(status, code))
             break;
     }
     curl_easy_cleanup(c);
-    return status ? fail("%s: %s (HTTP %ld)", url, curl_easy_strerror(status), code) : 0;
+    if (status == CURLE_HTTP_RETURNED_ERROR)
+        return fail("%s: HTTP %ld", url, code);
+    if (status)
+        return fail("%s: %s", url, curl_easy_strerror(status));
+    return code == 200 ? 0 : fail("%s: HTTP %ld", url, code);
+}
+int thorn_download(const char *url, const char *dst, const char *ca, uint64_t limit, uint64_t timeout, int follow,
+                   int attempts) {
+    return get(url, dst, ca, "thorn/" THORN_VERSION, limit, (long)timeout, follow, attempts);
 }
 #include "archive.c"
 #include "git.c"
 #include "scheduler.c"
 #include "upgrade.c"
-#include "cache.c"
 
 // Casket starts a fresh helper process with a private work tree. Only the
 // helper's file descriptors change; an embedding application's never do.
@@ -148,23 +185,29 @@ int thorn_capture(const char *base) {
     char path[PATH_MAX];
     const char *name = strrchr(base, '/');
     if (!name || strncmp(name, "/result.casket-", 15) || name - base > PATH_MAX - 12)
-        return -1;
+        return fail("invalid capture path: %s", base);
     snprintf(path, sizeof path, "%.*s/build.log", (int)(name - base), base);
     int fd = open(path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
-    if (fd < 0) return -1;
-    int ok = dup2(fd, 1) >= 0 && dup2(fd, 2) >= 0;
+    if (fd < 0) return fail("%s: %s", path, strerror(errno));
+    int ok = dup2(fd, 1) >= 0 && dup2(fd, 2) >= 0, err = errno;
     if (fd > 2) close(fd);
-    return ok ? 0 : -1;
+    return ok ? 0 : fail("capturing build log: %s", strerror(err));
 }
 
 const char *thorn_log_tail(const char *path) {
     int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return NULL;
+    if (fd < 0) {
+        fail("%s: %s", path, strerror(errno));
+        return NULL;
+    }
     off_t end = lseek(fd, 0, SEEK_END);
     size_t max = sizeof result - 1;
     ssize_t n = pread(fd, result, max, end > (off_t)max ? end - max : 0);
     close(fd);
-    if (n <= 0) return NULL;
+    if (n <= 0) {
+        fail(n ? "reading %s" : "empty log: %s", path);
+        return NULL;
+    }
     result[n] = 0;
     return result;
 }

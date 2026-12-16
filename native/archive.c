@@ -16,10 +16,11 @@ static int safe(const char *p) {
 }
 // Debian bootstrap archives hold an inner data.tar.*. Fold usr/{bin,lib} and
 // {bin,lib} into one prefix, excluding configuration, docs and install scripts.
-static const char *member(const char *p, const char *prefix) {
+enum { UNPACK_PLAIN, UNPACK_STRIP, UNPACK_PREFIX, UNPACK_DEB };
+static const char *member(const char *p, int mode, const char *prefix) {
     while (!strncmp(p, "./", 2))
         p += 2;
-    if (!strcmp(prefix, "deb")) {
+    if (mode == UNPACK_DEB) {
         if (!strncmp(p, "usr/", 4))
             p += 4;
         if (!strncmp(p, "bin/", 4) || !strncmp(p, "lib/", 4) || !strncmp(p, "lib64/", 6) ||
@@ -29,23 +30,60 @@ static const char *member(const char *p, const char *prefix) {
             return p;
         return NULL;
     }
-    if (!strcmp(prefix, "*")) {
+    if (mode == UNPACK_STRIP) {
         const char *slash = strchr(p, '/');
         return slash ? slash + 1 : NULL;
     }
-    if (!*prefix)
+    if (mode == UNPACK_PLAIN)
         return p;
     size_t len = strlen(prefix);
     return !strncmp(p, prefix, len) && p[len] == '/' ? p + len + 1 : NULL;
 }
-static int unpack(struct archive *a, const char *dest, const char *prefix) {
+// Extracted paths of one archive. A path may repeat only as a directory.
+struct seen {
+    char **keys;
+    size_t cap, len;
+};
+static size_t seen_slot(struct seen *s, const char *key) {
+    size_t h = 14695981039346656037ULL;
+    for (const char *p = key + 1; *p; p++)
+        h = (h ^ (unsigned char)*p) * 1099511628211ULL;
+    for (h &= s->cap - 1; s->keys[h] && strcmp(s->keys[h] + 1, key + 1); h = (h + 1) & (s->cap - 1))
+        ;
+    return h;
+}
+static int seen_add(struct seen *s, const char *rel, int dir) {
+    if (s->len * 2 >= s->cap) {
+        struct seen grown = {calloc(s->cap ? s->cap * 2 : 1024, sizeof(char *)), s->cap ? s->cap * 2 : 1024, s->len};
+        if (!grown.keys)
+            return fail("out of memory");
+        for (size_t i = 0; i < s->cap; i++)
+            if (s->keys[i])
+                grown.keys[seen_slot(&grown, s->keys[i])] = s->keys[i];
+        free(s->keys);
+        *s = grown;
+    }
+    char key[PATH_MAX];
+    size_t n = strlen(rel);
+    while (n > 1 && rel[n - 1] == '/')
+        n--;
+    snprintf(key, sizeof key, "%c%.*s", dir ? 'd' : 'f', (int)n, rel);
+    size_t slot = seen_slot(s, key);
+    if (s->keys[slot])
+        return dir && s->keys[slot][0] == 'd' ? 0 : fail("duplicate archive entry: %s", key + 1);
+    if (!(s->keys[slot] = strdup(key)))
+        return fail("out of memory");
+    s->len++;
+    return 0;
+}
+static int extract(struct archive *a, const char *dest, int mode, const char *prefix, struct seen *seen, char **top) {
     struct archive_entry *e;
     int rc, count = 0;
     while ((rc = archive_read_next_header(a, &e)) == ARCHIVE_OK) {
         const char *name = archive_entry_pathname(e);
         if (!safe(name))
             return fail("invalid archive path: %s", name);
-        const char *rel = member(name, prefix);
+        const char *rel = member(name, mode, prefix);
         if (!rel || !*rel || !strcmp(rel, "."))
             continue;
         if (!safe(rel))
@@ -53,11 +91,23 @@ static int unpack(struct archive *a, const char *dest, const char *prefix) {
         mode_t type = archive_entry_filetype(e);
         if (type != AE_IFREG && type != AE_IFDIR && type != AE_IFLNK && !archive_entry_hardlink(e))
             return fail("unsupported entry: %s", name);
+        if (mode == UNPACK_STRIP) {
+            const char *p = name;
+            while (!strncmp(p, "./", 2))
+                p += 2;
+            size_t n = strcspn(p, "/");
+            if (!*top && !(*top = strndup(p, n)))
+                return fail("out of memory");
+            if (strlen(*top) != n || strncmp(*top, p, n))
+                return fail("archive has more than one top-level directory: %s and %.*s", *top, (int)n, p);
+        }
+        if (seen_add(seen, rel, type == AE_IFDIR))
+            return -1;
         char file[PATH_MAX];
         if (snprintf(file, sizeof file, "%s/%s", dest, rel) >= (int)sizeof file)
             return fail("archive path too long");
         if (archive_entry_hardlink(e)) {
-            const char *link = member(archive_entry_hardlink(e), prefix);
+            const char *link = member(archive_entry_hardlink(e), mode, prefix);
             char target[PATH_MAX];
             if (!link || !safe(link) ||
                 snprintf(target, sizeof target, "%s/%s", dest, link) >= (int)sizeof target)
@@ -65,10 +115,10 @@ static int unpack(struct archive *a, const char *dest, const char *prefix) {
             archive_entry_set_hardlink(e, target);
         }
         archive_entry_set_pathname(e, file);
-        mode_t mode = archive_entry_perm(e) & 0777;
-        if (*prefix)
-            mode = type == AE_IFDIR ? 0755 : (mode & 0111 ? 0755 : 0644);
-        archive_entry_set_perm(e, mode);
+        mode_t perm = archive_entry_perm(e) & 0777;
+        if (mode != UNPACK_PLAIN)
+            perm = type == AE_IFDIR ? 0755 : (perm & 0111 ? 0755 : 0644);
+        archive_entry_set_perm(e, perm);
         if (archive_read_extract(a, e,
                                  ARCHIVE_EXTRACT_SECURE_SYMLINKS | ARCHIVE_EXTRACT_SECURE_NODOTDOT |
                                      ARCHIVE_EXTRACT_PERM | ARCHIVE_EXTRACT_NO_OVERWRITE) != ARCHIVE_OK)
@@ -77,60 +127,99 @@ static int unpack(struct archive *a, const char *dest, const char *prefix) {
     }
     if (rc != ARCHIVE_EOF)
         return fail("reading archive: %s", archive_error_string(a));
-    if (!count && *prefix)
+    if (!count && mode == UNPACK_PREFIX)
         return fail("archive has no entries under %s", prefix);
+    if (!count && mode != UNPACK_PLAIN)
+        return fail("archive has no entries");
     return 0;
 }
-int thorn_unpack(const char *path, const char *dest, const char *prefix) {
+static int unpack(struct archive *a, const char *dest, int mode, const char *prefix) {
+    struct seen seen = {0};
+    char *top = NULL;
+    int rc = extract(a, dest, mode, prefix, &seen, &top);
+    for (size_t i = 0; i < seen.cap; i++)
+        free(seen.keys[i]);
+    free(seen.keys);
+    free(top);
+    return rc;
+}
+// Stream a .deb's data.tar.* straight out of the outer ar archive.
+struct inner {
+    struct archive *outer;
+    char buf[65536];
+};
+static la_ssize_t inner_read(struct archive *a, void *ctx, const void **buf) {
+    struct inner *in = ctx;
+    la_ssize_t n = archive_read_data(in->outer, in->buf, sizeof in->buf);
+    if (n < 0)
+        archive_set_error(a, EIO, "%s", archive_error_string(in->outer));
+    *buf = in->buf;
+    return n;
+}
+static int unpack_deb(struct archive *a, const char *path, const char *dest) {
+    struct archive_entry *e;
+    int rc;
+    while ((rc = archive_read_next_header(a, &e)) == ARCHIVE_OK) {
+        if (strncmp(archive_entry_pathname(e), "data.tar", 8))
+            continue;
+        struct inner *in = malloc(sizeof *in);
+        if (!in)
+            return fail("out of memory");
+        in->outer = a;
+        struct archive *data = reader();
+        rc = archive_read_open(data, in, NULL, inner_read, NULL) != ARCHIVE_OK
+                 ? fail("opening data archive in %s: %s", path, archive_error_string(data))
+                 : unpack(data, dest, UNPACK_DEB, "");
+        archive_read_free(data);
+        free(in);
+        return rc;
+    }
+    return rc == ARCHIVE_EOF ? fail("no data archive in %s", path) : fail("reading %s: %s", path, archive_error_string(a));
+}
+int thorn_unpack(const char *path, const char *dest, int mode, const char *prefix) {
+    if (mode < UNPACK_PLAIN || mode > UNPACK_DEB || (mode == UNPACK_PREFIX) != !!*prefix)
+        return fail("invalid unpack mode");
     struct archive *a = reader();
-    int rc = *path ? archive_read_open_filename(a, path, 65536)
-                   : archive_read_open_memory(a, runtime_start, runtime_end - runtime_start);
-    if (rc != ARCHIVE_OK)
-        rc = fail("opening %s: %s", path, archive_error_string(a));
-    else if (!strcmp(prefix, "deb")) {
-        struct archive_entry *e;
-        rc = fail("no data archive in %s", path);
-        while (archive_read_next_header(a, &e) == ARCHIVE_OK) {
-            if (strncmp(archive_entry_pathname(e), "data.tar", 8))
-                continue;
-            int64_t n = archive_entry_size(e);
-            if (n < 1 || n > 536870912)
-                break;
-            void *data = malloc(n);
-            struct archive *inner = reader();
-            if (data && archive_read_data(a, data, n) == n &&
-                archive_read_open_memory(inner, data, n) == ARCHIVE_OK)
-                rc = unpack(inner, dest, prefix);
-            archive_read_free(inner);
-            free(data);
-            break;
-        }
-    } else
-        rc = unpack(a, dest, prefix);
+    int rc = archive_read_open_filename(a, path, 65536) != ARCHIVE_OK
+                 ? fail("opening %s: %s", path, archive_error_string(a))
+             : mode == UNPACK_DEB ? unpack_deb(a, path, dest)
+                                  : unpack(a, dest, mode, prefix);
     archive_read_free(a);
     return rc;
 }
-
+int thorn_unpack_runtime(const char *dest) {
+    struct archive *a = reader();
+    int rc = archive_read_open_memory(a, runtime_start, runtime_end - runtime_start) != ARCHIVE_OK
+                 ? fail("opening embedded runtime: %s", archive_error_string(a))
+                 : unpack(a, dest, UNPACK_PLAIN, "");
+    archive_read_free(a);
+    return rc;
+}
 static int order(const FTSENT **a, const FTSENT **b) { return strcmp((*a)->fts_name, (*b)->fts_name); }
 static int file_copy(const char *src, const char *dst, int mode) {
-    int in = open(src, O_RDONLY | O_NOFOLLOW);
-    int out = open(dst, O_CREAT | O_EXCL | O_WRONLY, mode);
-    int ok = in >= 0 && out >= 0;
+    int in = open(src, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (in < 0)
+        return fail("copy %s: %s", src, strerror(errno));
+    int out = open(dst, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, mode), err = out < 0 ? errno : 0;
     char buf[65536];
-    while (ok) {
+    while (!err) {
         ssize_t n = read(in, buf, sizeof buf);
         if (!n)
             break;
-        if (n < 0 || write(out, buf, n) != n)
-            ok = 0;
+        if (n < 0 && errno != EINTR)
+            err = errno;
+        for (ssize_t off = 0, w; n > 0 && off < n && !err; off += w)
+            if ((w = write(out, buf + off, n - off)) < 0) {
+                if (errno != EINTR)
+                    err = errno;
+                w = 0;
+            }
     }
-    if (in >= 0)
-        close(in);
-    if (out >= 0 && close(out))
-        ok = 0;
-    return ok ? 0 : fail("copy %s to %s: %s", src, dst, strerror(errno));
-}
-// One physical walk for copying, composing a tool prefix, sealing and deleting.
+    close(in);
+    if (out >= 0 && close(out) && !err)
+        err = errno;
+    return err ? fail("copy %s to %s: %s", src, dst, strerror(err)) : 0;
+}// One physical walk for copying, composing a tool prefix, sealing and deleting.
 // Do not follow symlinks, including at collisions when joining two tool trees.
 enum { COPY, MERGE, SEAL, REMOVE, PACK };
 static int walk(const char *src, const char *dst, int op, struct archive *out) {
