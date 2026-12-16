@@ -52,7 +52,7 @@ fn index_data(file: str) -> Index needs { Machine } fails { Problem } {
             let target = string(values.get(i))
             let found = false
             for r in idx.releases {
-                if r.version == keys.get(i) { fail problem("alias masks release: $target") }
+                if r.version == keys.get(i) { fail problem("alias masks release: ${keys.get(i)}") }
                 if r.version == target { found = true }
             }
             if !found || !valid_version(keys.get(i)) { fail problem("invalid version alias in $file") }
