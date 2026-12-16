@@ -138,7 +138,9 @@ pub fn Engine.build(engine: Engine, target: Target) -> Build needs { Machine } f
 pub fn Engine.environment(engine: Engine, target: Target) -> Environment needs { Machine } fails { Problem } {
     let run = begin(engine)?
     defer { finish(run) }
-    let build = build_resolved(resolve(run.cfg, target, false)?)?
+    let cfg = run.cfg.clone()
+    cfg.launch = true
+    let build = build_resolved(resolve(cfg, target, false)?)?
     let dirs = command_dirs(build)?
     dirs.push("${run.cfg.root}/bin")
     Environment { build, directories: dirs }

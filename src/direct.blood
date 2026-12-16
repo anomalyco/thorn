@@ -17,6 +17,38 @@ fn predicted(s: Step, prior: Vec<Built>, shell: str) -> Option<Identity> {
     } }
 }
 
+// For a warm launch only, reconstruct the root key from local input receipts.
+// Linux materialization creates a portable tree whenever it sees a store
+// reference. Without one, only the root's bytes are needed at runtime.
+fn local_launch(cfg: Config, p: Plan, mut built: Vec<Built>) -> bool needs { Machine } fails { Problem } {
+    if !std.os.linux() || p.roots.len() != 1 { return false }
+    let root = p.roots[0]
+    if root >= p.steps.len() || p.steps[root].inputs.len() == 0 { return false }
+    let shell = digest("${cfg.root}/bin")?
+    let prior: Vec<Built> = []
+    for i in 0..p.steps.len() {
+        let step = p.steps[i]
+        let identity = predicted(step, prior, shell) ?? { return false }
+        let key = sha(std.json.encode(identity))
+        let dest = "${cfg.home}/store/$key-${step.action.name}"
+        let sum = read("$dest/digest") ?? { return false }
+        if !valid_hash(sum.trim()) { return false }
+        let item = Built {
+            dest: "$dest/files", digest: sum.trim(), outputs: step.action.outputs.clone(),
+            reused: true, shareable: false,
+        }
+        if i == root {
+            if exists("$dest/portable") || exists("$dest/runtime") { return false }
+            item.digest = verify(dest)?
+            built[i] = item
+            step_event(.Reuse, step, key, 0, 0)
+            return true
+        }
+        prior.push(item)
+    }
+    false
+}
+
 fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) needs { Machine } fails { Problem } {
     let file = "${cfg.registry}/cache.json"
     if !std.os.linux() || cfg.full || cfg.options.github_repo != "" || !exists(file) { return }

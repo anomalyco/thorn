@@ -54,9 +54,23 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
     }
     let base = "${cfg.home}/git"
     let tmp = "${cfg.tmp}/git-${casket.Native.random()}"
-    let db = "$base/${sha(repo)}.git"
+    let id = sha(repo)
+    let db = "$base/$id.git"
     let private = cfg.options.github_repo
-    let got = if kind_name == "delegate" && private != "" && repo == "https://github.com/$private" && commit_id(ref) {
+    let scoped = kind_name == "delegate" && private != "" && repo == "https://github.com/$private" && commit_id(ref)
+    // Only reuse a commit-to-tree association we recorded after exporting it.
+    // A lockfile alone cannot establish that a tree belongs to this commit.
+    let index = "$base/$id-$ref.tree"
+    if cfg.pins is .Read && !refresh && !scoped && commit_id(ref) && exists(index) {
+        let record = read(index)?
+        let tree = record.split(" ")[0].clone()
+        if valid_hash(tree) && record == "$tree ${sha("$id:$ref:$tree")}" && dir("$base/$tree") {
+            if want != "" && want != tree { fail problem("tree mismatch for $address") }
+            if digest("$base/$tree")? != tree { fail problem("cached module differs from pin: $address") }
+            return git_entry("$base/$tree", entry, address, source)?
+        }
+    }
+    let got = if scoped {
         private_recipe(cfg, private, ref, tmp)?
         "$ref $ref"
     } else {
@@ -82,7 +96,16 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
         let data = set(set(set(object(), "commit", text(rev)), "tree", text(tree)), "ref", text(selected))
         record(cfg, "imports", key, data)?
     }
-    if source { return root }
+    if !scoped {
+        write("$tmp.tree", "$tree ${sha("$id:$rev:$tree")}")?
+        move_to("$tmp.tree", "$base/$id-$rev.tree")?
+    }
+    git_entry(root, entry, address, source)?
+}
+
+fn git_entry(root: str, requested: str, address: str, source: bool) -> str needs { Machine } fails { Problem } {
+    if source { return root.clone() }
+    let entry = requested.clone()
     if entry == "thorn.js" && !exists("$root/thorn.js") { entry = "package.js" }
     if !exists("$root/$entry") || absolute("$root/$entry")? != "$root/$entry" { fail problem("missing module $entry in $address") }
     "$root/$entry"

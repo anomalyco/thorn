@@ -16,6 +16,14 @@ echo 'export default thorn.build({name:"custom",script:"true"})' > data/mirror/c
 git -C data/mirror init -q
 git -C data/mirror add .
 git -C data/mirror -c user.name=test -c user.email=test@example.org commit -qm initial
+cat >data/launch.js <<'JS'
+const hello = thorn.import("hello")
+export default thorn.build({
+  name:"launch", tools:[hello],
+  script:`mkdir "$out/bin"
+    cp "$(command -v hello)" "$out/bin/greet"`
+})
+JS
 echo 'const hello = thorn.import("hello")
 export default hello' >data/project.js
 echo 'export default thorn.build({
@@ -25,6 +33,6 @@ echo 'export default thorn.build({
 env -i PATH=/empty THORN_HOME=invalid THORN_JOBS=99 THORN_REGISTRY=/missing \
   ./consumer "$tmp/data" >out 2>events || { cat events; exit 1; }
 [[ $(cat out) == "host still running" ]]
-[[ $(cat events) == $'started:hello\nstarted:bad' ]]
+[[ $(cat events) == $'started:hello\nstarted:bad\nstarted:launch' ]]
 [[ $("$tmp/data/bin/hello") == hello ]]
 echo "standalone Blood host passed"

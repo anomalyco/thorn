@@ -19,6 +19,7 @@ struct Config {
     pins: Pins = .Read
     locked: bool = false
     transient: bool = false
+    launch: bool = false
     full: bool = false
 }
 
