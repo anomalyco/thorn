@@ -101,15 +101,17 @@ Run `node --test tests/global-cache.mjs`; the live smoke test uses
 
 ## Deploy
 
-Run from `cache/` with a Thermite CLI that has the R2 state backend
-([anomalyco/thermite#1](https://github.com/anomalyco/thermite/pull/1), not yet
-on `dev`) and a Cloudflare identity for the Anomaly account (`CLOUDFLARE_API_TOKEN`).
-The production stack protects the Worker, the route, the private R2 bucket and
-the state bucket with its lock rule, and fails to plan without the internal builder.
+Run from `cache/` with Thermite
+[0.0.2](https://github.com/anomalyco/thermite/releases/tag/v0.0.2) or later and a
+Cloudflare identity for the Anomaly account (`CLOUDFLARE_API_TOKEN`).
+The production stack protects the Worker, the route and the private R2 bucket,
+and fails to plan without the internal builder.
 The production stage stores encrypted state
 directly through Cloudflare's R2 REST API in the private `thermite-state`
-bucket. The indefinite lock rule on `thermite-v1/` prevents concurrent
-writers from overwriting a revision. The artifact
+bucket. That bucket and its `thermite-state-revisions` indefinite lock rule on
+`thermite-v1/` are bootstrap resources managed out of band (see Thermite's
+`docs/backends.md`); the rule prevents concurrent writers from overwriting a
+revision, so keep it enabled. The artifact
 bucket is `thorn-global-cache-v1`. Use the existing state key (mode 0600),
 separate from the cache signing key. Do not initialize another production stage.
 The Worker rate-limits uncached requests to 600 a minute per client IP and

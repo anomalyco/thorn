@@ -3,17 +3,6 @@ if (thermite.stage !== "production") throw new Error("use --stage production")
 const cf = thermite.plugin("github.com/anomalyco/thermite/plugins/cloudflare@cdf23f6282a770307c2e441a2bddd00e19e9dbf6", { accountId: "15d29c8639fd3733b1b5486a2acfd968" })
 const zone = cf.zones.getZone({ name: "anoma.ly" })
 
-// thermite.lock keeps this stack's state here. The lock rule makes every
-// revision write-once, which is what stops concurrent writers.
-const state = cf.r2.Bucket("state", {
-  name: "thermite-state",
-}, { adopt: "thermite-state", protect: true })
-
-cf.r2.BucketLock("state-lock", {
-  bucketName: state.name,
-  rules: [{ id: "thermite-state-revisions", enabled: true, prefix: "thermite-v1/", condition: { type: "Indefinite" } }],
-}, { protect: true })
-
 const bucket = cf.r2.Bucket("artifacts", {
   name: "thorn-global-cache-v1",
 }, { adopt: "thorn-global-cache-v1", protect: true })
