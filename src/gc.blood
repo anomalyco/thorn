@@ -1,0 +1,98 @@
+namespace thorn;
+
+fn gc_dir(path: str) needs { Machine } fails { Problem } {
+    if !dir(path) || absolute(path)? != path { fail problem("invalid gc directory: $path") }
+}
+
+// A generation owns one absolute store output link per package. Inspect the
+// directory entries, not just exists(), so dangling links cannot hide roots.
+fn gc_roots(base: str, store: str, mut live: Vec<str>) -> bool needs { Machine } fails { Problem } {
+    gc_dir(base)?
+    let parts = names(base)?
+    for part in parts {
+        if part != "outputs" && part != "packages" && part != "bin" && part != "previous" {
+            fail problem("unknown profile entry: $base/$part")
+        }
+    }
+    for part in ["outputs", "packages", "bin"] { gc_dir("$base/$part")? }
+    let packages = names("$base/packages")?
+    if packages.len() != names("$base/outputs")?.len() { fail problem("incomplete profile: $base") }
+    for name in packages {
+        let link = "$base/outputs/$name"
+        let target = std.sys.Fs.read_link(link) ?? fail problem("invalid profile link: $link")
+        let id = leaf(parent(parent(target)))
+        let slot = leaf(target)
+        if !word(name) || kind("$base/packages/$name") != std.sys.FileKind.File || !word(slot) || target != "$store/$id/files/$slot" {
+            fail problem("invalid profile output: $target")
+        }
+        gc_dir(target)?
+        if !live.contains(id) { live.push(id.clone()) }
+    }
+    for cmd in names("$base/bin")? {
+        let link = "$base/bin/$cmd"
+        let target = std.sys.Fs.read_link(link) ?? fail problem("invalid command link: $link")
+        let parts = target.split("/")
+        if parts.len() != 5 || !packages.contains(parts[2]) || target != "../outputs/${parts[2]}/bin/$cmd" {
+            fail problem("invalid command link: $link")
+        }
+    }
+    parts.contains("previous")
+}
+
+fn gc_record(path: str) needs { Machine } fails { Problem } {
+    gc_dir(path)?
+    for part in names(path)? {
+        if part == "files" || part == "portable" { gc_dir("$path/$part")? }
+        else if (part != "identity.json" && part != "digest" && part != "runtime") || kind("$path/$part") != std.sys.FileKind.File {
+            fail problem("unexpected store entry: $path/$part")
+        }
+    }
+    let _ = verify(path)?
+}
+
+fn gc(home: str, args: Vec<str>) needs { Machine } fails { Problem } {
+    let apply = args.len() == 1 && args[0] == "--apply"
+    if args.len() != 0 && !apply { fail problem("usage: thorn gc [--apply]") }
+    let store = "$home/store"
+    gc_dir(store)?
+    let live: Vec<str> = []
+    let base = "$home/profile"
+    if names(home)?.contains("profile") {
+        let previous = gc_roots(base, store, mut live)?
+        if previous {
+            let nested = gc_roots("$base/previous", store, mut live)?
+            if nested { fail problem("unexpected nested profile history") }
+        }
+    }
+
+    // Retain every declared input, including tools: runtime references can
+    // survive in scripts and links. Finish validation before the first unlink.
+    let i: u64 = 0
+    while i < live.len() {
+        let path = "$store/${live[i]}"
+        gc_record(path)?
+        let identity = load_identity(path)?
+        for dep in identity.inputs {
+            let input = "$store/${dep.id}"
+            gc_dir(input)?
+            gc_dir("$input/files/${dep.slot}")?
+            if kind("$input/digest") != std.sys.FileKind.File || read("$input/digest")?.trim() != dep.digest {
+                fail problem("dependency mismatch: ${dep.id}")
+            }
+            if !live.contains(dep.id) { live.push(dep.id.clone()) }
+        }
+        i += 1
+    }
+    let unused: Vec<str> = []
+    for id in names(store)? {
+        if live.contains(id) || id.len < 66 || !valid_hash(id[0..64]) || id.byte(64) != '-' || !word(id[65..id.len]) { continue }
+        gc_record("$store/$id")?
+        unused.push(id.clone())
+    }
+    for id in unused {
+        if apply { remove("$store/$id")?; say("removed $id") }
+        else { say("would remove $id") }
+    }
+    if unused.len() == 0 { say("nothing to remove") }
+    else if !apply { say("run thorn gc --apply to remove these builds") }
+}
