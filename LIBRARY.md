@@ -111,6 +111,6 @@ A `thorn.Problem` contains a message, a `kind` (`Usage`, `NotFound`,
 `Integrity`, `Io` or `Other`), an optional `hint` and, when available, the
 failing step, exit code and tail of the build log. Callers decide what to
 display or retry from `kind`, never from the message text.
-The optional `thorn.upgrade(offline)` operation requires `thorn.UpgradeSys`
+The optional `thorn.upgrade(offline, allow_downgrade)` operation requires `thorn.UpgradeSys`
 and is specific to a receipted direct installation of the Thorn executable.
 It never updates an ordinary embedding host.

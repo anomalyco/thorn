@@ -156,13 +156,17 @@ static int transient(CURLcode status, long code) {
            status == CURLE_HTTP2_STREAM ||
            (status == CURLE_HTTP_RETURNED_ERROR && (code >= 500 || code == 429));
 }
-static int get(const char *url, const char *dst, const char *ca, const char *agent, uint64_t limit, long timeout,
-               int follow, int attempts) {
+// Trust either a CA file or an in-memory bundle.
+static int get(const char *url, const char *dst, const char *ca, struct curl_blob *bundle, const char *agent,
+               uint64_t limit, long timeout, int follow, int attempts) {
     CURL *c = curl_easy_init();
     if (!c)
         return fail("initializing HTTPS");
     curl_easy_setopt(c, CURLOPT_URL, url);
-    curl_easy_setopt(c, CURLOPT_CAINFO, ca);
+    if (bundle)
+        curl_easy_setopt(c, CURLOPT_CAINFO_BLOB, bundle);
+    else
+        curl_easy_setopt(c, CURLOPT_CAINFO, ca);
     curl_easy_setopt(c, CURLOPT_USERAGENT, agent);
     curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
     curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
@@ -212,7 +216,7 @@ static int get(const char *url, const char *dst, const char *ca, const char *age
 }
 int thorn_download(const char *url, const char *dst, const char *ca, uint64_t limit, uint64_t timeout, int follow,
                    int attempts) {
-    return get(url, dst, ca, "thorn/" THORN_VERSION, limit, (long)timeout, follow, attempts);
+    return get(url, dst, ca, NULL, "thorn/" THORN_VERSION, limit, (long)timeout, follow, attempts);
 }
 #include "archive.c"
 #include "git.c"

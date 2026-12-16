@@ -100,19 +100,21 @@ priv fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.P
     let flags = true
     let json = false
     let all = false
+    let downgrade = false
     for value in raw {
         if !flags { if mode == "run" { command.push(value.clone()) } else { args.push(value.clone()) }; continue }
         if value == "--" { flags = false; if mode != "run" { args.push(value.clone()) }; continue }
         if value == "-h" || value == "--help" { help(mode)?; return }
         if value == "--json" { json = true; continue }
         if mode == "versions" && value == "--all" { all = true; continue }
+        if mode == "upgrade" && value == "--allow-downgrade" { downgrade = true; continue }
         if direct && !value.starts_with("-") { flags = false }
         args.push(value.clone())
     }
     if json && (mode == "run" || mode == "shell") { fail usage("--json does not apply to thorn $mode") }
     if mode == "upgrade" {
         if args.len() != 0 { fail usage_hint("expected no arguments", "try thorn help upgrade") }
-        let (state, version) = match thorn.upgrade(env("THORN_OFFLINE") == "1")? {
+        let (state, version) = match thorn.upgrade(env("THORN_OFFLINE") == "1", downgrade)? {
             .Current { version } => ("current", version.clone()),
             .Deferred { version } => ("deferred", version.clone()),
             .Updated { version } => ("updated", version.clone()),

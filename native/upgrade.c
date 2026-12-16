@@ -16,7 +16,41 @@ int thorn_upgrade_lock(const char *root) {
     return fd;
 }
 
+// scripts/release checks that a binary was built from the tagged commit.
+#ifdef __APPLE__
+__attribute__((used))
+#else
+__attribute__((used, retain))
+#endif
+const char thorn_commit[] = "thorn-commit:" THORN_COMMIT;
+
+// Read the embedded CA bundle without unpacking the runtime. curl adds the
+// system's /etc/ssl/certs (scripts/native); release files are signed anyway.
+static int release_ca(struct curl_blob *ca) {
+    struct archive *a = reader();
+    struct archive_entry *e;
+    int rc = fail("missing embedded CA bundle");
+    if (archive_read_open_memory(a, runtime_start, runtime_end - runtime_start) == ARCHIVE_OK)
+        while (archive_read_next_header(a, &e) == ARCHIVE_OK) {
+            if (strcmp(archive_entry_pathname(e), "./ca.pem")) continue;
+            int64_t n = archive_entry_size(e);
+            ca->data = n > 0 && n < 4194304 ? malloc(n) : NULL;
+            if (ca->data && archive_read_data(a, ca->data, n) == n) {
+                ca->len = n;
+                ca->flags = CURL_BLOB_NOCOPY;
+                rc = 0;
+            }
+            break;
+        }
+    archive_read_free(a);
+    return rc;
+}
+
 // Release files are immutable origin paths. Never follow redirects or accept a partial response.
-int thorn_release_get(const char *url, const char *dst, const char *ca, uint64_t limit, uint64_t timeout) {
-    return get(url, dst, ca, "thorn/stable/" THORN_VERSION, limit, (long)timeout, 0, 3);
+// The embedded CA bundle avoids unpacking the runtime.
+int thorn_release_get(const char *url, const char *dst, uint64_t limit, uint64_t timeout) {
+    struct curl_blob blob = {0};
+    int rc = release_ca(&blob) ? -1 : get(url, dst, NULL, &blob, "thorn/stable/" THORN_VERSION, limit, (long)timeout, 0, 3);
+    free(blob.data);
+    return rc;
 }
