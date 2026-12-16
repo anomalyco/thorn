@@ -4,7 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.local/blood:$PATH"
 blood=${BLOOD:-blood}
-[[ $("$blood" --version) == 'blood 0.0.2 '* ]] || { echo 'expected Blood 0.0.2' >&2; exit 1; }
+# A Mac build can link IR emitted on Linux, without Blood or a Git checkout.
+imported=${THORN_MACOS_IR:-}
+if [[ -z $imported ]]; then
+  blood_version=$("$blood" --version 2>/dev/null) || blood_version=
+  [[ $blood_version == 'blood 0.0.2 '* ]] || { echo 'expected Blood 0.0.2' >&2; exit 1; }
+fi
 host=$(uname -sm)
 case $host in
   'Linux x86_64') sha=(sha256sum) ;;
@@ -12,8 +17,13 @@ case $host in
   *) echo "unsupported build host: $host" >&2; exit 1 ;;
 esac
 mkdir -p bin .cache/link
-commit=$(git rev-parse HEAD)
-[[ -z $(git status --porcelain) ]] || commit+=-dirty
+if [[ -n $imported ]]; then
+  commit=$(<"$imported/THORN_COMMIT")
+  blood_version="imported $(<"$imported/BLOOD_VERSION")"
+else
+  commit=$(git rev-parse HEAD)
+  [[ -z $(git status --porcelain) ]] || commit+=-dirty
+fi
 checkout() {
   local name=$1 pin=$2 local_repo=$3
   shift 3
@@ -39,6 +49,7 @@ if [[ ${1:-} == --emit-macos-ir ]]; then
   prepare
   "$blood" build thorn_cli.main --target aarch64-apple-darwin --emit-ir -o "${2:?expected IR directory}"
   echo "$commit" > "$2/THORN_COMMIT"
+  echo "$blood_version" > "$2/BLOOD_VERSION"
   exit
 fi
 
@@ -129,7 +140,7 @@ fi
   echo "sha256 $("${sha[@]}" bin/thorn | cut -d' ' -f1)"
   echo "thorn $commit"
   echo "registry $registry_revision"
-  echo "blood $("$blood" --version)"
+  echo "blood $blood_version"
   echo "native $(cat .cache/native/ready)"
   if [[ $host == 'Darwin arm64' ]]; then brew list --versions openssl@3 xz zstd | sed 's/^/brew /'; fi
 } > bin/thorn.build
