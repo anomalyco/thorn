@@ -8,6 +8,8 @@ Thorn installs command-line tools for Linux x86-64 and Apple Silicon (macOS 26+)
 brew install anomalyco/tap/thorn
 ```
 
+On Linux x64 you can also run `npm install -g @anomaly/thorn`.
+
 Or use the direct installer. It checks the executable's SHA-256, installs under `~/.local/share/thorn-cli` and adds a link in `~/.local/bin`.
 
 ```sh
@@ -42,11 +44,12 @@ access or lifecycle hooks:
 
 ```sh
 export BUN_INSTALL_CACHE_DIR="$PWD/.thorn-bun"
+export NODE_PATH="$PWD/node_modules"
 bun install --frozen-lockfile --offline --ignore-scripts --filter ./ --filter ./packages/cli
 ```
 
 The cache layout targets Bun 1.4.4. Selected Git dependencies and custom
-registries are unsupported. See [OpenCode's recipe](https://github.com/anomalyco/opencode/blob/a7686d081a6279275266e2e75e8f97f0d3da2c2a/thorn.js)
+registries are unsupported. See [OpenCode's recipe](https://github.com/anomalyco/opencode/blob/24e2cb9345effe0cb71c69c086aa822e055b6c66/thorn.js)
 for the headless CLI build. A cold install needs space for the source tree,
 dependency cache and compiler output.
 

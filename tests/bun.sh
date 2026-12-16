@@ -28,7 +28,7 @@ export default thorn.build({
   name: "example", source: "./src", tools: [bun], vendor: { bun: ["."] },
   script: `
     BUN_INSTALL_CACHE_DIR="$PWD/.thorn-bun" bun install --offline --ignore-scripts --frozen-lockfile
-    bun -e 'console.log(require("semver").inc("1.2.3", "minor"))' > "$out/result"
+    NODE_PATH="$PWD/node_modules" bun --no-install -e 'console.log(require("semver").inc("1.2.3", "minor"))' > "$out/result"
   `,
 })
 JS
