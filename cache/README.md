@@ -38,15 +38,18 @@ Run `node --test tests/global-cache.mjs`; the live smoke test uses
 
 ## Deploy
 
-Run from `cache/` with the [D1-enabled Thermite CLI](https://github.com/anomalyco/thermite/pull/1)
+Run from `cache/` with the [native R2 Thermite CLI](https://github.com/anomalyco/thermite/pull/1)
 and a Cloudflare identity for the Anomaly account (`CLOUDFLARE_API_TOKEN`).
 The production stack manages the Worker, the route and the private R2 bucket.
-All three have deletion protection. The existing production stage uses encrypted
-Cloudflare D1 state. Set `THERMITE_D1_KEY_FILE` to the shared state key (mode
-0600), separate from the cache signing key. Do not generate a new key or
-initialize a new stage for an existing deployment.
+All three have deletion protection. The production stage stores encrypted state
+in the private `thermite-state` bucket through a separate Cloudflare Access
+gateway using native R2 bindings. The artifact bucket is `thorn-global-cache-v1`.
+Use the existing state key and gateway credentials (mode 0600), separate from
+the cache signing key. Do not initialize another production stage.
 
 ```sh
+export THERMITE_R2_KEY_FILE="$HOME/.config/thermite/r2.key"
+export THERMITE_R2_CREDENTIALS_FILE="$HOME/.config/thermite/r2-gateway.json"
 thermite plan --stage production
 thermite apply --stage production
 thermite refresh --stage production --check
