@@ -43,26 +43,3 @@ static int bounded_get(const char *url, const char *dst, const char *ca, uint64_
 int thorn_release_get(const char *url, const char *dst, const char *ca, uint64_t limit) {
     return bounded_get(url, dst, ca, limit, 180L);
 }
-
-// Pin Thorn's raw Ed25519 public key here before enabling direct releases.
-// An unconfigured build must never trust a key from the manifest or environment.
-static const unsigned char thorn_release_key[] = "";
-
-int thorn_release_verify(const char *path, const char *sha) {
-    if (sizeof thorn_release_key != 33) return fail("this build has no Thorn release key");
-    unsigned char signature[64];
-    FILE *file = fopen(path, "rb");
-    if (!file) return fail("cannot read Thorn signature");
-    size_t n = fread(signature, 1, sizeof signature, file);
-    fclose(file);
-    char message[128];
-    int len = snprintf(message, sizeof message, "anomaly.thorn.linux-artifact.v1\n%s\n", sha);
-    EVP_PKEY *key = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, thorn_release_key, 32);
-    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-    int ok = n == sizeof signature && key && ctx &&
-        EVP_DigestVerifyInit(ctx, NULL, NULL, NULL, key) == 1 &&
-        EVP_DigestVerify(ctx, signature, n, (unsigned char *)message, len) == 1;
-    EVP_MD_CTX_free(ctx);
-    EVP_PKEY_free(key);
-    return ok ? 0 : fail("invalid Thorn release signature");
-}

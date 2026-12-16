@@ -3,7 +3,6 @@ namespace thorn;
 extern service UpgradeSys {
     fn lock(root: std.ffi.CStr) -> i32 = "thorn_upgrade_lock";
     fn get(url: std.ffi.CStr, path: std.ffi.CStr, ca: std.ffi.CStr, limit: u64) -> i32 = "thorn_release_get";
-    fn verify(path: std.ffi.CStr, sha: std.ffi.CStr) -> i32 = "thorn_release_verify";
 }
 
 @derive(std.Json)
@@ -100,7 +99,13 @@ fn upgrade_direct(exe: str, root: str, tmp: str) needs { Machine, UpgradeSys } f
     let sig = upgrade_target(r, "linux-x64-sig")?
     if sig.size != 64 { fail problem("invalid Thorn signature size") }
     upgrade_file(sig, "$tmp/signature", ca)?
-    ok(UpgradeSys.verify(c("$tmp/signature")?, c(target.sha256)?))?
+    // Fail closed until direct releases have a pinned Ed25519 key.
+    let release_key = ""
+    if release_key == "" { fail problem("this build has no Thorn release key") }
+    let signature = std.sys.Fs.read("$tmp/signature") ?? fail problem("cannot read Thorn signature")
+    if !signed_by(release_key, "anomaly.thorn.linux-artifact.v1\n${target.sha256}\n", signature.view_of()) {
+        fail problem("invalid Thorn release signature")
+    }
     let next = "$tmp/thorn"
     upgrade_file(target, next, ca)?
     let path = c(next)?

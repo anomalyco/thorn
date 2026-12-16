@@ -205,13 +205,11 @@ fn parent(path: str) -> str {
     path[0..end].clone()
 }
 
-fn sha(text: str) -> str {
-    let h = std.crypto.sha256(text)
-    let alphabet: str = "0123456789abcdef"
-    let b = std.bytes.Bytes.new()
-    for i in 0..32 {
-        b.push_byte(alphabet.byte((h[i] >> 4).to_u64()))
-        b.push_byte(alphabet.byte((h[i] & 15u8).to_u64()))
-    }
-    std.text.from_utf8_lossy(b.view_of())
+fn sha(text: str) -> str { std.enc.hex_32(std.crypto.sha256(text)) }
+
+// The public keys are pinned separately for cache and release signatures.
+fn signed_by(pin: str, message: str, signature: [u8]) -> bool {
+    let key: [u8; 32] = [0u8; 32]
+    let size = std.enc.hex_decode(pin, mut key) ?? { return false }
+    size == 32 && std.crypto.ed25519_verify_bytes(key, message, signature) is .Valid
 }
