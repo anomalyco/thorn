@@ -1,0 +1,9 @@
+[Unit]
+Description=Publish Thorn builds when the approved revision changes
+
+[Path]
+PathChanged=%h/.config/thorn/approved.json
+Unit=thorn-builder.service
+
+[Install]
+WantedBy=default.target

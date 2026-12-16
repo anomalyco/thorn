@@ -1,0 +1,9 @@
+[Unit]
+Description=Build and publish approved Thorn registry packages
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/opt/thorn-builder
+ExecStart=%h/.local/opt/thorn-builder/build %h/dev/projects/anomalyco/thorn-packages %h/.local/opt/thorn-builder/thorn
+TimeoutStartSec=infinity
+Nice=10

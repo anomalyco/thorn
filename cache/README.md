@@ -59,3 +59,34 @@ thermite plan --stage production
 thermite apply --stage production
 thermite refresh --stage production --check
 ```
+
+## Build ahead on a trusted Linux machine
+
+`thorn-builder.path` runs `thorn-builder.service` when you replace the local
+`~/.config/thorn/approved.json`. A request names a reviewed public registry
+commit and the exact packages approved for publication. The builder exports
+that commit, builds with remote cache reads disabled, and signs and publishes
+only the selected records. Existing local builds are reused. Missing requests
+from public clients cannot trigger builds or choose code for the signer.
+
+Install the trusted copies under `~/.local/opt/thorn-builder/` (`bin/thorn`,
+`cache/build`, `cache/publish.mjs`, `cache/worker.mjs`). Put the two units in
+`~/.config/systemd/user/`, adjusting the checkout path if needed. Install the
+cache signing key at `~/.config/thorn/cache-v1.pem` (0600). The builder needs
+Node, jq, git, tar and flock. Use a dedicated trusted account.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now thorn-builder.path
+# After reviewing the public recipes, their source pins and their dependencies:
+rev=$(git -C ../thorn-packages rev-parse HEAD)
+jq -n --arg rev "$rev" '{revision:$rev,packages:["lua","luajit","redis","vim"]}' \
+  > ~/.config/thorn/approved.new
+mv ~/.config/thorn/approved.{new,json}
+journalctl --user -u thorn-builder.service
+```
+
+After success, review `~/.cache/thorn-builder/cache.json` and commit the
+updated hints in `thorn-packages`. A cache entry is immutable. A changed
+recipe or build input creates a new key. For a separate signer or one-off
+publication use the reviewed-pack procedure above.

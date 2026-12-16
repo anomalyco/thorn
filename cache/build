@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Trusted Linux publisher. Only the local approval file selects inputs.
+set -euo pipefail
+umask 077
+[[ $(uname -sm) == "Linux x86_64" ]]
+base=$(cd "$(dirname "$0")" && pwd -P)
+config=${XDG_CONFIG_HOME:-$HOME/.config}/thorn
+work=${XDG_CACHE_HOME:-$HOME/.cache}/thorn-builder
+mkdir -p "$work"
+exec 9>"$work/lock"
+flock -n 9
+stage=$(mktemp -d "$work/run.XXXXXXXX")
+trap 'find "$stage" -type d -exec chmod u+w {} +; rm -rf "$stage"' EXIT
+cp "$config/approved.json" "$stage/request.json"
+rev=$(jq -er '.revision | select(test("^[0-9a-f]{40}$"))' "$stage/request.json")
+jq -e '.packages | type == "array" and length > 0 and all(.[]; test("^[a-z][a-z0-9-]*$"))' "$stage/request.json" >/dev/null
+mapfile -t packages < <(jq -r '.packages[]' "$stage/request.json")
+mkdir "$stage/registry"
+git -C "$1" archive "$rev" | tar xf - -C "$stage/registry"
+export THORN_REGISTRY=$stage/registry THORN_HOME=$work/home THORN_CACHE=0
+unset THORN_GITHUB_REPO THORN_OFFLINE THORN_REGISTRY_URL
+for name in "${packages[@]}"; do
+  jq -e '.build | startswith("source")' "$THORN_REGISTRY/$name/package.json" >/dev/null
+  [[ ! -e $THORN_REGISTRY/$name/delegate.json ]]
+done
+# Reuse previously verified local builds. Never sign local projects or Git trees.
+index=$("$2" pack "$stage/pack" "${packages[@]}")
+[[ $index =~ ^[0-9a-f]{64}$ ]]
+file=$stage/pack/$index.json
+jq -e 'all(.records[];
+  .identity.policy == "thorn:linux-v4" and .identity.source == "" and
+  .identity.action.platform == "linux-amd64" and
+  (.identity.action.source | .local == "" and (.git // "") == "" and
+    (.url == "" or ((.url | startswith("https://")) and (.sha256 | test("^[a-f0-9]{64}$"))))))' "$file" >/dev/null
+# Only publish requested outputs. A dependency can be requested explicitly.
+for name in "${packages[@]}"; do
+  id=$(jq -er --arg name "$name" '[.records[] | select(.identity.action.name == $name)] | select(length == 1) | .[0].id' "$file")
+  node "$base/publish.mjs" "$stage/pack" "$index" "$id" "$config/cache-v1.pem"
+done
+jq -s '.[0] + (.[1].records | map({key:.id,value:.digest}) | from_entries)' \
+  "$THORN_REGISTRY/cache.json" "$file" | jq -S . > "$stage/hints"
+mv "$stage/hints" "$work/cache.json"
+cp "$stage/request.json" "$work/published.json"
+echo "Published $rev. Review $work/cache.json for the registry."
