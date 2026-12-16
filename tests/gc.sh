@@ -70,6 +70,11 @@ mv real "$store"
 chmod u+w "${old[2]}"
 rm "${old[2]}/digest"
 echo mine > "${old[2]}/.DS_Store"
+# Records written under an older policy no longer verify, but are collectable.
+chmod u+w "${old[1]}" "${old[1]}/identity.json"
+sed -i.bak 's/-v[0-9]*"/-v1"/' "${old[1]}/identity.json"
+rm "${old[1]}/identity.json.bak"
+grep -q -- '-v1"' "${old[1]}/identity.json"
 # Runtimes of other versions, unnamed sources and dead runs are reclaimed too.
 mkdir -p "$THORN_HOME/runtime/stale/bin" "$THORN_HOME/tmp/run-dead/out"
 chmod -R a-w "$THORN_HOME/runtime/stale" "$THORN_HOME/tmp/run-dead"
