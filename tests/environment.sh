@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source tests/lib.sh
 tmp=$(mktemp -d "$PWD/.cache/acceptance.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 ./bin/thorn run examples/project.js -- bash -eo pipefail -c '

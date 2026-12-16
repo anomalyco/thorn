@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-export THORN_HOME
+source tests/lib.sh
+export THORN_HOME HOME
+mkdir -p .cache
 THORN_HOME=$(mktemp -d "$PWD/.cache/smoke.XXXXXXXX")
-trap 'chmod -R u+w "$THORN_HOME"; rm -rf "$THORN_HOME"' EXIT
+HOME=$THORN_HOME/home
+listener=
+trap '[[ -z $listener ]] || kill "$listener"; chmod -R u+w "$THORN_HOME"; rm -rf "$THORN_HOME"' EXIT
 fail() { echo "expected failure: $*" >&2; exit 1; }
 plan=$(./bin/thorn plan hello)
 jq -e '.steps[0].action | .name=="hello" and (.script|contains("$out/bin/hello"))' <<<"$plan" >/dev/null
@@ -12,13 +16,14 @@ export default thorn.build({
   name: "test",
   env: { MESSAGE: "isolated test" },
   script: `
-    test ! -e /usr/bin/rg
+    test ! -e HOST_FILE
     test ! -e /etc/os-release
     test -z "$THORN_HOME"
     echo "$MESSAGE" > "$out/value"
   `,
 })
 JS
+sed -i "s|HOST_FILE|$PWD/smoke.sh|" "$THORN_HOME/test.js"
 old=$(./bin/thorn build "$THORN_HOME/test.js")
 [[ $(cat "$old/value") == 'isolated test' ]]
 [[ $(./bin/thorn build "$THORN_HOME/test.js") == "$old" ]]
@@ -33,6 +38,38 @@ echo 'export default thorn.build({name:"fail",script:"echo partial > $out/value;
 if ./bin/thorn build "$THORN_HOME/fail.js" 2>"$THORN_HOME/error";then fail partial;fi
 [[ -z $(ls -A "$THORN_HOME/tmp") ]]
 [[ -z $(find "$THORN_HOME/store" -name '*-fail') ]]
+# A build reaches neither the host's loopback listener nor an external address.
+python3 - "$THORN_HOME/port" <<'PY' &
+import socket, sys
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+s.listen(8)
+open(sys.argv[1], "w").write(str(s.getsockname()[1]))
+while True: s.accept()[0].close()
+PY
+listener=$!
+while [[ ! -s $THORN_HOME/port ]]; do sleep 0.1; done
+port=$(cat "$THORN_HOME/port")
+# The same probe connects outside the sandbox.
+"$THORN_HOME"/runtime/*/bin/bash -c "exec 3<>/dev/tcp/127.0.0.1/$port"
+cat > "$THORN_HOME/network.js" <<JS
+export default thorn.build({
+  name: "network",
+  script: \`
+    if (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null; then exit 1; fi
+    if (exec 3<>/dev/tcp/1.1.1.1/443) 2>/dev/null; then exit 1; fi
+    touch "\$out/isolated"
+  \`,
+})
+JS
+[[ -e $(./bin/thorn build "$THORN_HOME/network.js")/isolated ]]
+# Outputs and env entries can't replace the sandbox's own variables.
+echo 'export default thorn.build({name:"reserved",outputs:["out","PATH"],script:"true"})' > "$THORN_HOME/reserved.js"
+if ./bin/thorn plan "$THORN_HOME/reserved.js" 2>"$THORN_HOME/error";then fail reserved-output;fi
+grep -q 'output name PATH is reserved' "$THORN_HOME/error"
+echo 'export default thorn.build({name:"reserved",env:{HOME:"/"},script:"true"})' > "$THORN_HOME/reserved.js"
+if ./bin/thorn plan "$THORN_HOME/reserved.js" 2>"$THORN_HOME/error";then fail reserved-env;fi
+grep -q 'variable HOME is reserved' "$THORN_HOME/error"
 echo 'const b = thorn.import("./b.js")' > "$THORN_HOME/a.js"
 echo 'const a = thorn.import("./a.js")' > "$THORN_HOME/b.js"
 echo 'export default b' >> "$THORN_HOME/a.js"
