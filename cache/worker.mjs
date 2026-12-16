@@ -48,6 +48,8 @@ export default {
     const key = request.method === "GET" && new Request(url.origin + url.pathname)
     const hit = key && await cache.match(key)
     if (hit) return hit
+    const ip = request.headers.get("CF-Connecting-IP") ?? ""
+    if (env.LIMIT && !(await env.LIMIT.limit({ key: ip })).success) return reply(429)
     const response = await serve(request, env.CACHE, publicKey, id => {
       ctx.waitUntil(env.BUILDS.fetch(`https://builder/${id}`, { method: "POST" }).catch(() => {}))
     })

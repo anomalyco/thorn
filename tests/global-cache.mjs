@@ -105,4 +105,9 @@ test("edge cache serves immutable hits and never caches misses", async () => {
   const head = await worker.fetch(new Request(`https://anoma.ly/thorn/cache/v1/${id}.meta`, { method: "HEAD" }), env, ctx, cache)
   assert.equal(head.status, 200)
   assert.equal(reads, 3)
+  env.LIMIT = { limit: async () => ({ success: false }) }
+  assert.equal((await get("")).status, 200)
+  const other = new Request(`https://anoma.ly/thorn/cache/v1/${"f".repeat(64)}.meta`)
+  assert.equal((await worker.fetch(other, env, ctx, cache)).status, 429)
+  assert.equal(misses.length, 1)
 })
