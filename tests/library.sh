@@ -6,6 +6,7 @@ mkdir -p .cache
 tmp=$(mktemp -d "$PWD/.cache/library.XXXXXXXX")
 trap 'find "$tmp" -type d -exec chmod u+w {} +; rm -rf "$tmp"' EXIT
 ./build.sh --library "$tmp/thorn"
+repo=$PWD
 cp examples/embed/workspace.blood "$tmp/"
 cp -R tests/embedding "$tmp/app"
 cd "$tmp"
@@ -35,4 +36,10 @@ env -i PATH=/empty THORN_HOME=invalid THORN_JOBS=99 THORN_REGISTRY=/missing \
 [[ $(cat out) == "host still running" ]]
 [[ $(cat events) == $'started:hello\nstarted:bad\nstarted:launch' ]]
 [[ $("$tmp/data/bin/hello") == hello ]]
+# LIBRARY.md's example host builds against the same SDK.
+rm -rf app
+cp -R "$repo/examples/embed/app" app
+./thorn/build-app demo.main demo
+env -i PATH=/empty ./demo "$tmp/example" >out
+grep -Eqx 'steps: [0-9]+, [0-9]+ built, hello@.*: hello' out || { cat out; exit 1; }
 echo "standalone Blood host passed"
