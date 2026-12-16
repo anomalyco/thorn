@@ -47,6 +47,15 @@ status() { set +e; "$@" >/dev/null 2>&1; echo $?; set -e; }
 echo 'export default thorn.build({ name: "bad", script: "exit 7" })' >bad.js
 [[ $(status "$cli" build bad.js) == 3 ]]
 
+# A command blocked by another holder of the store lock says why.
+if command -v flock >/dev/null; then
+  flock "$THORN_HOME/lock" sleep 2 &
+  sleep 0.3
+  "$cli" list 2>err >/dev/null
+  wait
+  grep -q 'waiting for store lock' err
+fi
+
 # Exercise the real TTY branch, including the no-color and explicit JSON modes.
 export THORN_TEST_CLI=$cli
 script -qec '"$THORN_TEST_CLI" help build' /dev/null >help
