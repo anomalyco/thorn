@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - name: Check maintainer scripts and recipe syntax
         run: |
-          for file in build.sh scripts/{link,build-app,native,release,install.sh} cache/build cache/demand/deploy tests/*.sh smoke.sh; do bash -n "$file"; done
+          for file in build.sh scripts/{link,build-app,native,release,install.sh,macos} cache/build cache/demand/deploy tests/*.sh smoke.sh; do bash -n "$file"; done
           for file in examples/*.js examples/*/*.js; do node --input-type=module --check < "$file"; done
           node --check src/prelude.js
           node --test tests/global-cache.mjs tests/demand.mjs
@@ -56,7 +56,11 @@ jobs:
           gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "$file"
           echo "$DIGEST  $file" | sha256sum -c -
           tar xOf "$file" package/package.json | jq -e --arg v "$VERSION" '.name=="@anomaly/thorn" and .version==$v'
+      # The tarball is built locally with a private compiler, not in this job, so a
+      # provenance attestation would misstate where it came from. Trusted publishing
+      # otherwise adds one by default.
       - name: Publish
         env:
           VERSION: ${{ inputs.version }}
-        run: npm publish "./anomaly-thorn-$VERSION.tgz" --access public --provenance --ignore-scripts
+          NPM_CONFIG_PROVENANCE: "false"
+        run: npm publish "./anomaly-thorn-$VERSION.tgz" --access public --ignore-scripts
