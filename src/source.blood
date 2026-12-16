@@ -27,7 +27,7 @@ fn fetch(cfg: Config, url: str, sum: str) -> str needs { Machine } fails { Probl
 fn source_pin(cfg: Config, url: str, checksums: str) -> str needs { Machine } fails { Problem } {
     let pin = string(pin(cfg, "sources", url)?)
     if pin != "" { return pin }
-    if cfg.locked && !cfg.transient && cfg.pins is .Read { fail problem("unlocked archive $url; run thorn lock") }
+    if cfg.locked && !cfg.transient && cfg.pins is .Read { fail problem("unlocked archive $url for ${cfg.platform}; run thorn lock") }
     let parts: Vec<str> = [url.clone(), checksums.clone()]
     let cache = "${cfg.home}/sources/${sha(std.json.encode(parts))}.pin"
     let sum = ""

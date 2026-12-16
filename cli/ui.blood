@@ -204,6 +204,6 @@ fn lock_result(result: thorn.LockResult, mode: str) needs { thorn.Runtime, Conso
     event(1,"✓","32",verb,target)
     for change in result.versions {
         if change.previous == "" { continue }
-        say("${pad(change.name,11)}${ink(color(1),"2",change.previous)} → ${ink(color(1),"36",change.current)}")
+        say("${pad(change.name,11)}${ink(color(1),"2",change.previous)} → ${ink(color(1),"36",if change.current == "" { "removed" } else { change.current })}")
     }
 }
