@@ -42,14 +42,14 @@ Run from `cache/` with the [native R2 Thermite CLI](https://github.com/anomalyco
 and a Cloudflare identity for the Anomaly account (`CLOUDFLARE_API_TOKEN`).
 The production stack manages the Worker, the route and the private R2 bucket.
 All three have deletion protection. The production stage stores encrypted state
-in the private `thermite-state` bucket through a separate Cloudflare Access
-gateway using native R2 bindings. The artifact bucket is `thorn-global-cache-v1`.
-Use the existing state key and gateway credentials (mode 0600), separate from
-the cache signing key. Do not initialize another production stage.
+directly through Cloudflare's R2 REST API in the private `thermite-state`
+bucket. The indefinite lock rule on `thermite-v1/` prevents concurrent
+writers from overwriting a revision. Keep this rule enabled. The artifact
+bucket is `thorn-global-cache-v1`. Use the existing state key (mode 0600),
+separate from the cache signing key. Do not initialize another production stage.
 
 ```sh
 export THERMITE_R2_KEY_FILE="$HOME/.config/thermite/r2.key"
-export THERMITE_R2_CREDENTIALS_FILE="$HOME/.config/thermite/r2-gateway.json"
 thermite plan --stage production
 thermite apply --stage production
 thermite refresh --stage production --check
