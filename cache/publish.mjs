@@ -1,27 +1,31 @@
 // Run separately from the builder. Never send the index, sources, or sibling records.
+// PUBLIC_REGISTRY is an export of the reviewed public registry commit the pack was built from.
 import { createHash, createPublicKey, sign } from "node:crypto"
-import { readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 
 import { publicKey } from "./worker.mjs"
 
 const sha = data => createHash("sha256").update(data).digest("hex")
 const hash = /^[a-f0-9]{64}$/
-const [dir, index, id, key] = process.argv.slice(2)
-if (!dir || !hash.test(index) || !key || process.env.THORN_GITHUB_REPO)
-  throw Error("usage: node cache/publish.mjs DIR REVIEWED_PUBLIC_INDEX_SHA256 RECORD_ID KEY_FILE")
+const [dir, index, id, key, registry] = process.argv.slice(2)
+if (!dir || !hash.test(index) || !key || !registry)
+  throw Error("usage: node cache/publish.mjs DIR REVIEWED_PUBLIC_INDEX_SHA256 RECORD_ID KEY_FILE PUBLIC_REGISTRY")
 
 const body = readFileSync(join(dir, `${index}.json`))
 if (sha(body) !== index) throw Error("index digest mismatch")
 const cache = JSON.parse(body)
 if (cache.version !== 3) throw Error("expected portable cache v3")
 const seen = new Set()
+// Every build must be a public registry recipe with a pinned public download or no source.
+const recipe = name => /^[a-z][a-z0-9-]*$/.test(name) && existsSync(join(registry, name, "package.json")) &&
+  !existsSync(join(registry, name, "delegate.json"))
+const pinned = ({ url, sha256, local, git }) => !local && !git && (!url || url.startsWith("https://") && hash.test(sha256))
 for (const record of cache.records) {
   const { action, inputs, source } = record.identity
   if (!hash.test(record.blob) || !hash.test(record.digest) || !hash.test(record.id.slice(0, 64)) ||
       record.id !== `${sha(JSON.stringify(record.identity))}-${action.name}` || seen.has(record.id) ||
-      inputs.some(dep => !seen.has(dep.id)) || action.source.local || action.source.git ||
-      source || /blood/i.test(JSON.stringify(record.identity)))
+      inputs.some(dep => !seen.has(dep.id)) || source || !recipe(action.name) || !pinned(action.source))
     throw Error("refusing invalid or potentially private pack")
   seen.add(record.id)
 }

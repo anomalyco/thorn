@@ -1,5 +1,6 @@
 image/busybox
 image/thorn
+image/registry/
 .catalog-*/
 .wrangler/
 node_modules/

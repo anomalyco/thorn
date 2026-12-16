@@ -1,0 +1,14 @@
+# Container entrypoint: build one approved selection, then wait for the Worker
+# to collect /tmp/job/result and the pack. The Worker destroys the container.
+export HOME=/tmp THORN_HOME=/tmp/data THORN_REGISTRY=/registry THORN_JOBS=4
+out=/tmp/job
+/busybox mkdir -p $out
+build() {
+  /thorn plan "$SPEC" > $out/plan 2>> $out/log || { echo "plan exited $?"; return; }
+  echo "$PLAN  $out/plan" | /busybox sha256sum -c -s - || { echo "plan mismatch"; return; }
+  /thorn pack /tmp/pack "$SPEC" > $out/index 2>> $out/log || { echo "pack exited $?"; return; }
+  echo ok
+}
+build > $out/next
+/busybox mv $out/next $out/result
+exec /busybox sleep 2147483647

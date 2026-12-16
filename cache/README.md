@@ -38,35 +38,53 @@ and plan hashes. A request cannot supply a URL, recipe or version. Thorn
 continues locally; a later install can use the signed result.
 
 The build hash names a Cloudflare Durable Object and its container. Concurrent
-misses for the same hash arm one alarm. The alarm checks R2 again, starts the
-VM and runs the pinned Thorn CLI directly with the Container exec API. No HTTP
-server or central queue runs in the VM. Cloudflare serializes alarms for each
-key, retries failures with backoff and caps the app at two concurrent containers.
-After exhausting retries, another miss can rearm the key after 30 minutes.
+misses for the same hash arm one alarm. The alarm checks R2, then starts a
+standard-4 VM (4 vCPU, 12 GiB, 20 GB disk) whose entrypoint (`image/job`) runs
+`thorn plan` and `thorn pack` once with the pinned CLI and registry. No HTTP
+server or central queue runs in the VM. The build is not bound to an alarm's
+time limit: every five minutes an alarm reads `/tmp/job/result` with the
+Container exec API and keeps the VM alive. A build may run for six hours. A
+lost VM restarts at most three times. The app runs at most two VMs.
 
-The Worker verifies the approved plan before running `thorn pack`. It checks the
-pack index, signs the matching result and streams its archive to R2 with an
-enforced SHA-256. It never passes the signing
-key or Cloudflare credentials into the VM. Job status is private under
-`jobs/<key>` in the cache bucket. The cache accepts records up to 100 MB.
+The Worker verifies the approved plan, the pack index and the record ID, signs
+the matching result and streams its archive to R2 with an enforced SHA-256. It
+never passes the signing key or Cloudflare credentials into the VM. A changed
+plan, wrong record, oversize archive (over 100 MB), failed build, timeout or
+lost VM is final: the job records it with the tail of the build log, logs it to
+Workers Logs and holds the key for a week. Only transient errors, such as a
+failed exec or R2 write, are retried, against the same VM. Job status is
+private under `jobs/<key>` in the cache bucket: `building`, `retrying`,
+`published`, `exists` (another publisher won) or `failed`.
 
 ### Deploy the internal builder
 
 Run `cache/demand/deploy` from an authorized maintainer machine with `cf`,
-Wrangler, the `anomaly-secrets` AWS profile and the container signing public key pin in
+Wrangler, Docker, the `anomaly-secrets` AWS profile and the container signing public key pin in
 `src/cache.blood`. The dedicated Ed25519 PKCS#8 key, base64 encoded, lives in
 AWS Secrets Manager at `thorn/production/CACHE_BUILD_SIGNING_KEY`. Only the
 internal builder Worker receives it as a secret. The public upload key and
 release signing key are independent. Thorn 0.3.2+ accepts both cache signers.
 
-The deployment uses Wrangler for the Container class and Durable Object
-migration, and `cf containers push` for images. The default command reuses
-the pinned image. To change the allowlist, from `cache/demand` run
-`node catalog.mjs <reviewed package selections...>` with the pinned binary
-at `image/thorn` and the official registry next to the Thorn checkout. Review
-the exact selection and plan changes, run `./deploy --image`, and commit the
-catalog and new image tag. Deploy the internal service before binding the
-public Worker. Run `node --test tests/{global-cache,demand}.mjs` from the root.
+The builder must run the current release with the registry clients resolve,
+or its keys never match a request. After every Thorn release and every
+`thorn-packages` change that should reach the builder, from `cache/demand`:
+
+```sh
+node catalog.mjs "$(cat ../../VERSION)" "$(git -C ../../../thorn-packages rev-parse origin/dev)"
+./deploy --image
+```
+
+`catalog.mjs` downloads the release, verifies its release signature, exports
+the registry commit (which must be on `origin/dev`) and recomputes every
+approved key and plan. Pass package selections to change the allowlist.
+`image/release.json` records the pins that `deploy --image` builds into the
+image. Review the selection and plan changes and commit the catalog, pins and
+new image tag. Deploy the internal service before binding the public Worker.
+Run `node --test tests/{global-cache,demand}.mjs` from the root.
+
+The catalog derives each key the way `src/cache.blood` does. Dependency keys
+are checked against the registry's `cache.json`. A key that drifts from
+Thorn's yields a `wrong build` failure on the first miss.
 
 ## Publish one reviewed public build
 
@@ -92,15 +110,25 @@ Run `node --test tests/global-cache.mjs`; the live smoke test uses
 
 ## Deploy
 
-Run from `cache/` with the [native R2 Thermite CLI](https://github.com/anomalyco/thermite/pull/1)
-and a Cloudflare identity for the Anomaly account (`CLOUDFLARE_API_TOKEN`).
-The production stack protects the Worker, the route and the private R2 bucket.
+Run from `cache/` with Thermite
+[0.0.2](https://github.com/anomalyco/thermite/releases/tag/v0.0.2) or later and a
+Cloudflare identity for the Anomaly account (`CLOUDFLARE_API_TOKEN`).
+The production stack protects the Worker, the route and the private R2 bucket,
+and fails to plan without the internal builder.
 The production stage stores encrypted state
 directly through Cloudflare's R2 REST API in the private `thermite-state`
-bucket. The indefinite lock rule on `thermite-v1/` prevents concurrent
-writers from overwriting a revision. Keep this rule enabled. The artifact
+bucket. That bucket and its `thermite-state-revisions` indefinite lock rule on
+`thermite-v1/` are bootstrap resources managed out of band (see Thermite's
+`docs/backends.md`); the rule prevents concurrent writers from overwriting a
+revision, so keep it enabled. The artifact
 bucket is `thorn-global-cache-v1`. Use the existing state key (mode 0600),
 separate from the cache signing key. Do not initialize another production stage.
+The Worker rate-limits uncached requests to 600 a minute per client IP and
+serves hits from the edge cache.
+
+The `/thorn/cache/v1/` path and its signers are a public interface. Thorn
+0.3.1+ uses it; 0.3.0 queried a pre-release path and never uses the global
+cache. Change the path or format only under a new namespace while `v1` stays served.
 
 ```sh
 export THERMITE_R2_KEY_FILE="$HOME/.config/thermite/r2.key"
@@ -118,17 +146,28 @@ that commit, builds with remote cache reads disabled, and signs and publishes
 only the selected records. Existing local builds are reused. Missing requests
 from public clients cannot trigger this local publisher or choose its inputs.
 
-Install the trusted copies under `~/.local/opt/thorn-builder/` (`bin/thorn`,
-`cache/build`, `cache/publish.mjs`, `cache/worker.mjs`). Put the two units in
-`~/.config/systemd/user/`, adjusting the checkout path if needed. Install the
-cache signing key at `~/.config/thorn/cache-v1.pem` (0600). The builder needs
-Node, jq, git, tar and flock. Use a dedicated trusted account.
+Install trusted copies side by side in `~/.local/opt/thorn-builder/`: `thorn`
+(a verified release), `build`, `publish.mjs` and `worker.mjs` from `cache/`,
+and a `registry` clone of `thorn-packages`. The builder fetches `origin/dev`
+and refuses revisions outside it. To use another clone, set `REGISTRY` with
+`systemctl --user edit thorn-builder.service`. Put the two units in
+`~/.config/systemd/user/`. Install the cache signing key at
+`~/.config/thorn/cache-v1.pem` (0600). The builder needs Node, jq, git, tar
+and flock. Use a dedicated trusted account. An approval replaced during a run
+starts another run when it finishes.
 
 ```sh
+opt=~/.local/opt/thorn-builder
+mkdir -p "$opt"
+install -m755 cache/build "$opt/build"
+install -m644 cache/publish.mjs cache/worker.mjs "$opt/"
+install -m755 "$(command -v thorn)" "$opt/thorn"
+git clone https://github.com/anomalyco/thorn-packages "$opt/registry"
+install -m644 cache/thorn-builder.{path,service} ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now thorn-builder.path
 # After reviewing the public recipes, their source pins and their dependencies:
-rev=$(git -C ../thorn-packages rev-parse HEAD)
+rev=$(git -C ../thorn-packages rev-parse origin/dev)
 jq -n --arg rev "$rev" '{revision:$rev,packages:["lua","luajit","redis","vim"]}' \
   > ~/.config/thorn/approved.new
 mv ~/.config/thorn/approved.{new,json}

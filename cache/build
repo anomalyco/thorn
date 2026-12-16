@@ -10,11 +10,23 @@ mkdir -p "$work"
 exec 9>"$work/lock"
 flock -n 9
 stage=$(mktemp -d "$work/run.XXXXXXXX")
-trap 'find "$stage" -type d -exec chmod u+w {} +; rm -rf "$stage"' EXIT
+args=("$@")
+# systemd does not start the unit again while it runs, so rerun for an
+# approval that replaced the one this run read.
+finish() {
+  local next=0
+  [[ -s $stage/request.json && -s $config/approved.json ]] && ! cmp -s "$stage/request.json" "$config/approved.json" && next=1
+  find "$stage" -type d -exec chmod u+w {} +
+  rm -rf "$stage"
+  if (( next )); then exec "$0" "${args[@]}"; fi
+}
+trap finish EXIT
 cp "$config/approved.json" "$stage/request.json"
 rev=$(jq -er '.revision | select(test("^[0-9a-f]{40}$"))' "$stage/request.json")
 jq -e '.packages | type == "array" and length > 0 and all(.[]; test("^[a-z][a-z0-9-]*$"))' "$stage/request.json" >/dev/null
 mapfile -t packages < <(jq -r '.packages[]' "$stage/request.json")
+git -C "$1" fetch -q origin dev
+git -C "$1" merge-base --is-ancestor "$rev" origin/dev
 mkdir "$stage/registry"
 git -C "$1" archive "$rev" | tar xf - -C "$stage/registry"
 export THORN_REGISTRY=$stage/registry THORN_HOME=$work/home THORN_CACHE=0
@@ -35,7 +47,7 @@ jq -e 'all(.records[];
 # Only publish requested outputs. A dependency can be requested explicitly.
 for name in "${packages[@]}"; do
   id=$(jq -er --arg name "$name" '[.records[] | select(.identity.action.name == $name)] | select(length == 1) | .[0].id' "$file")
-  node "$base/publish.mjs" "$stage/pack" "$index" "$id" "$config/cache-v1.pem"
+  node "$base/publish.mjs" "$stage/pack" "$index" "$id" "$config/cache-v1.pem" "$THORN_REGISTRY"
 done
 jq -s '.[0] + (.[1].records | map({key:.id,value:.digest}) | from_entries)' \
   "$THORN_REGISTRY/cache.json" "$file" | jq -S . > "$stage/hints"

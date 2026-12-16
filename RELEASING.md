@@ -23,6 +23,7 @@ Thorn is built locally with the private Blood 0.0.2 compiler: Linux x86-64 on a 
 3. Mirror `dist/VERSION/thorn.rb` to `anomalyco/homebrew-tap` and `PKGBUILD` plus `thorn-bin.SRCINFO` (as `.SRCINFO`) to the `thorn-bin` AUR repository. Test the installed executable, a version listing and a sandboxed build on Arch.
 4. Dispatch `.github/workflows/release.yml` from `dev` with the version and the SHA-256 of `anomaly-thorn-VERSION.tgz`. It publishes that tarball with npm trusted publishing (`@anomaly/thorn`, workflow `release.yml`, environment `release`, restricted to `dev`) and without a provenance attestation, because the tarball isn't built in CI. The first npm publication needs an authenticated scope owner.
 5. Test the direct installer in an empty home (`https://github.com/anomalyco/thorn/releases/latest/download/install.sh`) and run `thorn upgrade`.
+6. Recatalog and redeploy the on-demand cache builder with the new release and registry revision (`cache/README.md`, "Deploy the internal builder").
 
 Never republish a version or move an existing tag.
 

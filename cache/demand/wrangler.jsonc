@@ -5,10 +5,11 @@
   "compatibility_date": "2026-01-01",
   "workers_dev": false,
   "preview_urls": false,
+  "observability": { "enabled": true },
   "containers": [{
     "class_name": "Builder",
     "image": "registry.cloudchamber.cfdata.org/15d29c8639fd3733b1b5486a2acfd968/thorn-demand:0d04a0978c427e06",
-    "instance_type": "standard-2",
+    "instance_type": "standard-4",
     "max_instances": 2
   }],
   "durable_objects": { "bindings": [{ "class_name": "Builder", "name": "BUILDER" }] },

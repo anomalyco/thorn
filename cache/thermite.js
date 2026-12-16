@@ -7,13 +7,18 @@ const bucket = cf.r2.Bucket("artifacts", {
   name: "thorn-global-cache-v1",
 }, { adopt: "thorn-global-cache-v1", protect: true })
 
+// cache/demand/deploy owns the builder (container, Durable Object, secret).
+// Reading it here fails the plan when it is missing.
+const builder = cf.workers.getScript({ scriptName: "thorn-cache-builder" })
+
 const worker = cf.workers.Script("cache", {
   name: "thorn-global-cache",
   code: thermite.asset("./worker.mjs"),
   compatibilityDate: "2026-01-01",
   bindings: {
     CACHE: { type: "r2_bucket", bucketName: bucket.name },
-    BUILDS: { type: "service", service: "thorn-cache-builder" },
+    BUILDS: { type: "service", service: builder.scriptName },
+    LIMIT: { type: "ratelimit", namespaceId: "7301", simple: { limit: 600, period: 60 } },
   },
 }, { adopt: "thorn-global-cache", protect: true })
 

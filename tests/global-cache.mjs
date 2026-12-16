@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { createHash, generateKeyPairSync, sign } from "node:crypto"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import test from "node:test"
-import { serve } from "../cache/worker.mjs"
+import worker, { serve } from "../cache/worker.mjs"
 
 test("only signed, exact-key, immutable cache writes; metadata and archive round trip", async () => {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519")
@@ -43,4 +45,69 @@ test("only signed, exact-key, immutable cache writes; metadata and archive round
   assert.equal(await (await call(`${id}.tar.zst`)).text(), body)
   assert.equal((await call(`${id}.tar.zst`, { method: "DELETE" })).status, 405)
   assert.equal((await call("index.json")).status, 404)
+})
+
+test("the publisher signs only public registry recipes with pinned sources", t => {
+  const dir = mkdtempSync(".cache/publish-")
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const sha = data => createHash("sha256").update(data).digest("hex")
+  for (const name of ["bloodhound", "private"]) mkdirSync(`${dir}/registry/${name}`, { recursive: true })
+  writeFileSync(`${dir}/registry/bloodhound/package.json`, "{}")
+  writeFileSync(`${dir}/registry/private/package.json`, "{}")
+  writeFileSync(`${dir}/registry/private/delegate.json`, "{}")
+  writeFileSync(`${dir}/key.pem`, generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }))
+  const publish = (name, source) => {
+    const identity = { policy: "thorn:linux-v4", action: { name, archives: [], source }, inputs: [], source: "", shell: "" }
+    const id = `${sha(JSON.stringify(identity))}-${name}`
+    const body = JSON.stringify({ version: 3, records: [{ id, blob: "b".repeat(64), digest: "c".repeat(64), identity }] })
+    writeFileSync(`${dir}/${sha(body)}.json`, body)
+    writeFileSync(`${dir}/${"b".repeat(64)}.tar.zst`, "")
+    const run = spawnSync(process.execPath, ["cache/publish.mjs", dir, sha(body), id, `${dir}/key.pem`, `${dir}/registry`])
+    return run.stderr.toString()
+  }
+  const pinned = { url: "https://example.org/a.tar.gz", sha256: "d".repeat(64), local: "", git: "" }
+  assert.match(publish("bloodhound", pinned), /blob digest mismatch/)
+  assert.match(publish("bloodhound", { url: "", sha256: "", local: "", git: "" }), /blob digest mismatch/)
+  for (const [name, source] of [
+    ["private", pinned],
+    ["missing", pinned],
+    ["bloodhound", { ...pinned, sha256: "" }],
+    ["bloodhound", { ...pinned, url: "http://example.org/a.tar.gz" }],
+    ["bloodhound", { ...pinned, git: "https://github.com/a/b" }],
+    ["bloodhound", { ...pinned, local: "/src" }],
+  ]) assert.match(publish(name, source), /potentially private/)
+})
+
+test("edge cache serves immutable hits and never caches misses", async () => {
+  const id = "e".repeat(64)
+  const stored = new Map()
+  const cache = {
+    match: async req => stored.get(req.url)?.clone(),
+    put: async (req, res) => { stored.set(req.url, res) },
+  }
+  let reads = 0
+  const misses = []
+  const env = {
+    CACHE: { head: async () => (reads++, reads > 1 ? { customMetadata: { meta: "m" } } : null) },
+    BUILDS: { fetch: async url => misses.push(url) },
+  }
+  const pending = []
+  const ctx = { waitUntil: p => pending.push(p) }
+  const get = query => worker.fetch(new Request(`https://anoma.ly/thorn/cache/v1/${id}.meta${query}`), env, ctx, cache)
+  assert.equal((await get("")).status, 404)
+  await Promise.all(pending)
+  assert.equal(stored.size, 0)
+  assert.equal(misses.length, 1)
+  assert.equal(await (await get("")).text(), "m")
+  await Promise.all(pending)
+  assert.equal(await (await get("?bust=1")).text(), "m")
+  assert.equal(reads, 2)
+  const head = await worker.fetch(new Request(`https://anoma.ly/thorn/cache/v1/${id}.meta`, { method: "HEAD" }), env, ctx, cache)
+  assert.equal(head.status, 200)
+  assert.equal(reads, 3)
+  env.LIMIT = { limit: async () => ({ success: false }) }
+  assert.equal((await get("")).status, 200)
+  const other = new Request(`https://anoma.ly/thorn/cache/v1/${"f".repeat(64)}.meta`)
+  assert.equal((await worker.fetch(other, env, ctx, cache)).status, 429)
+  assert.equal(misses.length, 1)
 })

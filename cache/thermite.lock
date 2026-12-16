@@ -1,7 +1,7 @@
 {
   "id": "prj_4ffa5e6e",
   "name": "thorn-cache",
-  "thermite": "0.0.0",
+  "thermite": "0.0.2",
   "backend": "r2://15d29c8639fd3733b1b5486a2acfd968/thermite-state?keyId=60b9877f82c35de04491b3fa5d13b52a",
   "plugins": {
     "github.com/anomalyco/thermite/plugins/cloudflare@cdf23f6282a770307c2e441a2bddd00e19e9dbf6": {
