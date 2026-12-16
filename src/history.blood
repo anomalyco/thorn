@@ -1,0 +1,46 @@
+namespace thorn;
+
+/// Use evaluated roots in output order. Imports may be dependencies only,
+/// and local packages may not have an import address at all.
+fn sync_profile(cfg: Config, plan: Plan, outputs: Vec<str>) needs { Machine } fails { Problem } {
+    let packages: Vec<str> = []
+    for id in plan.roots {
+        let step = plan.steps[id]
+        let name = step.action.name
+        if step.version == "" { packages.push(name.clone()) }
+        else {
+            if !valid_version(step.version) { fail problem("invalid version for $name") }
+            packages.push("$name@${step.version}")
+        }
+    }
+    profile(cfg.home, cfg.tmp, "sync", packages, outputs)?
+}
+
+/// Copy one generation only. Both snapshots live under the exchanged
+/// directory, so a failed activation cannot rotate history.
+fn snapshot(src: str, dst: str) needs { Machine } fails { Problem } {
+    mkdir(dst)?
+    for part in ["packages", "outputs", "bin"] { copy("$src/$part", "$dst/$part")? }
+}
+
+fn save_previous(base: str, stage: str) needs { Machine } fails { Problem } {
+    for part in ["outputs", "packages", "bin"] {
+        if digest("$base/$part")? != digest("$stage/$part")? {
+            snapshot(base, "$stage/previous")?
+            return
+        }
+    }
+    // Reapplying the same selection should still repair missing user links.
+    if dir("$base/previous") { snapshot("$base/previous", "$stage/previous")? }
+}
+
+fn previous_profile(base: str, stage: str) needs { Machine } fails { Problem } {
+    let previous = "$base/previous"
+    if !dir(previous) { fail problem("no previous profile") }
+    snapshot(previous, stage)?
+    for name in names("$stage/packages")? {
+        let out = std.sys.Fs.read_link("$stage/outputs/$name") ?? fail problem("missing previous output: $name")
+        if !dir(out) { fail problem("missing previous output: $name") }
+        let _ = verify(parent(parent(out)))?
+    }
+}

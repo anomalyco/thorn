@@ -8,6 +8,7 @@ export HOME=$tmp THORN_HOME=$tmp/data THORN_REGISTRY=$tmp/registry
 export PATH="$HOME/.local/bin:$PATH" THORN_OFFLINE=1
 mkdir -p "$THORN_REGISTRY"/{probe,other} "$HOME/.local/bin"
 cd "$tmp"
+if "$cli" rollback; then exit 1; fi
 echo broken > thorn.lock
 touch probe
 cat > registry/probe/default.js <<'JS'
@@ -41,4 +42,58 @@ rm .local/bin/other
 echo replaced > .local/bin/other
 "$cli" uninstall other
 [[ $(cat .local/bin/other) == replaced && -z $("$cli" list) ]]
+
+# A rollback can restore an uninstall, but never overwrite a user's replacement.
+if "$cli" rollback; then exit 1; fi
+[[ $(cat .local/bin/other) == replaced && -z $("$cli" list) ]]
+rm .local/bin/other
+"$cli" rollback
+[[ $(other) == 2.0.0 ]]
+"$cli" rollback
+[[ -z $("$cli" list) && ! -L .local/bin/other ]]
+
+mkdir project
+cd project
+cat > thorn.js <<'JS'
+const probe = thorn.import("probe")
+const local = thorn.build({
+  name: "localtool",
+  script: `mkdir -p "$out/bin"; printf '#!/bin/sh\\necho local\\n' > "$out/bin/localtool"; chmod +x "$out/bin/localtool"`,
+})
+export default [local, probe]
+JS
+if "$cli" sync; then exit 1; fi
+if "$cli" sync probe; then exit 1; fi
+"$cli" lock
+cp thorn.lock saved
+echo '{"versions":["1.0.0","3.0.0"]}' > "$THORN_REGISTRY/.index/probe.json"
+"$cli" install probe@1 other@2.0.0
+ln -s nowhere "$HOME/.local/bin/localtool"
+if "$cli" sync; then exit 1; fi
+[[ $(probe) == 1.0.0 && $(other) == 2.0.0 && $(readlink "$HOME/.local/bin/localtool") == nowhere ]]
+rm "$HOME/.local/bin/localtool"
+"$cli" sync
+[[ $(probe) == 2.0.0 && $(localtool) == local && ! -L $HOME/.local/bin/other && ! -L $HOME/.local/bin/old ]]
+[[ $("$cli" list) == $'localtool\nprobe@2.0.0' ]]
+rm "$HOME/.local/bin/localtool"
+"$cli" sync thorn.js
+[[ $(localtool) == local ]]
+cmp saved thorn.lock
+
+# Rollback is independent of project files and must unwind a partial link set.
+rm thorn.lock thorn.js
+ln -s nowhere "$HOME/.local/bin/other"
+if "$cli" rollback; then exit 1; fi
+[[ $(probe) == 2.0.0 && ! -L $HOME/.local/bin/old && $(readlink "$HOME/.local/bin/other") == nowhere ]]
+rm "$HOME/.local/bin/other"
+"$cli" rollback
+[[ $(probe) == 1.0.0 && $(old) == 1.0.0 && $(other) == 2.0.0 && ! -L $HOME/.local/bin/localtool ]]
+"$cli" rollback
+[[ $(probe) == 2.0.0 && $(localtool) == local && ! -L $HOME/.local/bin/other ]]
+# A damaged previous store entry must never become active.
+out=$(readlink "$THORN_HOME/profile/previous/outputs/probe")
+chmod u+w "$out/bin/probe"
+echo broken > "$out/bin/probe"
+if "$cli" rollback; then exit 1; fi
+[[ $(probe) == 2.0.0 && $(localtool) == local ]]
 echo 'user profile passed'

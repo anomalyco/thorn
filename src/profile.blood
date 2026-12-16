@@ -32,12 +32,17 @@ fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>
         if terminal(1) { say("") }
         return
     }
-    if packages.len() == 0 || (mode == "install" && packages.len() != outputs.len()) { fail problem("expected a package; try thorn help $mode") }
+    let installing = mode == "install" || mode == "sync"
+    if mode == "rollback" && packages.len() != 0 { fail problem("usage: thorn rollback") }
+    if (mode != "rollback" && packages.len() == 0) || (installing && packages.len() != outputs.len()) { fail problem("expected a package; try thorn help $mode") }
     mkdir(bin)?
     mkdir("$base/packages")?
     mkdir("$base/bin")?
     mkdir("$base/outputs")?
-    copy(base, stage)?
+    if mode == "rollback" { previous_profile(base, stage)? }
+    else if mode == "sync" {
+        for part in ["packages", "outputs", "bin"] { mkdir("$stage/$part")? }
+    } else { snapshot(base, stage)? }
     let seen: Vec<str> = []
     for spec in packages {
         let fields = spec.split("@"); let name = fields[0].clone()
@@ -53,13 +58,13 @@ fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>
             remove("$stage/outputs/$name")?
         } else if mode == "uninstall" { fail problem("$name is not installed") }
     }
-    if mode == "install" {
-        let versions = field(json("$tmp/evaluated")?, "resolved")
+    if installing {
+        let versions = if mode == "sync" { object() } else { field(json("$tmp/evaluated")?, "resolved") }
         for i in 0..outputs.len() {
             let out = outputs[i]
             let name = seen[i]
             let version = prop(versions, "root:${packages[i]}")
-            let label = if version == "" { name.clone() } else { "$name@$version" }
+            let label = if mode == "sync" { packages[i].clone() } else if version == "" { name.clone() } else { "$name@$version" }
             write("$stage/packages/$name", "$label\n")?
             link_to(out, "$stage/outputs/$name")?
             let found = false
@@ -74,6 +79,7 @@ fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>
             if !found { fail problem("no executable commands in $name") }
         }
     }
+    save_previous(base, stage)?
     let added: Vec<str> = []
     let committed = false
     defer {
@@ -92,8 +98,9 @@ fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>
     for cmd in names("$stage/bin")? {
         if !exists("$base/bin/$cmd") && owned(bin, base, cmd) { remove("$bin/$cmd")? }
     }
+    if mode == "rollback" { say("rolled back"); return }
     for name in seen {
-        if mode == "install" {
+        if installing {
             let spec = read("$base/packages/$name")?.trim()
             if terminal(1) {
                 let old = "$stage/packages/$name"
@@ -106,5 +113,5 @@ fn profile(home: str, tmp: str, mode: str, packages: Vec<str>, outputs: Vec<str>
         } else if terminal(1) { event(1,"−","33","removed",name) }
         else { say("uninstalled $name") }
     }
-    if mode == "install" && !env("PATH").split(":").contains(bin) { log("thorn: add $bin to PATH") }
+    if installing && !env("PATH").split(":").contains(bin) { log("thorn: add $bin to PATH") }
 }
