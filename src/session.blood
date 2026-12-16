@@ -1,14 +1,14 @@
 namespace thorn;
 
-fn step_event(phase: Phase, step: Step, key: str, position: u64, total: u64) needs { Events } {
+priv fn step_event(phase: Phase, step: Step, key: str, position: u64, total: u64) needs { Events } {
     Events.emit(Progress { phase, subject: step.action.name.clone(), version: step.version.clone(), key: key.clone(), position, total })
 }
-fn notify(phase: Phase, subject: str) needs { Events } {
+priv fn notify(phase: Phase, subject: str) needs { Events } {
     Events.emit(Progress { phase, subject: subject.clone() })
 }
 
-copy enum Pins { Read, Write, Update }
-struct Config {
+priv copy enum Pins { Read, Write, Update }
+priv struct Config {
     options: Options
     root: str
     home: str
@@ -30,13 +30,13 @@ struct Config {
 }
 
 // Steps of one run wait for each other silently.
-fn step_lock(path: str) -> i32 needs { Machine } fails { Problem } {
+priv fn step_lock(path: str) -> i32 needs { Machine } fails { Problem } {
     let fd = Sys.lock(c(path)?, 0)
     ok(fd)?
     fd
 }
 
-fn store_lock(path: str, shared: bool) -> i32 needs { Machine } fails { Problem } {
+priv fn store_lock(path: str, shared: bool) -> i32 needs { Machine } fails { Problem } {
     let mode: i32 = if shared { 1 } else { 0 }
     let fd = Sys.lock(c(path)?, mode | 2)
     if fd == -2 {
@@ -50,11 +50,11 @@ fn store_lock(path: str, shared: bool) -> i32 needs { Machine } fails { Problem 
 // Hold the store lock for an operation, not the lifetime of an Engine.
 // Even a failed operation releases it and discards its temporary tree.
 // Readers of the registry, profile or store share the lock; writers take it alone.
-struct Session { fd: i32, cfg: Config }
-fn begin(engine: Engine) -> Session needs { Machine } fails { Problem } { open_session(engine, false)? }
-fn begin_read(engine: Engine) -> Session needs { Machine } fails { Problem } { open_session(engine, true)? }
+priv struct Session { fd: i32, cfg: Config }
+priv fn begin(engine: Engine) -> Session needs { Machine } fails { Problem } { open_session(engine, false)? }
+priv fn begin_read(engine: Engine) -> Session needs { Machine } fails { Problem } { open_session(engine, true)? }
 
-fn open_session(engine: Engine, shared: bool) -> Session needs { Machine } fails { Problem } {
+priv fn open_session(engine: Engine, shared: bool) -> Session needs { Machine } fails { Problem } {
     let opts = engine.options
     let home = opts.home
     let fd = store_lock("$home/lock", shared)?
@@ -77,7 +77,7 @@ fn open_session(engine: Engine, shared: bool) -> Session needs { Machine } fails
     Session { fd, cfg }
 }
 
-fn finish(run: Session) needs { Machine } {
+priv fn finish(run: Session) needs { Machine } {
     clean(run.cfg.tmp)
     casket.close_fd(run.fd)
 }

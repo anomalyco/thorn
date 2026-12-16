@@ -1,12 +1,12 @@
 namespace thorn;
 
-fn gc_dir(path: str) needs { Machine } fails { Problem } {
+priv fn gc_dir(path: str) needs { Machine } fails { Problem } {
     if !dir(path) || absolute(path)? != path { fail problem("invalid gc directory: $path") }
 }
 
 // A generation owns one absolute store output link per package. Inspect the
 // directory entries, not just exists(), so dangling links cannot hide roots.
-fn gc_roots(base: str, store: str, mut live: Vec<str>) -> bool needs { Machine } fails { Problem } {
+priv fn gc_roots(base: str, store: str, mut live: Vec<str>) -> bool needs { Machine } fails { Problem } {
     gc_dir(base)?
     let parts = names(base)?
     for part in parts {
@@ -39,7 +39,7 @@ fn gc_roots(base: str, store: str, mut live: Vec<str>) -> bool needs { Machine }
     parts.contains("previous")
 }
 
-fn legacy_record(path: str) -> bool needs { Machine } {
+priv fn legacy_record(path: str) -> bool needs { Machine } {
     !exists("$path/identity.json") && kind("$path/plan.json") == std.sys.FileKind.File &&
         kind("$path/inputs.json") == std.sys.FileKind.File && dir("$path/files")
 }
@@ -47,20 +47,20 @@ fn legacy_record(path: str) -> bool needs { Machine } {
 // Liveness needs only a record's edges and fetched sources. Decode just those,
 // so records from an older policy keep their closures after an upgrade.
 @derive(std.Json)
-struct Edges { action: Fetched, inputs: Vec<Dependency> }
+priv struct Edges { action: Fetched, inputs: Vec<Dependency> }
 @derive(std.Json)
-struct Fetched { archives: Vec<Archive> = [], source: Source }
+priv struct Fetched { archives: Vec<Archive> = [], source: Source }
 
-fn edges(path: str) -> Edges needs { Machine } fails { Problem } {
+priv fn edges(path: str) -> Edges needs { Machine } fails { Problem } {
     let body = read("$path/identity.json")?
     try { std.json.decode<Edges>(body)? } catch { _ => fail problem("invalid identity: $path") }
 }
 
-fn record_id(id: str) -> bool { id.len >= 66 && valid_hash(id[0..64]) && id.byte(64) == '-' && word(id[65..id.len]) }
+priv fn record_id(id: str) -> bool { id.len >= 66 && valid_hash(id[0..64]) && id.byte(64) == '-' && word(id[65..id.len]) }
 
 /// Unreferenced store records, then other reclaimable entries relative to home:
 /// runtimes of other Thorn versions and source blobs no live record names.
-fn gc(cfg: Config, apply: bool) -> Vec<str> needs { Machine } fails { Problem } {
+priv fn collect(cfg: Config, apply: bool) -> Vec<str> needs { Machine } fails { Problem } {
     let home = cfg.home
     let store = "$home/store"
     gc_dir(store)?

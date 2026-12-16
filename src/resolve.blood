@@ -1,9 +1,9 @@
 namespace thorn;
 
 @derive(std.Json)
-struct Evaluation { steps: Vec<Step>, roots: Vec<u64>, resolved: std.json.Value }
+priv struct Evaluation { steps: Vec<Step>, roots: Vec<u64>, resolved: std.json.Value }
 
-struct Resolution {
+priv struct Resolution {
     cfg: Config
     modules: Vec<str>
     plan: Plan
@@ -15,7 +15,7 @@ struct Resolution {
     root: u64
 }
 
-fn resolve(config: Config, target: Target, require_lock: bool) -> Resolution needs { Machine } fails { Problem } {
+priv fn resolve(config: Config, target: Target, require_lock: bool) -> Resolution needs { Machine } fails { Problem } {
     let cfg = config.clone()
     cfg.registry = registry_path(cfg)?
     cfg.transient = target.packages.len() > 0
@@ -62,7 +62,7 @@ fn resolve(config: Config, target: Target, require_lock: bool) -> Resolution nee
     }
 }
 
-fn evaluate(cfg: Config, entry: str, code: str, root: u64, modules: Vec<str>) -> Evaluation needs { Machine } fails { Problem } {
+priv fn evaluate(cfg: Config, entry: str, code: str, root: u64, modules: Vec<str>) -> Evaluation needs { Machine } fails { Problem } {
     let spec = ps.run_spec_default()
     spec.purpose = ps.Purpose.Plan
     spec.mode = ps.Mode.Plan { no_clock: "no clock in recipes", no_random: "no randomness in recipes" }
@@ -93,7 +93,7 @@ fn evaluate(cfg: Config, entry: str, code: str, root: u64, modules: Vec<str>) ->
     data
 }
 
-fn lock_data(path: str, text: str) -> std.json.Value fails { Problem } {
+priv fn lock_data(path: str, text: str) -> std.json.Value fails { Problem } {
     let data = std.json.decode<std.json.Value>(text) ?? fail problem("invalid JSON in $path; fix it or delete it and run thorn lock")
     let version = if field(data, "version") is .Number { value } { value.text.clone() } else { "" }
     if version != "1" { fail problem("unsupported lock version in $path; expected 1") }
@@ -104,7 +104,7 @@ fn lock_data(path: str, text: str) -> std.json.Value fails { Problem } {
     data
 }
 
-fn sorted(obj: std.json.Value) -> std.json.Value {
+priv fn sorted(obj: std.json.Value) -> std.json.Value {
     let keys: Vec<str> = []
     if obj is .Object { keys: names, .. } { for i in 0..names.len() { keys.push(names.get(i).clone()) } }
     keys.sort_by_key(|s: str| -> str { s.clone() })
@@ -113,7 +113,7 @@ fn sorted(obj: std.json.Value) -> std.json.Value {
     b.finish()
 }
 
-fn lock_body(data: std.json.Value) -> std.json.Value {
+priv fn lock_body(data: std.json.Value) -> std.json.Value {
     let b = std.json.object()
     b.add("version", std.json.Value.Number { value: std.json.Number { text: "1" } })
     b.add("imports", sorted(field(data, "imports")))
@@ -126,7 +126,7 @@ fn lock_body(data: std.json.Value) -> std.json.Value {
 
 /// Imports link statically, but sources are chosen per platform. Pin every supported
 /// platform a recipe accepts, and keep only the entries this resolution used.
-fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> LockResult needs { Machine } fails { Problem } {
+priv fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> LockResult needs { Machine } fails { Problem } {
     let run = begin(engine)?
     defer { finish(run) }
     let cfg = run.cfg.clone()

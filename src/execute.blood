@@ -1,16 +1,16 @@
 namespace thorn;
 
 @derive(std.Json)
-struct Built { dest: str, outputs: Vec<str>, digest: str, reused: bool, shareable: bool }
+priv struct Built { dest: str, outputs: Vec<str>, digest: str, reused: bool, shareable: bool }
 
-fn reference(b: Built, slot: str) -> str fails { Problem } {
+priv fn reference(b: Built, slot: str) -> str fails { Problem } {
     for output in b.outputs {
         if output == slot { return "${b.dest}/$slot" }
     }
     fail problem("unknown output '$slot' in ${b.dest}")
 }
 
-fn assemble(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
+priv fn assemble(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
     for f in a.files {
         let base = input_ref(f.value, refs)?
         let src = absolute("$base/${f.value.text}")?
@@ -21,7 +21,7 @@ fn assemble(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Pr
     }
 }
 
-fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index: u64) -> Built needs { Machine } fails { Problem } {
+priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index: u64) -> Built needs { Machine } fails { Problem } {
     let a = s.action
     let work = "${cfg.tmp}/$index"
     mkdir(work)?
@@ -115,13 +115,13 @@ fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, index:
     Built { dest: "$dest/files", outputs: a.outputs.clone(), digest: sum, reused, shareable }
 }
 
-fn root_paths(build: Build) -> Vec<str> {
+priv fn root_paths(build: Build) -> Vec<str> {
     let paths: Vec<str> = []
     for root in build.roots { paths.push(root.path.clone()) }
     paths
 }
 
-fn build_resolved(r: Resolution) -> Build needs { Machine } fails { Problem } {
+priv fn build_resolved(r: Resolution) -> Build needs { Machine } fails { Problem } {
     let p = r.plan
     let built = schedule(r.cfg, r.modules, p)?
     let result = Build { roots: [], outputs: [], built: 0, reused: 0 }
@@ -150,7 +150,7 @@ pub fn Plan.why(p: Plan, name: str) -> Vec<Vec<str>> fails { Problem } {
     paths
 }
 
-fn explain(p: Plan, id: u64, wanted: str, prefix: Vec<str>, mut paths: Vec<Vec<str>>) fails { Problem } {
+priv fn explain(p: Plan, id: u64, wanted: str, prefix: Vec<str>, mut paths: Vec<Vec<str>>) fails { Problem } {
     if id >= p.steps.len() { fail problem("invalid graph") }
     let s = p.steps[id]
     let path = prefix.clone()
@@ -162,7 +162,7 @@ fn explain(p: Plan, id: u64, wanted: str, prefix: Vec<str>, mut paths: Vec<Vec<s
     }
 }
 
-fn command_dirs(build: Build) -> Vec<str> needs { Machine } fails { Problem } {
+priv fn command_dirs(build: Build) -> Vec<str> needs { Machine } fails { Problem } {
     let dirs: Vec<str> = []
     let commands: Vec<str> = []
     for out in root_paths(build) {

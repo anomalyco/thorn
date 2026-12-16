@@ -1,15 +1,15 @@
 namespace thorn;
 
-extern service UpgradeSys {
+pub extern service UpgradeSys {
     fn lock(root: std.ffi.CStr) -> i32 = "thorn_upgrade_lock";
     fn get(url: std.ffi.CStr, path: std.ffi.CStr, limit: u64, timeout: u64) -> i32 = "thorn_release_get";
 }
 
 @derive(std.Json)
-struct UpgradeTarget { url: str, sha256: str, size: u64 }
+priv struct UpgradeTarget { url: str, sha256: str, size: u64 }
 
 @derive(std.Json)
-struct UpgradeRelease {
+priv struct UpgradeRelease {
     version: str
     rollout_percent: u64
     required: bool = false
@@ -18,7 +18,7 @@ struct UpgradeRelease {
 }
 
 @derive(std.Json)
-struct UpgradeManifest {
+priv struct UpgradeManifest {
     schema: u64
     app: str
     artifact: str
@@ -30,9 +30,9 @@ struct UpgradeManifest {
 
 // The newest manifest this install accepted. The manifest is unsigned, so this only refuses stale replays.
 @derive(std.Json)
-struct UpgradeSeen { channel: str, sequence: u64, version: str }
+priv struct UpgradeSeen { channel: str, sequence: u64, version: str }
 
-fn release_file(s: str) -> bool {
+priv fn release_file(s: str) -> bool {
     if s.len == 0 || s.len > 128 || s.byte(0) == '.' { return false }
     for i in 0..s.len {
         let ch = s.byte(i)
@@ -41,7 +41,7 @@ fn release_file(s: str) -> bool {
     true
 }
 
-fn upgrade_target(release: UpgradeRelease, name: str) -> UpgradeTarget fails { Problem } {
+priv fn upgrade_target(release: UpgradeRelease, name: str) -> UpgradeTarget fails { Problem } {
     let data = std.json.encode(field(release.targets, name))
     let t = std.json.decode<UpgradeTarget>(data) ?? fail problem("missing or invalid $name release target")
     if !valid_hash(t.sha256) || !release_file(leaf(t.url)) || t.url != "/release/thorn/files/${t.sha256}/${leaf(t.url)}" || t.size == 0 || t.size > 268435456 {
@@ -50,11 +50,11 @@ fn upgrade_target(release: UpgradeRelease, name: str) -> UpgradeTarget fails { P
     t
 }
 
-fn release_get(path: str, dst: str, limit: u64, timeout: u64) needs { Machine, UpgradeSys } fails { Problem } {
+priv fn release_get(path: str, dst: str, limit: u64, timeout: u64) needs { Machine, UpgradeSys } fails { Problem } {
     ok(UpgradeSys.get(c("https://anoma.ly$path")?, c(dst)?, limit, timeout))?
 }
 
-fn upgrade_file(t: UpgradeTarget, dst: str) needs { Machine, UpgradeSys } fails { Problem } {
+priv fn upgrade_file(t: UpgradeTarget, dst: str) needs { Machine, UpgradeSys } fails { Problem } {
     release_get(t.url, dst, t.size, 0)?
     let size = try { std.sys.Fs.stat(dst)?.len } catch { _ => 0u64 }
     if size != t.size || file_hash(dst)? != t.sha256 { fail problem("wrong size or checksum: ${leaf(t.url)}") }
@@ -85,7 +85,7 @@ pub fn upgrade(offline: bool, allow_downgrade: bool) -> Upgrade needs { Machine,
     upgrade_direct(exe, root, tmp, allow_downgrade)?
 }
 
-fn upgrade_direct(exe: str, root: str, tmp: str, allow_downgrade: bool) -> Upgrade needs { Machine, UpgradeSys } fails { Problem } {
+priv fn upgrade_direct(exe: str, root: str, tmp: str, allow_downgrade: bool) -> Upgrade needs { Machine, UpgradeSys } fails { Problem } {
     let channel = "stable"
     release_get("/release/thorn/cli/$channel.json", "$tmp/manifest", 1048576, 30)?
     let m = std.json.decode<UpgradeManifest>(read("$tmp/manifest")?) ?? fail problem("invalid Thorn release manifest")

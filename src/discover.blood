@@ -3,14 +3,14 @@ namespace thorn;
 @derive(std.Json)
 pub struct Listing { name: str, description: str, homepage: str, build: str }
 
-fn listing(reg: str, name: str) -> Listing needs { Machine } fails { Problem } {
+priv fn listing(reg: str, name: str) -> Listing needs { Machine } fails { Problem } {
     let path = "$reg/$name/package.json"
     let data = if exists(path) { json(path)? } else { object() }
     Listing { name: name.clone(), description: prop(data,"description"), homepage: prop(data,"homepage"), build: prop(data,"build") }
 }
 
 // A development registry may also contain tooling and unpublished resolvers.
-fn has_recipe(path: str) -> bool needs { Machine } fails { Problem } {
+priv fn has_recipe(path: str) -> bool needs { Machine } fails { Problem } {
     if !dir(path) { return false }
     for file in names(path)? {
         if file == "delegate.json" || (file.ends_with(".js") && file != "resolve.js") { return true }
@@ -18,7 +18,7 @@ fn has_recipe(path: str) -> bool needs { Machine } fails { Problem } {
     false
 }
 
-fn search(reg: str, term: str) -> Vec<Listing> needs { Machine } fails { Problem } {
+priv fn search_registry(reg: str, term: str) -> Vec<Listing> needs { Machine } fails { Problem } {
     let query = std.text.lower(term.trim())
     let matches: Vec<Listing> = []
     for name in names(reg)? {
@@ -30,7 +30,7 @@ fn search(reg: str, term: str) -> Vec<Listing> needs { Machine } fails { Problem
     matches
 }
 
-fn info(reg: str, address: str) -> PackageInfo needs { Machine } fails { Problem } {
+priv fn package_info(reg: str, address: str) -> PackageInfo needs { Machine } fails { Problem } {
     if !named(address) { fail problem("invalid package name: $address") }
     let parts = address.split("@")
     let name = parts[0]

@@ -1,13 +1,13 @@
 namespace thorn;
 
-fn download(cfg: Config, url: str, path: str) needs { Machine } fails { Problem } {
+priv fn download(cfg: Config, url: str, path: str) needs { Machine } fails { Problem } {
     if !url.starts_with("https://") { fail problem("expected HTTPS: $url") }
     if cfg.options.offline { fail fault(.Offline, "offline: missing $url", "unset THORN_OFFLINE to allow downloads") }
     if !url.starts_with("https://static.crates.io/") && !url.starts_with("https://registry.npmjs.org/") { notify(.Download, leaf(url)) }
     ok(Sys.download(c(url)?, c(path)?, c("${cfg.root}/ca.pem")?, 4294967296, 3600, 1, 3))?
 }
 
-fn fetch(cfg: Config, url: str, sum: str) -> str needs { Machine } fails { Problem } {
+priv fn fetch(cfg: Config, url: str, sum: str) -> str needs { Machine } fails { Problem } {
     if !valid_hash(sum) { fail problem("invalid digest for $url") }
     let blob = "${cfg.home}/sources/$sum"
     let fd = step_lock("${cfg.tmp}/source-$sum")?
@@ -26,7 +26,7 @@ fn fetch(cfg: Config, url: str, sum: str) -> str needs { Machine } fails { Probl
     blob
 }
 
-fn source_pin(cfg: Config, url: str, checksums: str) -> str needs { Machine } fails { Problem } {
+priv fn source_pin(cfg: Config, url: str, checksums: str) -> str needs { Machine } fails { Problem } {
     let pin = string(pin(cfg, "sources", url)?)
     if pin != "" { return pin }
     if cfg.locked && !cfg.transient && cfg.pins is .Read { fail fault(.Unlocked, "unlocked archive $url for ${cfg.platform}", "run thorn lock") }
@@ -58,7 +58,7 @@ fn source_pin(cfg: Config, url: str, checksums: str) -> str needs { Machine } fa
     sum
 }
 
-fn vendor(cfg: Config, path: str) needs { Machine } fails { Problem } {
+priv fn vendor(cfg: Config, path: str) needs { Machine } fails { Problem } {
     if kind("$path/Cargo.lock") != std.sys.FileKind.File || exists("$path/vendor") { fail problem("expected Cargo.lock and no vendor directory") }
     notify(.Vendor, "Rust dependencies")
     let name = ""
@@ -92,7 +92,7 @@ fn vendor(cfg: Config, path: str) needs { Machine } fails { Problem } {
     write(file, "$prev\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n[source.vendored-sources]\ndirectory = \"vendor\"\n")?
 }
 
-fn stage_source(cfg: Config, src: Source, dest: str) needs { Machine } fails { Problem } {
+priv fn stage_source(cfg: Config, src: Source, dest: str) needs { Machine } fails { Problem } {
     let blob = fetch(cfg, src.url, src.sha256)?
     if src.file != "" {
         copy(blob, "$dest/${src.file}")?

@@ -49,7 +49,7 @@ pub struct Step { module: u64, checksums: str = "", version: str = "", inputs: V
 @derive(std.Json)
 pub struct Plan { steps: Vec<Step>, roots: Vec<u64> }
 
-fn word(s: str) -> bool {
+priv fn word(s: str) -> bool {
     if s.len == 0 || s.len > 64 { return false }
     for i in 0..s.len {
         let c = s.byte(i)
@@ -60,7 +60,7 @@ fn word(s: str) -> bool {
     true
 }
 
-fn valid_hash(s: str) -> bool {
+priv fn valid_hash(s: str) -> bool {
     if s.len != 64 { return false }
     for i in 0..s.len {
         let c = s.byte(i)
@@ -69,7 +69,7 @@ fn valid_hash(s: str) -> bool {
     true
 }
 
-fn check(a: Action) fails { Problem } {
+priv fn check(a: Action) fails { Problem } {
     if !word(a.name) || !word(a.platform) || !word(a.runsOn) { fail problem("invalid package name or platform: ${a.name}") }
     let count: u64 = 0
     if a.argv.len() > 0 { count += 1 }
@@ -123,6 +123,6 @@ fn check(a: Action) fails { Problem } {
     }
 }
 
-fn label(step: Step) -> str {
+priv fn step_label(step: Step) -> str {
     if step.version == "" { step.action.name.clone() } else { "${step.action.name}@${step.version}" }
 }

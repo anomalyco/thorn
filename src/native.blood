@@ -1,5 +1,5 @@
 namespace thorn;
-extern service Sys {
+pub extern service Sys {
     fn capture(base: std.ffi.CStr) -> i32 = "thorn_capture";
     fn tail(path: std.ffi.CStr) -> Option<str> = "thorn_log_tail";
     fn self_path() -> Option<str> = "thorn_self";
@@ -31,14 +31,14 @@ extern service Sys {
 pub layer Runtime = { thorn.Native, std.mem.Arena }
 pub layer Native = { std.sys.Host, thorn.Sys, casket.Native, casket.CopySys, casket.DarwinSys, std.sys.ProcSys }
 pub layer Machine = { Runtime, Events }
-fn c(s: str) -> std.ffi.CStr needs { std.mem.Arena } fails { Problem } {
+priv fn c(s: str) -> std.ffi.CStr needs { std.mem.Arena } fails { Problem } {
     try { std.ffi.CStr.from_str(s)? } catch { _ => fail problem("invalid path or argument") }
 }
 
-fn ok(rc: i32) needs { Sys } fails { Problem } {
+priv fn ok(rc: i32) needs { Sys } fails { Problem } {
     if rc < 0 { fail problem(Sys.error() ?? "native operation failed") }
 }
 
-fn digest(path: str) -> str needs { Machine } fails { Problem } {
+priv fn digest(path: str) -> str needs { Machine } fails { Problem } {
     Sys.pack(c(path)?, c"") ?? fail problem(Sys.error() ?? "tree digest failed")
 }

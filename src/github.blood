@@ -1,6 +1,6 @@
 namespace thorn;
 
-fn github_cli(cfg: Config, args: Vec<str>) -> str needs { Machine } fails { Problem } {
+priv fn github_cli(cfg: Config, args: Vec<str>) -> str needs { Machine } fails { Problem } {
     let cmd = std.sys.command("gh")
     for arg in args { std.sys.arg(mut cmd, arg) }
     let out = try { std.sys.Process.run_status(cmd)? } catch {
@@ -11,7 +11,7 @@ fn github_cli(cfg: Config, args: Vec<str>) -> str needs { Machine } fails { Prob
 }
 
 /// Only the pinned, standalone recipe is needed; do not clone a private source tree.
-fn private_recipe(cfg: Config, repo: str, commit: str, dest: str) needs { Machine } fails { Problem } {
+priv fn private_recipe(cfg: Config, repo: str, commit: str, dest: str) needs { Machine } fails { Problem } {
     let cache = "${cfg.home}/git/${sha("github:$repo@$commit")}.js"
     if !exists(cache) {
         if cfg.options.offline { fail fault(.Offline, "offline: missing $repo@$commit", "unset THORN_OFFLINE to allow downloads") }
@@ -26,7 +26,7 @@ fn private_recipe(cfg: Config, repo: str, commit: str, dest: str) needs { Machin
 }
 
 /// Allow only exact release assets and tagged source archives for the selected repo.
-fn private_asset(cfg: Config, url: str, dest: str) -> bool needs { Machine } fails { Problem } {
+priv fn private_asset(cfg: Config, url: str, dest: str) -> bool needs { Machine } fails { Problem } {
     let repo = cfg.options.github_repo
     if repo == "" { return false }
     let archive = "https://github.com/$repo/archive/refs/tags/"

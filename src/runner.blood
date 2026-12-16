@@ -1,24 +1,24 @@
 namespace thorn;
 
-fn mount(name: str, source: str, at: str) -> casket.Root {
+priv fn mount(name: str, source: str, at: str) -> casket.Root {
     let root = casket.read(name, source)
     root.at = at.clone()
     root
 }
-fn variable(name: str, value: str) -> casket.Variable { casket.Variable { name: name.clone(), value: casket.literal(value) } }
-fn slot_var(name: str, root: str) -> casket.Variable { casket.Variable { name: name.clone(), value: casket.Value { root: root.clone() } } }
+priv fn variable(name: str, value: str) -> casket.Variable { casket.Variable { name: name.clone(), value: casket.literal(value) } }
+priv fn slot_var(name: str, root: str) -> casket.Variable { casket.Variable { name: name.clone(), value: casket.Value { root: root.clone() } } }
 
-fn input_ref(arg: Arg, refs: Vec<str>) -> str fails { Problem } {
+priv fn input_ref(arg: Arg, refs: Vec<str>) -> str fails { Problem } {
     if arg.input == 0 || arg.input > refs.len() || (arg.text != "" && !relative(arg.text)) { fail problem("invalid input reference: ${arg.text}") }
     refs[arg.input - 1].clone()
 }
 
-fn resolve_arg(arg: Arg, roots: Vec<str>) -> casket.Value fails { Problem } {
+priv fn resolve_arg(arg: Arg, roots: Vec<str>) -> casket.Value fails { Problem } {
     if arg.input == 0 { return casket.literal(arg.text) }
     casket.Value { root: input_ref(arg, roots)?, suffix: arg.text.clone() }
 }
 
-fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -> casket.Action needs { Machine } fails { Problem } {
+priv fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -> casket.Action needs { Machine } fails { Problem } {
     let roots: Vec<casket.Root> = [
         mount("sources", src, "/src"), casket.Root { name: "work", kind: "copy", source: "sources", at: "/build" },
         casket.Root { name: "home", kind: "empty", at: "/home/build" }, casket.Root { name: "tmp", kind: "empty", at: "/tmp" },
@@ -98,7 +98,7 @@ pub fn helper() -> Option<u8> needs { Runtime } {
     .Some { value: casket.helper(base) ?? 125u8 }
 }
 
-fn sandbox(cfg: Config, action: casket.Action, base: str) needs { Machine } fails { Problem } {
+priv fn sandbox(cfg: Config, action: casket.Action, base: str) needs { Machine } fails { Problem } {
     let exe = if cfg.options.helper != "" { cfg.options.helper.clone() }
         else { Sys.self_path() ?? fail problem("missing sandbox helper path") }
     let prior: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }

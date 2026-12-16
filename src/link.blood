@@ -1,11 +1,11 @@
 namespace thorn;
 
-struct Graph { keys: Vec<str>, names: Vec<str>, active: Vec<str>, code: str }
-struct Header { imports: Vec<str>, start: u64, end: u64 }
+priv struct Graph { keys: Vec<str>, names: Vec<str>, active: Vec<str>, code: str }
+priv struct Header { imports: Vec<str>, start: u64, end: u64 }
 
 /// Only link literal const imports in the module header. Leave the actual JS expressions
 /// intact for PsychoScript, including contextual options. Never rewrite inside a script.
-fn header(src: str, file: str) -> Header fails { Problem } {
+priv fn header(src: str, file: str) -> Header fails { Problem } {
     let lex = ps.lex_new(src)
     let depth: u64 = 0
     let imports: Vec<str> = []
@@ -66,7 +66,7 @@ fn header(src: str, file: str) -> Header fails { Problem } {
     fail problem("$file: missing export default")
 }
 
-fn relative(path: str) -> bool {
+priv fn relative(path: str) -> bool {
     if path.len == 0 || path.contains("\\") || path.contains("\n") || path.contains("\r") { return false }
     for part in path.split("/") {
         if part == "." || part == ".." || part == "" { return false }
@@ -75,13 +75,13 @@ fn relative(path: str) -> bool {
 }
 
 @derive(std.Json)
-struct Module {
+priv struct Module {
     file: str
     version: str = ""
     request: str = ""
 }
 
-fn resolve_module(cfg: Config, file: str, address: str) -> Module needs { Machine } fails { Problem } {
+priv fn resolve_module(cfg: Config, file: str, address: str) -> Module needs { Machine } fails { Problem } {
     if address.starts_with("./") {
         let tail = address[2..address.len].clone()
         if !relative(tail) { fail problem("invalid module path: $address") }
@@ -95,7 +95,7 @@ fn resolve_module(cfg: Config, file: str, address: str) -> Module needs { Machin
     Module { file:git_module(cfg,file,address,"module",false)? }
 }
 
-fn load(mut g: Graph, cfg: Config, m: Module) -> u64 needs { Machine } fails { Problem } {
+priv fn load(mut g: Graph, cfg: Config, m: Module) -> u64 needs { Machine } fails { Problem } {
     let file = m.file
     for p in g.active { if p == file { fail problem("import cycle: ${std.text.join(g.active, " -> ")} -> $file") } }
     // Registry bundles pin their own imports, but one recipe version is one module.

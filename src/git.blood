@@ -1,15 +1,15 @@
 namespace thorn;
 
-fn commit_id(s: str) -> bool { s.len == 40 && valid_hash("${s}000000000000000000000000") }
+priv fn commit_id(s: str) -> bool { s.len == 40 && valid_hash("${s}000000000000000000000000") }
 
-fn mirror(cfg: Config, repo: str) -> str {
+priv fn mirror(cfg: Config, repo: str) -> str {
     for rule in cfg.options.mirrors {
         if repo.starts_with(rule.prefix) { return "${rule.replacement}${repo[rule.prefix.len..repo.len]}" }
     }
     repo.clone()
 }
 
-fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool) -> str needs { Machine } fails { Problem } {
+priv fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool) -> str needs { Machine } fails { Problem } {
     let fields = address.split("@")
     if fields.len() > 2 || address.contains("..") || address.contains("\\") || address.contains("\n") { fail problem("invalid git address") }
     let spec = fields[0].clone()
@@ -107,13 +107,13 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
 
 // Git shares bare repositories and a tree cache. Release this lock before
 // building so only the export is serialized.
-fn build_git(cfg: Config, file: str, address: str) -> str needs { Machine } fails { Problem } {
+priv fn build_git(cfg: Config, file: str, address: str) -> str needs { Machine } fails { Problem } {
     let fd = step_lock("${cfg.tmp}/git.lock")?
     defer { casket.close_fd(fd) }
     git_module(cfg, file, address, "source", false)?
 }
 
-fn git_entry(root: str, requested: str, address: str, source: bool) -> str needs { Machine } fails { Problem } {
+priv fn git_entry(root: str, requested: str, address: str, source: bool) -> str needs { Machine } fails { Problem } {
     if source { return root.clone() }
     let entry = requested.clone()
     if entry == "thorn.js" && !exists("$root/thorn.js") { entry = "package.js" }

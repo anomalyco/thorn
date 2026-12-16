@@ -99,7 +99,7 @@ priv fn notice(phase: Phase, subject: str, message: str) needs { Events } {
 }
 pub fn version() -> str needs { Sys } { Sys.version() ?? "" }
 
-pub fn Step.label(step: Step) -> str { thorn.label(step) }
+pub fn Step.label(step: Step) -> str { step_label(step) }
 
 /// Build targets a Target.platform can name.
 pub fn platforms() -> Vec<str> { ["linux-amd64", "linux-arm64", "darwin-arm64"] }
@@ -156,21 +156,21 @@ pub fn open(options: Options) -> Engine needs { Machine } fails { Problem } {
 pub fn Engine.search(engine: Engine, term: str) -> Vec<Listing> needs { Machine } fails { Problem } {
     let run = begin_read(engine)?
     defer { finish(run) }
-    thorn.search(registry_path(run.cfg)?, term)?
+    search_registry(registry_path(run.cfg)?, term)?
 }
 
 pub fn Engine.info(engine: Engine, address: str) -> PackageInfo needs { Machine } fails { Problem } {
     check_packages([address.clone()])?
     let run = begin_read(engine)?
     defer { finish(run) }
-    thorn.info(registry_path(run.cfg)?, address)?
+    package_info(registry_path(run.cfg)?, address)?
 }
 
 pub fn Engine.versions(engine: Engine, name: str) -> Versions needs { Machine } fails { Problem } {
     if !word(name) { fail usage("expected a package name without a version: $name") }
     let run = begin_read(engine)?
     defer { finish(run) }
-    thorn.versions(registry_path(run.cfg)?, name)?
+    list_versions(registry_path(run.cfg)?, name)?
 }
 
 pub fn Engine.refresh(engine: Engine) -> str needs { Machine } fails { Problem } {
@@ -308,7 +308,7 @@ pub fn Engine.rollback(engine: Engine) -> Vec<Change> needs { Machine } fails { 
 pub fn Engine.gc(engine: Engine, apply: bool) -> Vec<str> needs { Machine } fails { Problem } {
     let run = if apply { begin(engine)? } else { begin_read(engine)? }
     defer { finish(run) }
-    thorn.gc(run.cfg, apply)?
+    collect(run.cfg, apply)?
 }
 
 /// Export the full dependency closure, even when a standalone hit exists.
@@ -320,7 +320,7 @@ pub fn Engine.pack(engine: Engine, directory: str, target: Target) -> CacheResul
     let cfg = run.cfg.clone()
     cfg.full = true
     let build = build_resolved(resolve(cfg, target, false)?)?
-    thorn.pack(directory, root_paths(build))?
+    pack_records(directory, root_paths(build))?
 }
 
 pub fn Engine.restore(engine: Engine, location: str, digest: str) -> CacheResult needs { Machine } fails { Problem } {
@@ -328,7 +328,7 @@ pub fn Engine.restore(engine: Engine, location: str, digest: str) -> CacheResult
     if !valid_hash(digest) { fail usage("expected a SHA-256 digest") }
     let run = begin(engine)?
     defer { finish(run) }
-    thorn.restore(run.cfg, location, digest)?
+    restore_records(run.cfg, location, digest)?
 }
 
 pub fn Engine.lock(engine: Engine, target: Target) -> LockResult needs { Machine } fails { Problem } {

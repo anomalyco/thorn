@@ -1,6 +1,6 @@
 namespace thorn;
 
-fn valid_version(s: str) -> bool {
+priv fn valid_version(s: str) -> bool {
     if s.len == 0 || s.len > 160 || s.contains("..") { return false }
     for i in 0..s.len {
         let ch = s.byte(i)
@@ -10,17 +10,17 @@ fn valid_version(s: str) -> bool {
     true
 }
 
-fn named(s: str) -> bool {
+priv fn named(s: str) -> bool {
     let parts = s.split("@")
     word(parts[0]) && (parts.len() == 1 || (parts.len() == 2 && valid_version(parts[1])))
 }
 
-fn numeric(s: str) -> bool {
+priv fn numeric(s: str) -> bool {
     for p in s.split(".") { if (std.text.parse_u64(p) ?? 0xffffffffffffffffu64) == 0xffffffffffffffffu64 { return false } }
     true
 }
 
-fn newer(a: str, b: str) -> bool {
+priv fn newer(a: str, b: str) -> bool {
     let left = a.split(".")
     let right = b.split(".")
     for i in 0..left.len() {
@@ -32,9 +32,9 @@ fn newer(a: str, b: str) -> bool {
     false
 }
 
-struct Release { version: str, recipe: str = "" }
-struct Index { releases: Vec<Release>, aliases: std.json.Value, fixed: bool }
-fn index_data(file: str) -> Index needs { Machine } fails { Problem } {
+priv struct Release { version: str, recipe: str = "" }
+priv struct Index { releases: Vec<Release>, aliases: std.json.Value, fixed: bool }
+priv fn index_data(file: str) -> Index needs { Machine } fails { Problem } {
     let data = json(file)?
     let idx = Index { releases: [], aliases: field(data, "aliases"), fixed: field(data, "fixed") is .Bool { value: true } }
     let vs = field(data, "versions")
@@ -61,7 +61,7 @@ fn index_data(file: str) -> Index needs { Machine } fails { Problem } {
     idx
 }
 
-fn versions(reg: str, name: str) -> Versions needs { Machine } fails { Problem } {
+priv fn list_versions(reg: str, name: str) -> Versions needs { Machine } fails { Problem } {
     if !word(name) || !dir("$reg/$name") { fail fault(.NotFound, "unknown package: $name", "") }
     let file = "$reg/.index/$name.json"
     let lines: Vec<str> = []
@@ -92,7 +92,7 @@ fn versions(reg: str, name: str) -> Versions needs { Machine } fails { Problem }
     Versions { releases: lines, aliases: [], indexed: false }
 }
 
-fn select_version(reg: str, name: str, selector: str) -> Release needs { Machine } fails { Problem } {
+priv fn select_version(reg: str, name: str, selector: str) -> Release needs { Machine } fails { Problem } {
     let file = "$reg/.index/$name.json"
     if !exists(file) {
         if selector != "latest" && selector != "lts" && !numeric(selector) { fail problem("unknown version $name@$selector") }
@@ -125,7 +125,7 @@ fn select_version(reg: str, name: str, selector: str) -> Release needs { Machine
     fail fault(.NotFound, "no stable release for $name@$selector", "try thorn versions $name")
 }
 
-fn route(reg: str, name: str, selector: str) -> std.json.Value needs { Machine } fails { Problem } {
+priv fn route(reg: str, name: str, selector: str) -> std.json.Value needs { Machine } fails { Problem } {
     if !dir("$reg/$name") { fail fault(.NotFound, "unknown package: $name", "check the name or use a Git import") }
     let release = select_version(reg, name, selector)?
     let dir = "$reg/$name"
@@ -164,7 +164,7 @@ fn route(reg: str, name: str, selector: str) -> std.json.Value needs { Machine }
     set(pin, "recipe", text(entry[2..entry.len].clone()))
 }
 
-fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine } fails { Problem } {
+priv fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine } fails { Problem } {
     if !named(address) { fail problem("invalid package name: $address") }
     let parts = address.split("@")
     let name = parts[0]
@@ -228,7 +228,7 @@ fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine } fai
     Module { file: path, version: prop(selection, "version"), request: key }
 }
 
-fn strip_metadata(tree: str) needs { Machine } fails { Problem } {
+priv fn strip_metadata(tree: str) needs { Machine } fails { Problem } {
     for file in ["resolve.js", "package.json", "delegate.json"] {
         if exists("$tree/$file") { remove("$tree/$file")? }
     }

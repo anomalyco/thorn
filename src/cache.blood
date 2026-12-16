@@ -1,18 +1,18 @@
 namespace thorn;
 
 // Bump when the builder namespace or canonical output format changes.
-fn policy() -> str { if std.os.linux() { "thorn:linux-v4" } else { "thorn:darwin-v4" } }
+priv fn policy() -> str { if std.os.linux() { "thorn:linux-v4" } else { "thorn:darwin-v4" } }
 
 @derive(std.Json)
-struct Dependency { id: str, slot: str, digest: str }
+priv struct Dependency { id: str, slot: str, digest: str }
 @derive(std.Json)
-struct Identity { policy: str, action: Action, inputs: Vec<Dependency>, source: str, shell: str }
+priv struct Identity { policy: str, action: Action, inputs: Vec<Dependency>, source: str, shell: str }
 @derive(std.Json)
-struct Record { id: str, blob: str, digest: str, identity: Identity }
+priv struct Record { id: str, blob: str, digest: str, identity: Identity }
 @derive(std.Json)
-struct Cache { version: u64, records: Vec<Record> }
+priv struct Cache { version: u64, records: Vec<Record> }
 
-fn validate_identity(id: str, identity: Identity) fails { Problem } {
+priv fn validate_identity(id: str, identity: Identity) fails { Problem } {
     let a = identity.action
     check(a)?
     if identity.policy != policy() || id != "${sha(std.json.encode(identity))}-${a.name}" {
@@ -25,14 +25,14 @@ fn validate_identity(id: str, identity: Identity) fails { Problem } {
     }
 }
 
-fn load_identity(path: str) -> Identity needs { Machine } fails { Problem } {
+priv fn load_identity(path: str) -> Identity needs { Machine } fails { Problem } {
     let body = read("$path/identity.json")?
     let identity = try { std.json.decode<Identity>(body)? } catch { _ => fail problem("invalid identity: $path") }
     validate_identity(leaf(path), identity)?
     identity
 }
 
-fn verify(path: str) -> str needs { Machine } fails { Problem } {
+priv fn verify(path: str) -> str needs { Machine } fails { Problem } {
     let identity = load_identity(path)?
     if !dir(path) || !dir("$path/files") { fail problem("invalid record: $path") }
     for slot in identity.action.outputs {
@@ -47,7 +47,7 @@ fn verify(path: str) -> str needs { Machine } fails { Problem } {
     got
 }
 
-fn add_record(mut cache: Cache, dir: str, path: str, expected: str) needs { Machine } fails { Problem } {
+priv fn add_record(mut cache: Cache, dir: str, path: str, expected: str) needs { Machine } fails { Problem } {
     let id = leaf(path)
     for r in cache.records {
         if r.id == id {
@@ -72,7 +72,7 @@ fn add_record(mut cache: Cache, dir: str, path: str, expected: str) needs { Mach
     cache.records.push(Record { id, blob, digest: sum, identity })
 }
 
-fn pack(dir: str, outputs: Vec<str>) -> CacheResult needs { Machine } fails { Problem } {
+priv fn pack_records(dir: str, outputs: Vec<str>) -> CacheResult needs { Machine } fails { Problem } {
     mkdir(dir)?
     let cache = Cache { version: 3, records: [] }
     for path in outputs { add_record(mut cache, dir, parent(parent(path)), "")? }
@@ -82,7 +82,7 @@ fn pack(dir: str, outputs: Vec<str>) -> CacheResult needs { Machine } fails { Pr
     CacheResult { digest: sum, total: cache.records.len(), added: cache.records.len() }
 }
 
-fn cache_file(cfg: Config, dir: str, hash: str, ext: str) -> str needs { Machine } fails { Problem } {
+priv fn cache_file(cfg: Config, dir: str, hash: str, ext: str) -> str needs { Machine } fails { Problem } {
     if !valid_hash(hash) { fail problem("expected a SHA-256 digest") }
     let path = "$dir/$hash.$ext"
     if dir.starts_with("https://") {
@@ -94,7 +94,7 @@ fn cache_file(cfg: Config, dir: str, hash: str, ext: str) -> str needs { Machine
     path
 }
 
-fn restore(cfg: Config, dir: str, hash: str) -> CacheResult needs { Machine } fails { Problem } {
+priv fn restore_records(cfg: Config, dir: str, hash: str) -> CacheResult needs { Machine } fails { Problem } {
     let body = read(cache_file(cfg, dir, hash, "json")?)?
     let cache = try { std.json.decode<Cache>(body)? } catch { _ => fail problem("invalid cache index") }
     if cache.version != 3 || cache.records.len() == 0 { fail problem("incompatible cache index") }
@@ -140,7 +140,7 @@ fn restore(cfg: Config, dir: str, hash: str) -> CacheResult needs { Machine } fa
 // Look up each key at most once per session; "" is a miss. A remote entry
 // that fails verification is reported. A standalone lookup that needs other
 // store packages leaves its verified record for the dependency-first build.
-fn global_restore(cfg: Config, dest: str, key: str, identity: Identity, standalone: bool) -> str needs { Machine } fails { Problem } {
+priv fn global_restore(cfg: Config, dest: str, key: str, identity: Identity, standalone: bool) -> str needs { Machine } fails { Problem } {
     let work = "${cfg.tmp}/global-$key"
     let record = "$work/record"
     if exists("$work/miss") { return "" }
@@ -177,7 +177,7 @@ fn global_restore(cfg: Config, dest: str, key: str, identity: Identity, standalo
 
 // Metadata is exactly blob SHA-256 || canonical tree SHA-256 || Ed25519 signature,
 // all lowercase hex. The build key commits to the complete local identity.
-fn fetch_signed(cfg: Config, work: str, key: str, dest: str, identity: Identity, standalone: bool) needs { Machine } fails { Problem } {
+priv fn fetch_signed(cfg: Config, work: str, key: str, dest: str, identity: Identity, standalone: bool) needs { Machine } fails { Problem } {
     let body = read("$work/cache.meta")?
     if body.len != 256 || !valid_hash(body[0..64]) || !valid_hash(body[64..128]) ||
         !valid_hash(body[128..192]) || !valid_hash(body[192..256]) { fail problem("invalid cache metadata") }
@@ -194,7 +194,7 @@ fn fetch_signed(cfg: Config, work: str, key: str, dest: str, identity: Identity,
     import_record("$work/record", dest, blob, identity, body[64..128], standalone)?
 }
 
-fn import_record(record: str, dest: str, blob: str, identity: Identity, expected: str, standalone: bool) needs { Machine } fails { Problem } {
+priv fn import_record(record: str, dest: str, blob: str, identity: Identity, expected: str, standalone: bool) needs { Machine } fails { Problem } {
     unpack(blob, "$record/files", .Plain)?
     let sum = materialize(record, parent(dest), identity.action.outputs, if standalone { leaf(dest) } else { "" })?
     if sum != expected { fail problem("cache verification failed: ${leaf(dest)}") }

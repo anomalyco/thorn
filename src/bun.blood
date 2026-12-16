@@ -1,9 +1,9 @@
 namespace thorn;
 
 @derive(std.Json)
-struct BunPackage { name: str, version: str, cache: str, digest: str }
+priv struct BunPackage { name: str, version: str, cache: str, digest: str }
 
-fn npm_digest(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn npm_digest(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
     let bytes = std.bytes.Bytes.new()
@@ -21,7 +21,7 @@ fn npm_digest(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
 
 // Treat the resolver output as untrusted. Only npm tarballs with a complete
 // SHA-512 integrity hash can cross the sandbox boundary.
-fn bun_package(cfg: Config, pkg: BunPackage, base: str) needs { Machine } fails { Problem } {
+priv fn bun_package(cfg: Config, pkg: BunPackage, base: str) needs { Machine } fails { Problem } {
     let parts = pkg.name.split("/")
     let scoped = parts.len() == 2 && parts[0].starts_with("@") && valid_version(parts[0][1..parts[0].len])
     let name = parts[parts.len()-1]
@@ -47,7 +47,7 @@ fn bun_package(cfg: Config, pkg: BunPackage, base: str) needs { Machine } fails 
     unpack(blob, "$base/${pkg.name}@${pkg.cache}@@@1", .Strip)?
 }
 
-fn vendor_bun(cfg: Config, a: Action, work: str, refs: Vec<str>) needs { Machine } fails { Problem } {
+priv fn vendor_bun(cfg: Config, a: Action, work: str, refs: Vec<str>) needs { Machine } fails { Problem } {
     let lock = "$work/src/bun.lock"
     let cache = "$work/src/.thorn-bun"
     if kind(lock) != std.sys.FileKind.File || exists(cache) { fail problem("expected bun.lock and no .thorn-bun directory") }

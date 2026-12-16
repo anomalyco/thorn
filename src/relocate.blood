@@ -3,21 +3,21 @@ namespace thorn;
 // Only this namespace is visible in the builder. Never mount the store itself.
 // A long, valid directory name reserves room for binary references. Keep
 // common interpreter paths below Linux's 255-byte shebang limit.
-fn store_prefix() -> str { "/thorn/store/${std.text.repeat("_", 131)}" }
+priv fn store_prefix() -> str { "/thorn/store/${std.text.repeat("_", 131)}" }
 
-fn builder_path(ref: str) -> str {
+priv fn builder_path(ref: str) -> str {
     if !std.os.linux() { return ref.clone() }
     let id = leaf(parent(parent(ref)))
     "${store_prefix()}/$id/files/${leaf(ref)}"
 }
 
-fn canonical(path: str) -> str needs { std.sys.Fs } {
+priv fn canonical(path: str) -> str needs { std.sys.Fs } {
     if dir("$path/portable") { "$path/portable" } else { "$path/files" }
 }
 
 // Scan large binaries in bounded chunks. Overlap the reads so a reference
 // crossing a chunk boundary cannot be missed.
-fn has_reference(path: str, needle: [u8]) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn has_reference(path: str, needle: [u8]) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
     let buf = std.bytes.Bytes.new()
@@ -33,7 +33,7 @@ fn has_reference(path: str, needle: [u8]) -> bool needs { std.sys.Fs } fails { s
 }
 
 // A relative link that climbs out of the output tree refers to another package.
-fn escapes(rel: str, target: str) -> bool {
+priv fn escapes(rel: str, target: str) -> bool {
     if target.starts_with("/") { return false }
     let depth = rel.split("/").len() - 1
     for part in target.split("/") {
@@ -47,7 +47,7 @@ fn escapes(rel: str, target: str) -> bool {
 
 // Collect paths, not contents: most packages need no second tree. Never follow
 // output links, including when replacing a link to a different package.
-fn scan_tree(base: str, rel: str, mut paths: Vec<str>, mut external: bool) needs { Machine } fails { Problem } {
+priv fn scan_tree(base: str, rel: str, mut paths: Vec<str>, mut external: bool) needs { Machine } fails { Problem } {
     let prefix = "${store_prefix()}/"
     let needle = std.bytes.of_str(prefix)
     for name in names("$base/$rel")? {
@@ -72,7 +72,7 @@ fn scan_tree(base: str, rel: str, mut paths: Vec<str>, mut external: bool) needs
 
 // Darwin builds see host paths, which the relocator can't rewrite.
 // Return the first file or link under rel that mentions needle.
-fn host_reference(base: str, rel: str, needle: str) -> str needs { Machine } fails { Problem } {
+priv fn host_reference(base: str, rel: str, needle: str) -> str needs { Machine } fails { Problem } {
     let bytes = std.bytes.of_str(needle)
     for name in names("$base/$rel")? {
         let child = "$rel/$name"
@@ -96,7 +96,7 @@ fn host_reference(base: str, rel: str, needle: str) -> str needs { Machine } fai
 // paths. Preserve all byte offsets, lengths and terminators: padding belongs
 // between path components, not after the filename. Never truncate a prefix.
 // Return whether every reference points into the package named own.
-fn relocate_file(path: str, prefix: str, target: str, own: str) -> bool needs { Machine } fails { Problem } {
+priv fn relocate_file(path: str, prefix: str, target: str, own: str) -> bool needs { Machine } fails { Problem } {
     let data = std.sys.Fs.read(path) ?? fail problem("cannot read $path")
     let n = data.len()
     let alone = own != ""
@@ -145,7 +145,7 @@ fn relocate_file(path: str, prefix: str, target: str, own: str) -> bool needs { 
 }
 
 // Mark the record standalone when it is named and needs no other store package.
-fn materialize(record: str, store: str, outputs: Vec<str>, standalone: str) -> str needs { Machine } fails { Problem } {
+priv fn materialize(record: str, store: str, outputs: Vec<str>, standalone: str) -> str needs { Machine } fails { Problem } {
     let files = "$record/files"
     if !dir(files) || names(files)?.len() != outputs.len() { fail problem("invalid output tree") }
     let paths: Vec<str> = []
@@ -183,7 +183,7 @@ fn materialize(record: str, store: str, outputs: Vec<str>, standalone: str) -> s
     sum
 }
 
-fn runtime_stamp(store: str, sum: str, runtime: str) -> str {
+priv fn runtime_stamp(store: str, sum: str, runtime: str) -> str {
     let parts: Vec<str> = [store.clone(), sum.clone(), runtime.clone()]
     sha(std.json.encode(parts))
 }

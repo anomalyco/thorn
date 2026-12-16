@@ -2,7 +2,7 @@ namespace thorn;
 
 // The registry's digests are lookup hints, not proof. Reconstruct every build
 // key locally, including transitive inputs. Only the signed root is installed.
-fn predicted(s: Step, prior: Vec<Built>, shell: str) -> Option<Identity> {
+priv fn predicted(s: Step, prior: Vec<Built>, shell: str) -> Option<Identity> {
     let a = s.action
     if a.source.local != "" || a.source.git != "" { return .None }
     let inputs: Vec<Dependency> = []
@@ -20,7 +20,7 @@ fn predicted(s: Step, prior: Vec<Built>, shell: str) -> Option<Identity> {
 // For a warm launch only, reconstruct the root key from local input receipts.
 // Linux materialization creates a portable tree whenever it sees a store
 // reference. Without one, only the root's bytes are needed at runtime.
-fn local_launch(cfg: Config, p: Plan, mut built: Vec<Built>) -> bool needs { Machine } fails { Problem } {
+priv fn local_launch(cfg: Config, p: Plan, mut built: Vec<Built>) -> bool needs { Machine } fails { Problem } {
     if !std.os.linux() || p.roots.len() != 1 { return false }
     let root = p.roots[0]
     if root >= p.steps.len() || p.steps[root].inputs.len() == 0 { return false }
@@ -49,7 +49,7 @@ fn local_launch(cfg: Config, p: Plan, mut built: Vec<Built>) -> bool needs { Mac
     false
 }
 
-fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) needs { Machine } fails { Problem } {
+priv fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) needs { Machine } fails { Problem } {
     let file = "${cfg.registry}/cache.json"
     if !std.os.linux() || cfg.full || cfg.options.github_repo != "" || !exists(file) { return }
     let hints = json(file) ?? { return }

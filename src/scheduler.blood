@@ -1,10 +1,10 @@
 namespace thorn;
 
-fn run_step(cfg: Config, modules: Vec<str>, p: Plan, built: Vec<Built>, i: u64) -> Built needs { Machine } fails { Problem } {
+priv fn run_step(cfg: Config, modules: Vec<str>, p: Plan, built: Vec<Built>, i: u64) -> Built needs { Machine } fails { Problem } {
     try { build_step(cfg, modules, p.steps[i], built, i)? } catch {
         err => {
             let failed = err.clone()
-            failed.step = label(p.steps[i])
+            failed.step = step_label(p.steps[i])
             fail failed
         },
     }
@@ -12,7 +12,7 @@ fn run_step(cfg: Config, modules: Vec<str>, p: Plan, built: Vec<Built>, i: u64) 
 
 // Workers record their progress for the parent, so a host's Events layer
 // only ever runs in the host process.
-layer Spool: Events needs { Runtime } {
+priv layer Spool: Events needs { Runtime } {
     fn emit(update: Progress) {
         let path = Sys.spool() ?? { return }
         try {
@@ -24,7 +24,7 @@ layer Spool: Events needs { Runtime } {
     }
 }
 
-fn replay(path: str) needs { Machine } fails { Problem } {
+priv fn replay(path: str) needs { Machine } fails { Problem } {
     if !exists(path) { return }
     for line in read(path)?.split("\n") {
         if line == "" { continue }
@@ -32,7 +32,7 @@ fn replay(path: str) needs { Machine } fails { Problem } {
     }
 }
 
-fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machine } fails { Problem } {
+priv fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machine } fails { Problem } {
     let jobs = cfg.options.jobs
     // Workers fork without exec: only single-threaded hosts may ask for more
     // than one job, and Darwin system libraries don't support it at all.
@@ -113,7 +113,7 @@ fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machi
                 fail std.json.decode<Problem>(err) ?? problem("invalid worker error")
             }
             if !exists("${cfg.tmp}/built-$i") {
-                fail Problem { step: label(p.steps[i]), message: Sys.error() ?? "build worker failed" }
+                fail Problem { step: step_label(p.steps[i]), message: Sys.error() ?? "build worker failed" }
             }
             let data = read("${cfg.tmp}/built-$i")?
             built[i] = try { std.json.decode<Built>(data)? } catch { _ => fail problem("invalid worker result") }

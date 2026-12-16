@@ -1,16 +1,16 @@
 namespace thorn;
 
-fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
-fn kind(path: str) -> std.sys.FileKind needs { std.sys.Fs } {
+priv fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+priv fn kind(path: str) -> std.sys.FileKind needs { std.sys.Fs } {
     try { std.sys.Fs.stat(path)?.kind } catch { _ => std.sys.FileKind.Other }
 }
 
-fn dir(path: str) -> bool needs { std.sys.Fs } { kind(path) == std.sys.FileKind.Dir }
-fn mkdir(path: str) needs { std.sys.Fs } fails { Problem } {
+priv fn dir(path: str) -> bool needs { std.sys.Fs } { kind(path) == std.sys.FileKind.Dir }
+priv fn mkdir(path: str) needs { std.sys.Fs } fails { Problem } {
     try { std.sys.Fs.make_dir_all(path)? } catch { _ => fail problem("cannot create $path") }
 }
 
-fn move_to(from: str, to: str) needs { Machine } fails { Problem } {
+priv fn move_to(from: str, to: str) needs { Machine } fails { Problem } {
     // Moving a sealed directory across parents also changes its '..' entry.
     let sealed = dir(from) && ((try { std.sys.Fs.stat(from)?.mode } catch { _ => 0u16 }) & 128u16) == 0u16
     if sealed { let _ = try casket.CopySys.chmod(c(from)?, 493u32) }
@@ -18,7 +18,7 @@ fn move_to(from: str, to: str) needs { Machine } fails { Problem } {
     if sealed { let _ = try casket.CopySys.chmod(c(to)?, 365u32) }
 }
 
-fn names(path: str) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+priv fn names(path: str) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
     let files = try { std.sys.Fs.list(path)? } catch { _ => fail problem("cannot list $path") }
     let out: Vec<str> = []
     for e in files { out.push(e.name.clone()) }
@@ -26,23 +26,23 @@ fn names(path: str) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
     out
 }
 
-fn absolute(path: str) -> str needs { Machine } fails { Problem } {
+priv fn absolute(path: str) -> str needs { Machine } fails { Problem } {
     Sys.resolve(c(path)?) ?? fail problem("missing path: $path")
 }
 
-fn leaf(path: str) -> str {
+priv fn leaf(path: str) -> str {
     let parts = path.split("/")
     parts[parts.len()-1].clone()
 }
 
-fn remove(path: str) needs { Machine } fails { Problem } { ok(Sys.remove(c(path)?))? }
-fn clean(path: str) needs { Machine } {
+priv fn remove(path: str) needs { Machine } fails { Problem } { ok(Sys.remove(c(path)?))? }
+priv fn clean(path: str) needs { Machine } {
     try { remove(path)? } catch { Problem { message, .. } => notice(.Warning, path, message) }
 }
 
 // Rename out of place first so a crash never leaves a partial entry under its
 // real name. The run directory is removed later or swept by the next writer.
-fn discard(cfg: Config, path: str) needs { Machine } fails { Problem } {
+priv fn discard(cfg: Config, path: str) needs { Machine } fails { Problem } {
     let trash = "${cfg.tmp}/trash-${casket.Native.random()}"
     move_to(path, trash)?
     clean(trash)
@@ -50,28 +50,28 @@ fn discard(cfg: Config, path: str) needs { Machine } fails { Problem } {
 
 // Flush a complete entry before renaming it into place. A lost rename is a
 // miss; a published entry with lost contents would not be.
-fn publish(from: str, to: str) needs { Machine } fails { Problem } {
+priv fn publish(from: str, to: str) needs { Machine } fails { Problem } {
     ok(Sys.sync(c(from)?))?
     move_to(from, to)?
 }
 
-fn copy(src: str, dst: str) needs { Machine } fails { Problem } { ok(Sys.copy(c(src)?, c(dst)?))? }
-fn seal(path: str) needs { Machine } fails { Problem } { ok(Sys.seal(c(path)?))? }
-fn link_to(src: str, dst: str) needs { Machine } fails { Problem } { ok(Sys.link(c(src)?, c(dst)?))? }
-fn file_hash(path: str) -> str needs { Machine } fails { Problem } {
+priv fn copy(src: str, dst: str) needs { Machine } fails { Problem } { ok(Sys.copy(c(src)?, c(dst)?))? }
+priv fn seal(path: str) needs { Machine } fails { Problem } { ok(Sys.seal(c(path)?))? }
+priv fn link_to(src: str, dst: str) needs { Machine } fails { Problem } { ok(Sys.link(c(src)?, c(dst)?))? }
+priv fn file_hash(path: str) -> str needs { Machine } fails { Problem } {
     Sys.sha(c(path)?) ?? fail problem(Sys.error() ?? "hash failed")
 }
 
 // Plain keeps archive paths, Strip drops the single top-level directory, Under
 // keeps only one directory and Debian folds a .deb's data archive.
-pub enum Layout { Plain, Strip, Under { dir: str }, Debian }
+priv enum Layout { Plain, Strip, Under { dir: str }, Debian }
 
 // The recipe archive prefix: "deb", "*" or "" select a layout, anything else a directory.
-fn archive_layout(prefix: str) -> Layout {
+priv fn archive_layout(prefix: str) -> Layout {
     if prefix == "deb" { Layout.Debian } else if prefix == "*" { Layout.Strip } else if prefix == "" { Layout.Plain } else { Layout.Under { dir: prefix.clone() } }
 }
 
-fn unpack(path: str, dst: str, layout: Layout) needs { Machine } fails { Problem } {
+priv fn unpack(path: str, dst: str, layout: Layout) needs { Machine } fails { Problem } {
     mkdir(dst)?
     let rc = match layout {
         Layout.Plain => Sys.unpack(c(path)?, c(dst)?, 0, c""),
@@ -82,12 +82,12 @@ fn unpack(path: str, dst: str, layout: Layout) needs { Machine } fails { Problem
     ok(rc)?
 }
 
-fn unpack_runtime(dst: str) needs { Machine } fails { Problem } {
+priv fn unpack_runtime(dst: str) needs { Machine } fails { Problem } {
     mkdir(dst)?
     ok(Sys.unpack_runtime(c(dst)?))?
 }
 
-fn temp(home: str) -> str needs { Machine } fails { Problem } {
+priv fn temp(home: str) -> str needs { Machine } fails { Problem } {
     let path = "$home/tmp/run-${casket.Native.random()}-${casket.Native.random()}"
     try { std.sys.Fs.create_dir_mode(path, 448u32)? } catch { _ => fail problem("cannot create $path") }
     path
@@ -95,13 +95,13 @@ fn temp(home: str) -> str needs { Machine } fails { Problem } {
 
 // Only a process holding the exclusive store lock may call this: every run
 // directory left behind belongs to a process that has exited.
-fn sweep(home: str) needs { Machine } fails { Problem } {
+priv fn sweep(home: str) needs { Machine } fails { Problem } {
     for name in names("$home/tmp")? {
         if name.starts_with("run-") { clean("$home/tmp/$name") }
     }
 }
 
-fn runtime(home: str, tmp: str) -> str needs { Machine } fails { Problem } {
+priv fn runtime(home: str, tmp: str) -> str needs { Machine } fails { Problem } {
     let path = "$home/runtime/${Sys.assets() ?? ""}"
     if !dir(path) {
         mkdir("$home/runtime")?
@@ -113,12 +113,12 @@ fn runtime(home: str, tmp: str) -> str needs { Machine } fails { Problem } {
     path
 }
 
-fn object() -> std.json.Value { std.json.object().finish() }
-fn field(obj: std.json.Value, key: str) -> std.json.Value { obj.get(key) ?? std.json.Value.Null }
-fn string(v: std.json.Value) -> str { if v is .Str { value } { return value.clone() }; "" }
-fn prop(obj: std.json.Value, key: str) -> str { string(field(obj, key)) }
-fn text(s: str) -> std.json.Value { std.json.Value.Str { value: s.clone() } }
-fn set(obj: std.json.Value, key: str, v: std.json.Value) -> std.json.Value {
+priv fn object() -> std.json.Value { std.json.object().finish() }
+priv fn field(obj: std.json.Value, key: str) -> std.json.Value { obj.get(key) ?? std.json.Value.Null }
+priv fn string(v: std.json.Value) -> str { if v is .Str { value } { return value.clone() }; "" }
+priv fn prop(obj: std.json.Value, key: str) -> str { string(field(obj, key)) }
+priv fn text(s: str) -> std.json.Value { std.json.Value.Str { value: s.clone() } }
+priv fn set(obj: std.json.Value, key: str, v: std.json.Value) -> std.json.Value {
     let b = std.json.object()
     if obj is .Object { keys, values } {
         for i in 0..keys.len() { if keys.get(i) != key { b.add(keys.get(i), values.get(i)) } }
@@ -127,14 +127,14 @@ fn set(obj: std.json.Value, key: str, v: std.json.Value) -> std.json.Value {
     b.finish()
 }
 
-fn json(path: str) -> std.json.Value needs { std.sys.Fs } fails { Problem } {
+priv fn json(path: str) -> std.json.Value needs { std.sys.Fs } fails { Problem } {
     let s = read(path)?
     try { std.json.decode<std.json.Value>(s)? } catch { _ => fail problem("invalid JSON: $path") }
 }
 
 // $tmp/lock is the project's lock as read. Writers carry forward each entry they read
 // into $tmp/next, so the new lock holds exactly what this resolution used.
-fn pin(cfg: Config, section: str, key: str) -> std.json.Value needs { std.sys.Fs } fails { Problem } {
+priv fn pin(cfg: Config, section: str, key: str) -> std.json.Value needs { std.sys.Fs } fails { Problem } {
     if !(cfg.pins is .Read) {
         let current = field(field(json("${cfg.tmp}/next")?, section), key)
         if !(current is .Null) { return current }
@@ -144,14 +144,14 @@ fn pin(cfg: Config, section: str, key: str) -> std.json.Value needs { std.sys.Fs
     old
 }
 
-fn record(cfg: Config, section: str, key: str, value: std.json.Value) needs { std.sys.Fs } fails { Problem } {
+priv fn record(cfg: Config, section: str, key: str, value: std.json.Value) needs { std.sys.Fs } fails { Problem } {
     let lock = "${cfg.tmp}/next"
     let old = json(lock)?
     write(lock, std.json.encode(set(old, section, set(field(old, section), key, value))))?
 }
 
 /// Pins are scoped by the module that requested them: the project, a Git tree or a registry bundle.
-fn module_scope(cfg: Config, path: str) -> str {
+priv fn module_scope(cfg: Config, path: str) -> str {
     let git = "${cfg.home}/git/"
     if path.starts_with(git) { return path[git.len..path.len].clone().split("/")[0].clone() }
     let recipes = "${cfg.home}/recipes/"
@@ -159,32 +159,32 @@ fn module_scope(cfg: Config, path: str) -> str {
     "root"
 }
 
-fn updating(cfg: Config, address: str) -> bool needs { std.sys.Fs } fails { Problem } {
+priv fn updating(cfg: Config, address: str) -> bool needs { std.sys.Fs } fails { Problem } {
     if !(cfg.pins is .Update) { return false }
     if cfg.only != "" && cfg.only != address && cfg.only != address.split("@")[0] { return false }
     write("${cfg.tmp}/updated", "")?
     true
 }
 
-fn read(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+priv fn read(path: str) -> str needs { std.sys.Fs } fails { Problem } {
     try { std.sys.Fs.read_text(path)? } catch { _ => fail problem("cannot read $path") }
 }
 
-fn write(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
+priv fn write(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
     try { std.sys.Fs.write(path, std.bytes.of_str(text))? } catch { _ => fail problem("cannot write $path") }
 }
 
-fn parent(path: str) -> str {
+priv fn parent(path: str) -> str {
     let end: u64 = 0
     for i in 0..path.len { if path.byte(i) == '/' { end = i } }
     if end == 0 { return "." }
     path[0..end].clone()
 }
 
-fn sha(text: str) -> str { std.enc.hex_32(std.crypto.sha256(text)) }
+priv fn sha(text: str) -> str { std.enc.hex_32(std.crypto.sha256(text)) }
 
 // The public keys are pinned separately for cache and release signatures.
-fn signed_by(pin: str, message: str, signature: [u8]) -> bool {
+priv fn signed_by(pin: str, message: str, signature: [u8]) -> bool {
     let key: [u8; 32] = [0u8; 32]
     let size = std.enc.hex_decode(pin, mut key) ?? { return false }
     size == 32 && std.crypto.ed25519_verify_bytes(key, message, signature) is .Valid

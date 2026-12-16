@@ -1,14 +1,14 @@
 namespace thorn;
 
-copy enum ProfileEdit { Install, Sync, Uninstall, Rollback }
+priv copy enum ProfileEdit { Install, Sync, Uninstall, Rollback }
 
-fn owned(bin: str, base: str, cmd: str) -> bool needs { std.sys.Fs } {
+priv fn owned(bin: str, base: str, cmd: str) -> bool needs { std.sys.Fs } {
     (std.sys.Fs.read_link("$bin/$cmd") ?? "") == "$base/bin/$cmd"
 }
 
 /// Build the replacement profile privately. Only links pointing into our profile are ours.
 /// The exchange commits all packages at once, including across version switches.
-fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec<str>) -> Vec<Change> needs { Machine } fails { Problem } {
+priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec<str>) -> Vec<Change> needs { Machine } fails { Problem } {
     let base = "${cfg.home}/profile"
     let stage = "${cfg.tmp}/profile"
     let bin = cfg.options.bin

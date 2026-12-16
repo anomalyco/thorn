@@ -1,7 +1,7 @@
 namespace thorn;
 
 /// Only registry update follows HEAD. Readers consume one verified local snapshot.
-fn registry_path(cfg: Config) -> str needs { Machine } fails { Problem } {
+priv fn registry_path(cfg: Config) -> str needs { Machine } fails { Problem } {
     if cfg.options.registry != "" { return cfg.options.registry.clone() }
     let home = cfg.home
     let root = cfg.root
@@ -15,7 +15,7 @@ fn registry_path(cfg: Config) -> str needs { Machine } fails { Problem } {
     tree
 }
 
-fn registry_revision(cfg: Config) -> Option<str> needs { Machine } fails { Problem } {
+priv fn registry_revision(cfg: Config) -> Option<str> needs { Machine } fails { Problem } {
     let reg = cfg.registry
     if reg == "${cfg.root}/registry" && exists("$reg/.revision") { return .Some { value: read("$reg/.revision")?.trim() } }
     if reg == "${cfg.home}/registry/tree" { return .Some { value: read("$reg/.revision")? } }
@@ -23,7 +23,7 @@ fn registry_revision(cfg: Config) -> Option<str> needs { Machine } fails { Probl
     .None
 }
 
-fn registry_source(cfg: Config) -> str needs { Machine } fails { Problem } {
+priv fn registry_source(cfg: Config) -> str needs { Machine } fails { Problem } {
     let url = mirror(cfg, cfg.options.registry_url)
     if url.starts_with("/") { return "file://$url" }
     if !url.starts_with("file:///") && !url.starts_with("https://") {
@@ -33,7 +33,7 @@ fn registry_source(cfg: Config) -> str needs { Machine } fails { Problem } {
 }
 
 /// Replay a pinned recipe from a checkout or previously downloaded Git objects.
-fn registry_export(cfg: Config, revision: str, name: str, tree: str) needs { Machine } fails { Problem } {
+priv fn registry_export(cfg: Config, revision: str, name: str, tree: str) needs { Machine } fails { Problem } {
     if !commit_id(revision) { fail problem("invalid registry revision") }
     let local = exists("${cfg.registry}/.git")
     let repo = if local { cfg.registry.clone() } else { registry_source(cfg)? }
@@ -42,12 +42,12 @@ fn registry_export(cfg: Config, revision: str, name: str, tree: str) needs { Mac
 }
 
 /// Mirror build.sh's runtime allowlist. Never follow a link out of the Git export.
-fn registry_file(src: str, dst: str) needs { Machine } fails { Problem } {
+priv fn registry_file(src: str, dst: str) needs { Machine } fails { Problem } {
     if absolute(src)? != src || kind(src) != std.sys.FileKind.File { fail problem("invalid registry file: $src") }
     copy(src, dst)?
 }
 
-fn registry_snapshot(src: str, tree: str) needs { Machine } fails { Problem } {
+priv fn registry_snapshot(src: str, tree: str) needs { Machine } fails { Problem } {
     mkdir("$tree/.index")?
     if exists("$src/cache.json") { registry_file("$src/cache.json", "$tree/cache.json")? }
     if !dir("$src/.index") || absolute("$src/.index")? != "$src/.index" {
@@ -90,7 +90,7 @@ fn registry_snapshot(src: str, tree: str) needs { Machine } fails { Problem } {
     if count == 0 { fail problem("empty registry index") }
 }
 
-fn registry_update(cfg: Config) -> str needs { Machine } fails { Problem } {
+priv fn registry_update(cfg: Config) -> str needs { Machine } fails { Problem } {
     if cfg.options.registry != "" { fail fault(.Usage, "the registry is a local checkout", "update it directly") }
     let home = cfg.home
     let root = cfg.root
