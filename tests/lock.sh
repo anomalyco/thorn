@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# thorn.lock covers every supported platform, holds only what the project uses and diffs stably.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .cache
+testdir=$(mktemp -d "$PWD/.cache/lock.XXXXXXXX")
+trap 'chmod -R u+w "$testdir"; rm -rf "$testdir"' EXIT
+export THORN_HOME="$testdir/home" THORN_REGISTRY="$testdir/registry" THORN_OFFLINE=1
+cli=$PWD/bin/thorn
+mkdir -p "$THORN_HOME/sources" "$THORN_REGISTRY"/{probe,other,dep,linuxonly,sneaky} "$testdir/project"
+# Seed source_pin's cache so per-platform archives resolve without a network.
+seed() {
+  local key
+  key=$(printf '["%s",""]' "$1" | sha256sum | cut -d' ' -f1)
+  printf '%s' "$(printf '%s' "$1" | sha256sum | cut -d' ' -f1)" > "$THORN_HOME/sources/$key.pin"
+}
+for name in probe other; do
+  for platform in linux darwin; do seed "https://example.invalid/$name-$platform.tar.gz"; done
+  cat > "$THORN_REGISTRY/$name/default.js" <<JS
+const dep = thorn.import("dep")
+export default thorn.build({
+  name: "$name", version: thorn.version, tools: [dep],
+  source: "https://example.invalid/$name-" + (thorn.platform === "linux-amd64" ? "linux" : "darwin") + ".tar.gz",
+  script: "true",
+})
+JS
+done
+cat > "$THORN_REGISTRY/dep/default.js" <<'JS'
+export default thorn.build({ name: "dep", script: "true" })
+JS
+cat > "$THORN_REGISTRY/linuxonly/default.js" <<'JS'
+if (thorn.platform !== "linux-amd64") throw new Error("linux only")
+export default thorn.build({ name: "linuxonly", script: "true" })
+JS
+cat > "$THORN_REGISTRY/sneaky/default.js" <<JS
+const repo = thorn.import("file://$testdir/repo.git")
+export default repo
+JS
+cd "$testdir/project"
+cat > project.js <<'JS'
+const probe = thorn.import("probe@1")
+const other = thorn.import("other")
+export default [probe, other]
+JS
+"$cli" lock
+for name in probe other; do
+  for platform in linux darwin; do
+    jq -e --arg url "https://example.invalid/$name-$platform.tar.gz" '.sources[$url]' thorn.lock >/dev/null
+  done
+done
+# Registry recipes pin their own imports apart from the project's.
+jq -e '.version == 1 and (.packages | has("root:dep") | not) and
+  ([.packages | keys[] | select(startswith("registry:") and endswith(":dep"))] | length) == 2' thorn.lock >/dev/null
+for section in imports packages sources; do
+  jq -e --arg s "$section" '(.[$s] // {}) | keys_unsorted == keys' thorn.lock >/dev/null
+done
+# A lock written on one platform replays on the other without the source cache.
+for platform in linux-amd64 darwin-arm64; do
+  THORN_HOME="$testdir/clean" "$cli" plan --platform "$platform" >/dev/null
+done
+# Locks from before registry scopes pinned registry imports as root and still replay.
+cp thorn.lock saved
+jq '.packages |= (with_entries(select(.key | startswith("registry:") | not)) + {"root:dep": (to_entries | map(select(.key | endswith(":dep"))) | .[0].value)})' saved > thorn.lock
+"$cli" plan >/dev/null
+cp saved thorn.lock
+# Import order does not reorder the lock.
+cat > project.js <<'JS'
+const other = thorn.import("other")
+const probe = thorn.import("probe@1")
+export default [probe, other]
+JS
+"$cli" lock
+cmp saved thorn.lock
+# Removed and changed imports leave no stale entries behind.
+cat > project.js <<'JS'
+const probe = thorn.import("probe@2")
+export default [probe]
+JS
+"$cli" lock
+jq -e '(.packages | has("root:probe@1") or has("root:other") | not) and .packages["root:probe@2"] and
+  (.sources | keys) == ["https://example.invalid/probe-darwin.tar.gz","https://example.invalid/probe-linux.tar.gz"]' thorn.lock >/dev/null
+# A recipe that rejects a platform still locks the others.
+cat > project.js <<'JS'
+const tool = thorn.import("linuxonly")
+export default [tool]
+JS
+"$cli" lock 2>error
+grep -q 'does not cover darwin-arm64' error
+jq -e '.packages["root:linuxonly"]' thorn.lock >/dev/null
+# A registry recipe may not pull in a local repository.
+cat > project.js <<'JS'
+const s = thorn.import("sneaky")
+export default s
+JS
+if "$cli" lock 2>error; then exit 1; fi
+grep -q 'transitive local git repository not allowed' error
+# Malformed and future locks name the project's lock file.
+cp saved thorn.lock
+sed -i 's/"version": *1/"version": 2/' thorn.lock
+if "$cli" plan 2>error; then exit 1; fi
+grep -q "unsupported lock version in $testdir/project/thorn.lock" error
+echo broken > thorn.lock
+if "$cli" plan 2>error; then exit 1; fi
+grep -q "invalid JSON in $testdir/project/thorn.lock" error
+echo 'lock passed'

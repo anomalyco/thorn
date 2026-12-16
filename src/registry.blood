@@ -38,7 +38,7 @@ fn registry_export(cfg: Config, revision: str, name: str, tree: str) needs { Mac
     let local = exists("${cfg.registry}/.git")
     let repo = if local { cfg.registry.clone() } else { registry_source(cfg)? }
     let db = if local { "" } else { "${cfg.home}/git/${sha(repo)}.git" }
-    let _ = Sys.git(c(repo)?, c(revision)?, c(db)?, c(tree)?, c(name)?, c("${cfg.root}/ca.pem")?, if cfg.options.offline { 1 } else { 0 }) ?? fail problem("missing registry revision $revision")
+    let _ = Sys.git(c(repo)?, c(revision)?, c(db)?, c(tree)?, c(name)?, c("${cfg.root}/ca.pem")?, if cfg.options.offline { 1 } else { 0 }) ?? fail problem(Sys.error() ?? "missing registry revision $revision")
 }
 
 /// Mirror build.sh's runtime allowlist. Never follow a link out of the Git export.

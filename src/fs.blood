@@ -132,19 +132,30 @@ fn json(path: str) -> std.json.Value needs { std.sys.Fs } fails { Problem } {
     try { std.json.decode<std.json.Value>(s)? } catch { _ => fail problem("invalid JSON: $path") }
 }
 
+// $tmp/lock is the project's lock as read. Writers carry forward each entry they read
+// into $tmp/next, so the new lock holds exactly what this resolution used.
 fn pin(cfg: Config, section: str, key: str) -> std.json.Value needs { std.sys.Fs } fails { Problem } {
-    field(field(json("${cfg.tmp}/lock")?, section), key)
+    if !(cfg.pins is .Read) {
+        let current = field(field(json("${cfg.tmp}/next")?, section), key)
+        if !(current is .Null) { return current }
+    }
+    let old = field(field(json("${cfg.tmp}/lock")?, section), key)
+    if !(old is .Null) && !(cfg.pins is .Read) { record(cfg, section, key, old)? }
+    old
 }
 
 fn record(cfg: Config, section: str, key: str, value: std.json.Value) needs { std.sys.Fs } fails { Problem } {
-    let lock = "${cfg.tmp}/lock"
+    let lock = "${cfg.tmp}/next"
     let old = json(lock)?
     write(lock, std.json.encode(set(old, section, set(field(old, section), key, value))))?
 }
 
+/// Pins are scoped by the module that requested them: the project, a Git tree or a registry bundle.
 fn module_scope(cfg: Config, path: str) -> str {
-    let prefix = "${cfg.home}/git/"
-    if path.starts_with(prefix) { let parts = path[prefix.len..path.len].clone().split("/"); return parts[0].clone() }
+    let git = "${cfg.home}/git/"
+    if path.starts_with(git) { return path[git.len..path.len].clone().split("/")[0].clone() }
+    let recipes = "${cfg.home}/recipes/"
+    if path.starts_with(recipes) { return "registry:${path[recipes.len..path.len].clone().split("/")[0]}" }
     "root"
 }
 

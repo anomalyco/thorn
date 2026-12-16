@@ -10,6 +10,9 @@ struct Resolution {
     resolved: std.json.Value
     lock: str
     previous: str
+    entry: str
+    code: str
+    root: u64
 }
 
 fn resolve(config: Config, target: Target, require_lock: bool) -> Resolution needs { Machine } fails { Problem } {
@@ -46,42 +49,83 @@ fn resolve(config: Config, target: Target, require_lock: bool) -> Resolution nee
     cfg.locked = exists(lock)
     if require_lock && !cfg.locked { fail fault(.Unlocked, "missing thorn.lock", "run thorn lock first") }
     let previous = if cfg.locked { read(lock)? } else { "" }
-    write("$tmp/lock", if cfg.locked { previous.clone() } else { "{\"version\":1,\"imports\":{}}" })?
+    write("$tmp/lock", std.json.encode(if cfg.locked { lock_data(lock, previous)? } else { object() }))?
+    write("$tmp/next", "{}")?
     notify(.Resolve, if cfg.transient { std.text.join(packages," ") } else { leaf(entry) })
     let graph = Graph { keys: [], names: [], active: [], code: read("${cfg.root}/prelude.js")? }
     let root = load(mut graph, cfg, Module { file: entry.clone() })?
-    graph.code.push("\nreturn JSON.stringify(finish($root, ${std.json.encode(cfg.platform)}));")
+    let modules = graph.names
+    let data = evaluate(cfg, entry, graph.code, root, modules)?
+    Resolution {
+        cfg, modules: modules.clone(), plan: Plan { steps: data.steps, roots: data.roots }, resolved: data.resolved,
+        lock, previous, entry, code: graph.code.clone(), root,
+    }
+}
+
+fn evaluate(cfg: Config, entry: str, code: str, root: u64, modules: Vec<str>) -> Evaluation needs { Machine } fails { Problem } {
     let spec = ps.run_spec_default()
     spec.purpose = ps.Purpose.Plan
     spec.mode = ps.Mode.Plan { no_clock: "no clock in recipes", no_random: "no randomness in recipes" }
     spec.limits.timeout_ms = .Some(5000u64)
+    let script = "$code\nreturn JSON.stringify(finish($root, ${std.json.encode(cfg.platform)}));"
     let outcome = provide { ps.NoHost, ps.InternalSecrets } {
-        ps.run_pure(spec, ps.Script { name: entry.clone(), code: graph.code.clone() })
+        ps.run_pure(spec, ps.Script { name: entry.clone(), code: script })
     }
     let plan = match outcome.result {
         .Done(value) => ps.Value.text(value) ?? "",
         .Failed(error) => fail problem("$entry: ${error.message}"),
     }
-    let modules = graph.names
     let data = try { std.json.decode<Evaluation>(plan)? } catch {
         std.json.Bad { at, field, .. } => fail problem("invalid plan: $field at byte $at"),
     }
-    let p = Plan { steps: data.steps, roots: data.roots }
-    for i in 0..p.steps.len() {
-        let s = p.steps[i].clone()
+    for i in 0..data.steps.len() {
+        let s = data.steps[i].clone()
         if s.module >= modules.len() { fail problem("unknown recipe module") }
         let src = s.action.source
         if src.url != "" && src.sha256 == "" {
-            p.steps[i].action.source.sha256 = source_pin(cfg, src.url, s.checksums)?
+            data.steps[i].action.source.sha256 = source_pin(cfg, src.url, s.checksums)?
         }
-        check(p.steps[i].action)?
+        check(data.steps[i].action)?
         if src.git != "" && !(cfg.pins is .Read) {
             let _ = git_module(cfg, modules[s.module], src.git, "source", false)?
         }
     }
-    Resolution { cfg, modules: modules.clone(), plan: p, resolved: data.resolved, lock, previous }
+    data
 }
 
+fn lock_data(path: str, text: str) -> std.json.Value fails { Problem } {
+    let data = std.json.decode<std.json.Value>(text) ?? fail problem("invalid JSON in $path; fix it or delete it and run thorn lock")
+    let version = if field(data, "version") is .Number { value } { value.text.clone() } else { "" }
+    if version != "1" { fail problem("unsupported lock version in $path; expected 1") }
+    for section in ["imports", "packages", "sources"] {
+        let v = field(data, section)
+        if !(v is .Null) && !(v is .Object { .. }) { fail problem("invalid $section in $path") }
+    }
+    data
+}
+
+fn sorted(obj: std.json.Value) -> std.json.Value {
+    let keys: Vec<str> = []
+    if obj is .Object { keys: names, .. } { for i in 0..names.len() { keys.push(names.get(i).clone()) } }
+    keys.sort_by_key(|s: str| -> str { s.clone() })
+    let b = std.json.object()
+    for key in keys { b.add(key, field(obj, key)) }
+    b.finish()
+}
+
+fn lock_body(data: std.json.Value) -> std.json.Value {
+    let b = std.json.object()
+    b.add("version", std.json.Value.Number { value: std.json.Number { text: "1" } })
+    b.add("imports", sorted(field(data, "imports")))
+    for section in ["packages", "sources"] {
+        let v = sorted(field(data, section))
+        if v is .Object { keys, .. } { if keys.len() > 0 { b.add(section, v) } }
+    }
+    b.finish()
+}
+
+/// Imports link statically, but sources are chosen per platform. Pin every supported
+/// platform a recipe accepts, and keep only the entries this resolution used.
 fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> LockResult needs { Machine } fails { Problem } {
     let run = begin(engine)?
     defer { finish(run) }
@@ -90,34 +134,56 @@ fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> LockResu
     cfg.only = only.clone()
     let r = resolve(cfg, target, false)?
     if only != "" && !exists("${cfg.tmp}/updated") { fail fault(.NotFound, "no import matched $only", "check the address in your project file") }
-    if r.resolved is .Object { keys, values } {
-        for j in 0..keys.len() {
-            let name = keys.get(j)
-            let old = pin(cfg, "packages", name)?
-            record(cfg, "packages", name, set(old, "version", values.get(j)))?
+    let resolved: Vec<std.json.Value> = [r.resolved]
+    for platform in ["linux-amd64", "darwin-arm64"] {
+        if platform == r.cfg.platform { continue }
+        let other = r.cfg.clone()
+        other.platform = platform.clone()
+        let data = try { evaluate(other, r.entry, r.code, r.root, r.modules)? } catch {
+            Problem { message, .. } => {
+                notice(.Warning, platform, "thorn.lock does not cover $platform: $message")
+                Evaluation { steps: [], roots: [], resolved: object() }
+            }
+        }
+        resolved.push(data.resolved)
+    }
+    for versions in resolved {
+        if versions is .Object { keys, values } {
+            for j in 0..keys.len() {
+                let name = keys.get(j)
+                let old = pin(cfg, "packages", name)?
+                record(cfg, "packages", name, set(old, "version", values.get(j)))?
+            }
         }
     }
-    let next = "${r.lock}.${casket.Native.random()}"
-    let current = json("${cfg.tmp}/lock")?
+    let current = lock_body(json("${cfg.tmp}/next")?)
+    let old = lock_body(json("${cfg.tmp}/lock")?)
     let body = std.json.encode(current)
-    let formatted = std.json.format_pretty(body) ?? body.clone()
-    write(next, "$formatted\n")?
+    let next = "${r.lock}.${casket.Native.random()}"
+    write(next, "${std.json.format_pretty(body) ?? body.clone()}\n")?
     move_to(next, r.lock)?
-    let old = std.json.decode<std.json.Value>(r.previous) ?? object()
+    let before = field(old, "packages")
+    let after = field(current, "packages")
     let changes: Vec<Change> = []
-    if field(current, "packages") is .Object { keys, values } {
+    if after is .Object { keys, values } {
         for i in 0..keys.len() {
             let key = keys.get(i)
             if !key.starts_with("root:") { continue }
-            let before = prop(field(field(old, "packages"), key), "version")
-            let after = prop(values.get(i), "version")
-            if after != "" && before != after {
-                changes.push(Change { name: key[5..key.len].clone(), previous: before, current: after })
+            let was = prop(field(before, key), "version")
+            let now = prop(values.get(i), "version")
+            if now != "" && was != now { changes.push(Change { name: key[5..key.len].clone(), previous: was, current: now }) }
+        }
+    }
+    if before is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let key = keys.get(i)
+            if key.starts_with("root:") && field(after, key) is .Null {
+                changes.push(Change { name: key[5..key.len].clone(), previous: prop(values.get(i), "version"), current: "" })
             }
         }
     }
     LockResult {
         path: r.lock.clone(), created: r.previous == "", versions: changes,
-        changed: r.previous == "" || std.json.encode(old) != std.json.encode(current),
+        changed: r.previous == "" || std.json.encode(old) != body,
     }
 }

@@ -34,6 +34,7 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
     if known is .Null && !refresh && !source && owner != "root" && kind(upstream) == std.sys.FileKind.File {
         known = field(field(json(upstream)?, "imports"), "root:$address")
     }
+    if known is .Null && owner.starts_with("registry:") && cfg.pins is .Read { known = pin(cfg, "imports", "root:$address")? }
     if known is .Null && cfg.pins is .Read && !cfg.transient && kind_name != "delegate" {
         fail fault(.Unlocked, "unlocked import $address", "run thorn lock")
     }
@@ -58,13 +59,12 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
     let db = "$base/$id.git"
     let private = cfg.options.github_repo
     let scoped = kind_name == "delegate" && private != "" && repo == "https://github.com/$private" && commit_id(ref)
-    // Only reuse a commit-to-tree association we recorded after exporting it.
-    // A lockfile alone cannot establish that a tree belongs to this commit.
+    // The commit-to-tree index only saves an export. It is a cache, never a trust anchor:
+    // the tree is digested again and must match the lock's pin when there is one.
     let index = "$base/$id-$ref.tree"
     if cfg.pins is .Read && !refresh && !scoped && commit_id(ref) && exists(index) {
-        let record = read(index)?
-        let tree = record.split(" ")[0].clone()
-        if valid_hash(tree) && record == "$tree ${sha("$id:$ref:$tree")}" && dir("$base/$tree") {
+        let tree = read(index)?
+        if valid_hash(tree) && dir("$base/$tree") {
             if want != "" && want != tree { fail problem("tree mismatch for $address") }
             if digest("$base/$tree")? == tree { return git_entry("$base/$tree", entry, address, source)? }
             notice(.Warning, address, "exporting again: damaged module tree $tree")
@@ -99,7 +99,7 @@ fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: bool)
         record(cfg, "imports", key, data)?
     }
     if !scoped {
-        write("$tmp.tree", "$tree ${sha("$id:$rev:$tree")}")?
+        write("$tmp.tree", tree)?
         move_to("$tmp.tree", "$base/$id-$rev.tree")?
     }
     git_entry(root, entry, address, source)?

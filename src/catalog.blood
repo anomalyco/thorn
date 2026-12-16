@@ -52,7 +52,7 @@ fn index_data(file: str) -> Index needs { Machine } fails { Problem } {
             let target = string(values.get(i))
             let found = false
             for r in idx.releases {
-                if r.version == keys.get(i) { fail problem("alias masks release: $target") }
+                if r.version == keys.get(i) { fail problem("alias masks release: ${keys.get(i)}") }
                 if r.version == target { found = true }
             }
             if !found || !valid_version(keys.get(i)) { fail problem("invalid version alias in $file") }
@@ -177,6 +177,8 @@ fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine } fai
     if selection is .Null && owner != "root" && !refresh && kind(upstream) == std.sys.FileKind.File {
         selection = field(field(json(upstream)?, "packages"), "root:$address")
     }
+    // Locks written before registry recipes had their own scope pinned their imports as root.
+    if selection is .Null && owner.starts_with("registry:") && cfg.pins is .Read { selection = pin(cfg, "packages", "root:$address")? }
     if selection is .Null {
         if cfg.locked && !cfg.transient && cfg.pins is .Read { fail fault(.Unlocked, "unlocked package $address", "run thorn lock") }
         selection = route(cfg.registry, name, selector)?
