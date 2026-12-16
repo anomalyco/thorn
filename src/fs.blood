@@ -98,9 +98,12 @@ fn record(cfg: Config, section: str, key: str, value: std.json.Value) needs { st
     write(lock, std.json.encode(set(old, section, set(field(old, section), key, value))))?
 }
 
+/// Pins are scoped by the module that requested them: the project, a Git tree or a registry bundle.
 fn module_scope(cfg: Config, path: str) -> str {
-    let prefix = "${cfg.home}/git/"
-    if path.starts_with(prefix) { let parts = path[prefix.len..path.len].clone().split("/"); return parts[0].clone() }
+    let git = "${cfg.home}/git/"
+    if path.starts_with(git) { return path[git.len..path.len].clone().split("/")[0].clone() }
+    let recipes = "${cfg.home}/recipes/"
+    if path.starts_with(recipes) { return "registry:${path[recipes.len..path.len].clone().split("/")[0]}" }
     "root"
 }
 
