@@ -357,6 +357,8 @@ On Linux, Make builds itself with the upstream bootstrap script, and Go builds f
 
 [Blood](src) links the modules, evaluates them through PsychoScript and schedules Casket actions. The CLI, resolver, store, cache and user profiles are written in Blood. [Native bindings](native) handle filesystem operations, HTTPS, Git and archive codecs. Building requires a private Blood 0.0.2 compiler with its standard store, Clang/LLD, CMake, Ninja, Git, bsdtar, GNU tar, curl and a sibling `thorn-packages` checkout with generated indexes. The public release contains the resulting executable, not the compiler.
 
+PsychoScript resolves its pinned regex package at build time. Keep a sibling `blood-private` checkout, set `BLOOD_REPO` to a local checkout, or give Git read access to fetch the pinned revision. Running Thorn requires no repository access for this dependency.
+
 ```sh
 ./build.sh
 ./smoke.sh

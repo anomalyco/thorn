@@ -23,7 +23,8 @@ checkout() {
   git -C "$local_repo" archive "$pin" "$@"
 }
 prepare() {
-  checkout psychoscript b0457eb710dd5cb78836fdbbce3c3bd837646437 "${PSYCHOSCRIPT_REPO:-../psychoscript}" blood/psychoscript blood/pkg/regex | tar xf - --strip-components=1
+  checkout psychoscript 792cf61ad96db5a7bfc3074b80e8f5ce043b7b0d "${PSYCHOSCRIPT_REPO:-../psychoscript}" blood/psychoscript | tar xf - --strip-components=1
+  ./psychoscript/deps.sh
   mkdir -p pkg/casket
   checkout casket 2dc1267975c26dcd78a2da62bdadfa6eb940063d ../casket lib | tar xf - -C pkg/casket --strip-components=1
   "$blood" load .
