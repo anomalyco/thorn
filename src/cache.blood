@@ -1,7 +1,7 @@
 namespace thorn;
 
 // Bump when the builder namespace or canonical output format changes.
-fn policy() -> str { if std.os.linux() { "thorn:linux-v3" } else { "thorn:darwin-v3" } }
+fn policy() -> str { if std.os.linux() { "thorn:linux-v4" } else { "thorn:darwin-v4" } }
 
 @derive(std.Json)
 struct Dependency { id: str, slot: str, digest: str }

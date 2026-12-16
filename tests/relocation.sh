@@ -10,6 +10,20 @@ export THORN_OFFLINE=1 HOME=$tmp
 unset THORN_REGISTRY
 mkdir -p "$tmp/project/src"
 echo portable > "$tmp/project/src/data"
+# Give the sandbox a real ELF with room for its output path. No toolchain
+# download or compiler mount is needed, and the consumer runs it on the host.
+cc -x c -o "$tmp/project/src/probe" - <<'C'
+#include <stdio.h>
+static char path[512] = "THORN_PROBE_FILENAME";
+int main(void) {
+    FILE *fp = fopen(path, "r");
+    if (!fp) return 1;
+    int ch;
+    while ((ch = fgetc(fp)) != EOF) putchar(ch);
+    return fclose(fp);
+}
+C
+LC_ALL=C grep -abo THORN_PROBE_FILENAME "$tmp/project/src/probe" | cut -d: -f1 > "$tmp/project/src/offset"
 cat > "$tmp/project/package.js" <<'JS'
 const dep = thorn.build({
   name: "dep", source: "./src", outputs: ["out", "dev"],
@@ -18,6 +32,10 @@ const dep = thorn.build({
     cp data "$out/data"
     ln -s "$out/data" "$dev/link"
     mkdir "$out/bin"
+    cp probe "$out/bin/probe"
+    printf '%s/data\\000' "$out" | dd of="$out/bin/probe" bs=1 seek="$(cat offset)" conv=notrunc
+    printf '#!%s/bin/probe\\n' "$out" > "$out/bin/via-shebang"
+    chmod +x "$out/bin/via-shebang"
     printf '#!/bin/sh\\ncat "%s/data"\\n' "$out" > "$out/bin/read-data"
     chmod +x "$out/bin/read-data"
   `,
@@ -37,6 +55,7 @@ export default thorn.build({
     echo local > "$out/value"
     printf '%65532s%s' '' "$ROOT" > "$out/boundary"
     ln -s "$LINK" "$out/link"
+    ln -s "$ROOT/bin/via-shebang" "$out/bin/check-elf"
   `,
 })
 JS
@@ -46,6 +65,7 @@ export THORN_HOME=$tmp/a
 first=$("$thorn" build "$entry")
 pin=$("$thorn" pack "$cache" "$entry")
 [[ $("$first/bin/show") == $'local\nportable' ]]
+[[ $("$first/bin/check-elf") == portable ]]
 if grep -F "$tmp" "$cache/$pin.json"; then exit 1; fi
 cp -R "$tmp/project" "$tmp/other"
 entry=$tmp/other/package.js
@@ -64,6 +84,13 @@ third=$("$thorn" build "$entry" 2>"$tmp/log")
 [[ $(cat "$third/boundary") == *"$THORN_HOME/store/"*-dep/files/out ]]
 [[ $("$thorn" run "$entry" -- show) == $'local\nportable' ]]
 [[ $("$thorn" pack "$cache" "$entry") == "$pin" ]]
+[[ $("$third/bin/check-elf") == portable ]]
+# Reject an oversized prefix rather than truncating a filename or changing
+# ELF offsets. No partial output may be published.
+long=$tmp/$(printf '%0150d' 0)
+if THORN_HOME=$long "$thorn" restore "$cache" "$pin" 2>"$tmp/error"; then exit 1; fi
+grep -q 'store path too long for binary relocation' "$tmp/error"
+[[ -z $(ls -A "$long/store") ]]
 echo changed > "$tmp/other/src/data"
 changed=$("$thorn" build "$entry")
 [[ $third != "$changed" && $(cat "$changed/link") == changed ]]

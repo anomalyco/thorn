@@ -1,7 +1,9 @@
 namespace thorn;
 
 // Only this namespace is visible in the builder. Never mount the store itself.
-fn store_prefix() -> str { "/thorn/store" }
+// A long, valid directory name reserves room for binary references. Keep
+// common interpreter paths below Linux's 255-byte shebang limit.
+fn store_prefix() -> str { "/thorn/store/${std.text.repeat("_", 131)}" }
 
 fn builder_path(ref: str) -> str {
     let id = leaf(parent(parent(ref)))
@@ -53,6 +55,44 @@ fn scan_tree(base: str, rel: str, mut paths: Vec<str>) needs { Machine } fails {
     }
 }
 
+// ELF string tables, ar members and CPython marshal strings contain literal
+// paths. Preserve all byte offsets, lengths and terminators: padding belongs
+// between path components, not after the filename. Never truncate a prefix.
+fn relocate_file(path: str, prefix: str, target: str) needs { Machine } fails { Problem } {
+    let data = std.sys.Fs.read(path) ?? fail problem("cannot read $path")
+    let n = data.len()
+    if std.bytes.find_byte(data.view_of(), 0, n, 0u8) == n {
+        let body = std.text.from_utf8_slice(data.view_of()) ?? fail problem("non-relocatable binary store reference: $path")
+        let relocated = body.replace(prefix, target)
+        if relocated.starts_with("#!") && relocated.split("\n")[0].len > 255 {
+            fail problem("relocated interpreter line too long: $path")
+        }
+        write(path, relocated)?
+        return
+    }
+    let elf = n >= 64 && data[0] == 127u8 && data[1] == 'E' && data[2] == 'L' && data[3] == 'F'
+    let archive = n >= 8 && std.text.from_utf8_lossy(data.view_of()[0..8]) == "!<arch>\n"
+    let pyc = n >= 16 && path.ends_with(".pyc") && data[2] == 13u8 && data[3] == 10u8
+    if !elf && !archive && !pyc { fail problem("non-relocatable binary store reference: $path") }
+    if target.len > prefix.len { fail problem("store path too long for binary relocation (max ${prefix.len-1} bytes): $path") }
+    if pyc {
+        // The marshal tag can promise ASCII, even for long filenames.
+        for i in 0..target.len {
+            if target.byte(i) >= 128u8 { fail problem("Python bytecode requires an ASCII store path: $path") }
+        }
+    }
+    let padded = "$target${std.text.repeat("/", prefix.len-target.len)}"
+    let needle = std.bytes.of_str(prefix)
+    let offset: u64 = 0
+    while offset < n {
+        let at = std.bytes.find(data.view_of(), offset, n, needle.view_of())
+        if at == n { break }
+        for i in 0..prefix.len { data[at+i] = padded.byte(i) }
+        offset = at + prefix.len
+    }
+    try { std.sys.Fs.write(path, data)? } catch { _ => fail problem("cannot relocate $path") }
+}
+
 fn materialize(record: str, store: str, outputs: Vec<str>) -> str needs { Machine } fails { Problem } {
     let files = "$record/files"
     if !dir(files) || names(files)?.len() != outputs.len() { fail problem("invalid output tree") }
@@ -78,13 +118,7 @@ fn materialize(record: str, store: str, outputs: Vec<str>) -> str needs { Machin
             remove(path)?
             link_to(target.replace(prefix, "$store/"), path)?
         } else {
-            let body = std.sys.Fs.read_text(path) ?? fail problem("non-relocatable binary store reference: $rel")
-            if body.contains("\x00") { fail problem("non-relocatable binary store reference: $rel") }
-            let relocated = body.replace(prefix, "$store/")
-            if relocated.starts_with("#!") && relocated.split("\n")[0].len > 255 {
-                fail problem("relocated interpreter line too long: $rel")
-            }
-            write(path, relocated)?
+            relocate_file(path, prefix, "$store/")?
         }
     }
     seal(files)?
