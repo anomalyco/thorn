@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# An offline Git mirror changes independently of the executable and project locks.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d "$PWD/.cache/registry.XXXXXXXX")
+trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
+cli=$PWD/bin/thorn
+export THORN_HOME=$tmp/home THORN_OFFLINE=1
+unset THORN_REGISTRY THORN_REGISTRY_URL
+repo=$tmp/mirror
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$repo.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/anomalyco/thorn-packages.git
+git init -qb main "$repo"
+cd "$repo"
+commit() { git add -A; git -c user.name=test -c user.email=test@example.invalid commit -qm "$1"; }
+reject() {
+  if "$cli" "$@" >"$tmp/log" 2>&1; then echo "unexpected success: $*" >&2; exit 1; fi
+  [[ -s $tmp/log ]]
+}
+mkdir probe .index
+echo 'throw new Error("maintainer only")' > probe/resolve.js
+echo 'throw new Error("do not execute")' > index.mjs
+echo '{"description":"Registry fixture"}' > probe/package.json
+echo 'export default thorn.build({name:"probe",version:thorn.version,script:"echo original"})' > probe/default.js
+echo '{"versions":["1.0.0"]}' > .index/probe.json
+commit original
+rev=$(git rev-parse HEAD)
+
+"$cli" versions node > "$tmp/embedded"
+[[ -s $tmp/embedded ]]
+reject registry
+reject registry update extra
+reject versions probe
+"$cli" registry update | grep -F "$rev"
+[[ $("$cli" versions probe) == 1.0.0 ]]
+[[ ! -e $THORN_HOME/registry/tree/probe/resolve.js && ! -e $THORN_HOME/registry/tree/index.mjs ]]
+cmp probe/package.json "$THORN_HOME/registry/tree/probe/package.json"
+cat > "$tmp/project.js" <<'JS'
+const probe = thorn.import("probe")
+export default thorn.compose({info:probe.path("info")})
+JS
+"$cli" lock "$tmp/project.js"
+grep -Fq "$rev" "$tmp/thorn.lock"
+
+echo '{"versions":["2.0.0"],"aliases":{"lts":"2.0.0"}}' > .index/probe.json
+sed -i s/original/new/ probe/default.js
+commit second
+echo '{"versions":["3.0.0"]}' > .index/probe.json
+[[ $("$cli" versions probe) == 1.0.0 ]]
+export THORN_REGISTRY_URL=$repo GIT_CONFIG_COUNT=0
+"$cli" registry update
+current=$'2.0.0\nlts -> 2.0.0'
+[[ $("$cli" versions probe) == "$current" ]]
+"$cli" plan probe@lts | jq -e '.steps[0] | .version=="2.0.0" and .action.script=="echo new"' >/dev/null
+# Reconstruct the old recipe after eviction using the locked commit.
+mv "$THORN_HOME/recipes" "$tmp/evicted"
+"$cli" plan "$tmp/project.js" | jq -e '.steps[0] | .version=="1.0.0" and .action.script=="echo original"' >/dev/null
+[[ $(THORN_REGISTRY=$repo "$cli" versions probe) == 3.0.0 ]]
+THORN_REGISTRY=$repo reject registry update
+
+for bad in '{' '{"versions":[]}' '{"versions":["1","1"]}' '{"versions":["1"],"aliases":{"lts":"2"}}' \
+  '{"versions":[{"version":"1","recipe":"./resolve.js"}]}'; do
+  echo "$bad" > .index/probe.json
+  commit invalid
+  reject registry update
+  [[ $("$cli" versions probe) == "$current" ]]
+done
+rm .index/probe.json
+commit incomplete
+reject registry update
+mkdir -p .index
+echo '{"versions":["4.0.0"]}' > "$tmp/outside"
+ln -s "$tmp/outside" .index/probe.json
+commit symlink
+reject registry update
+THORN_REGISTRY_URL=https://example.invalid/registry.git reject registry update
+grep -q offline "$tmp/log"
+[[ $("$cli" versions probe) == "$current" ]]
+
+# A modified snapshot must fail closed; an explicit refresh repairs it.
+index=$THORN_HOME/registry/tree/.index/probe.json
+chmod u+w "$index"
+echo '{"versions":["9.9.9"]}' > "$index"
+reject versions probe
+grep -q digest "$tmp/log"
+rm .index/probe.json
+echo '{"versions":["3.0.0"]}' > .index/probe.json
+commit repaired
+"$cli" registry update
+[[ $("$cli" versions probe) == 3.0.0 ]]
