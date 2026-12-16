@@ -28,9 +28,11 @@ layer Spool: Events needs { Runtime } {
     fn emit(update: Progress) {
         let path = Sys.spool() ?? { return }
         try {
-            let prior = if exists(path) { read(path)? } else { "" }
-            write(path, "$prior${std.json.encode(update)}\n")?
-        } catch { _ => () }
+            let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Append)?
+            let line = "${std.json.encode(update)}\n"
+            try { std.sys.Fs.write_all(fd, std.bytes.of_str(line))? } catch { std.sys.IoError { .. } => () }
+            std.sys.close_quiet(move fd)
+        } catch { std.sys.IoError { .. } => () }
     }
 }
 
