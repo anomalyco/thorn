@@ -36,8 +36,10 @@ rm .local/bin/other
 "$cli" install probe other@2.0.0
 [[ $(probe) == 2.0.0 && $(other) == 2.0.0 && ! -L .local/bin/old ]]
 [[ $(cat thorn.lock) == broken ]]
+# A link left by a process killed before its profile exchange is swept later.
+ln -s "$THORN_HOME/profile/bin/ghost" .local/bin/ghost
 "$cli" uninstall probe
-[[ ! -L .local/bin/probe && $(other) == 2.0.0 ]]
+[[ ! -L .local/bin/probe && ! -L .local/bin/ghost && $(other) == 2.0.0 ]]
 rm .local/bin/other
 echo replaced > .local/bin/other
 "$cli" uninstall other

@@ -72,10 +72,12 @@ fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec<str>
             added.push(cmd.clone())
         }
     }
+    ok(Sys.sync(c(stage)?))?
     ok(Sys.exchange(c(stage)?, c(base)?))?
     committed = true
-    for cmd in names("$stage/bin")? {
-        if !exists("$base/bin/$cmd") && owned(bin, base, cmd) { remove("$bin/$cmd")? }
+    // Also catch links left by a process killed before its exchange.
+    for cmd in names(bin)? {
+        if owned(bin, base, cmd) && !exists("$base/bin/$cmd") { remove("$bin/$cmd")? }
     }
     let changes: Vec<Change> = []
     for name in seen {
