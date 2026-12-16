@@ -35,7 +35,7 @@ jq -e 'all(.records[];
 # Only publish requested outputs. A dependency can be requested explicitly.
 for name in "${packages[@]}"; do
   id=$(jq -er --arg name "$name" '[.records[] | select(.identity.action.name == $name)] | select(length == 1) | .[0].id' "$file")
-  node "$base/publish.mjs" "$stage/pack" "$index" "$id" "$config/cache-v1.pem"
+  node "$base/publish.mjs" "$stage/pack" "$index" "$id" "$config/cache-v1.pem" "$THORN_REGISTRY"
 done
 jq -s '.[0] + (.[1].records | map({key:.id,value:.digest}) | from_entries)' \
   "$THORN_REGISTRY/cache.json" "$file" | jq -S . > "$stage/hints"

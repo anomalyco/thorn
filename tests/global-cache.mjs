@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { createHash, generateKeyPairSync, sign } from "node:crypto"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import test from "node:test"
 import { serve } from "../cache/worker.mjs"
 
@@ -43,4 +45,35 @@ test("only signed, exact-key, immutable cache writes; metadata and archive round
   assert.equal(await (await call(`${id}.tar.zst`)).text(), body)
   assert.equal((await call(`${id}.tar.zst`, { method: "DELETE" })).status, 405)
   assert.equal((await call("index.json")).status, 404)
+})
+
+test("the publisher signs only public registry recipes with pinned sources", t => {
+  const dir = mkdtempSync(".cache/publish-")
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const sha = data => createHash("sha256").update(data).digest("hex")
+  for (const name of ["bloodhound", "private"]) mkdirSync(`${dir}/registry/${name}`, { recursive: true })
+  writeFileSync(`${dir}/registry/bloodhound/package.json`, "{}")
+  writeFileSync(`${dir}/registry/private/package.json`, "{}")
+  writeFileSync(`${dir}/registry/private/delegate.json`, "{}")
+  writeFileSync(`${dir}/key.pem`, generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }))
+  const publish = (name, source) => {
+    const identity = { policy: "thorn:linux-v4", action: { name, archives: [], source }, inputs: [], source: "", shell: "" }
+    const id = `${sha(JSON.stringify(identity))}-${name}`
+    const body = JSON.stringify({ version: 3, records: [{ id, blob: "b".repeat(64), digest: "c".repeat(64), identity }] })
+    writeFileSync(`${dir}/${sha(body)}.json`, body)
+    writeFileSync(`${dir}/${"b".repeat(64)}.tar.zst`, "")
+    const run = spawnSync(process.execPath, ["cache/publish.mjs", dir, sha(body), id, `${dir}/key.pem`, `${dir}/registry`])
+    return run.stderr.toString()
+  }
+  const pinned = { url: "https://example.org/a.tar.gz", sha256: "d".repeat(64), local: "", git: "" }
+  assert.match(publish("bloodhound", pinned), /blob digest mismatch/)
+  assert.match(publish("bloodhound", { url: "", sha256: "", local: "", git: "" }), /blob digest mismatch/)
+  for (const [name, source] of [
+    ["private", pinned],
+    ["missing", pinned],
+    ["bloodhound", { ...pinned, sha256: "" }],
+    ["bloodhound", { ...pinned, url: "http://example.org/a.tar.gz" }],
+    ["bloodhound", { ...pinned, git: "https://github.com/a/b" }],
+    ["bloodhound", { ...pinned, local: "/src" }],
+  ]) assert.match(publish(name, source), /potentially private/)
 })
