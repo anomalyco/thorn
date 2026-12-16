@@ -132,7 +132,7 @@ fn restore(home: str, tmp: str, root: str, dir: str, hash: str) needs { Machine 
 // Metadata is exactly blob SHA-256 || canonical tree SHA-256 || Ed25519 signature,
 // all lowercase hex. The build key commits to the complete local identity.
 fn global_restore(cfg: Config, work: str, dest: str, key: str, identity: Identity, standalone: bool) -> str needs { Machine } fails { Problem } {
-    let base = "https://anoma.ly/labs/thorn-cache/v1/$key"
+    let base = "https://anoma.ly/thorn-cache/v1/$key"
     let ca = "${cfg.root}/ca.pem"
     let meta = "$work/cache.meta"
     ok(Sys.cache_get(c("$base.meta")?, c(meta)?, c(ca)?, 256))?

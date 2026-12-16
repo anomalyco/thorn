@@ -25,7 +25,7 @@ test("only signed, exact-key, immutable cache writes; metadata and archive round
       return item
     },
   }
-  const call = (path, init) => serve(new Request(`https://example.org/labs/thorn-cache/v1/${path}`, init), bucket, key)
+  const call = (path, init) => serve(new Request(`https://example.org/thorn-cache/v1/${path}`, init), bucket, key)
   const put = (value, target = id) => call(`${target}.tar.zst`, {
     method: "PUT", body, headers: { "X-Thorn-Meta": value, "Content-Length": "4" },
   })
@@ -35,6 +35,9 @@ test("only signed, exact-key, immutable cache writes; metadata and archive round
   assert.equal((await put(meta.slice(0, 64) + "1" + meta.slice(65))).status, 403)
   assert.equal((await put(meta)).status, 201)
   assert.equal((await put(meta)).status, 409)
+  const old = `https://example.org/labs/thorn-cache/v1/${id}`
+  assert.equal(await (await serve(new Request(old + ".meta"), bucket, key)).text(), meta)
+  assert.equal((await serve(new Request(old + ".tar.zst", { method: "PUT" }), bucket, key)).status, 405)
   assert.equal(await (await call(`${id}.meta`)).text(), meta)
   assert.equal(await (await call(`${id}.tar.zst`)).text(), body)
   assert.equal((await call(`${id}.tar.zst`, { method: "DELETE" })).status, 405)

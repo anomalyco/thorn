@@ -1,6 +1,6 @@
 # Global binary cache
 
-On a local miss Thorn requests `https://anoma.ly/labs/thorn-cache/v1/<build-key>.meta`.
+On a local miss Thorn requests `https://anoma.ly/thorn-cache/v1/<build-key>.meta`.
 Only registry builds with registry-only dependencies qualify. Local/Git sources,
 delegated recipes and direct archive extraction skip lookup; selecting a private
 GitHub repo disables it entirely. `THORN_CACHE=0` skips global lookup,
@@ -45,8 +45,8 @@ Run `node --test tests/global-cache.mjs`; the live smoke test uses
 
 Run from `cache/` with the [native R2 Thermite CLI](https://github.com/anomalyco/thermite/pull/1)
 and a Cloudflare identity for the Anomaly account (`CLOUDFLARE_API_TOKEN`).
-The production stack manages the Worker, the route and the private R2 bucket.
-All three have deletion protection. The production stage stores encrypted state
+The production stack protects the Worker, both routes and the private R2 bucket.
+The old path is read-only for v0.3.0. The production stage stores encrypted state
 directly through Cloudflare's R2 REST API in the private `thermite-state`
 bucket. The indefinite lock rule on `thermite-v1/` prevents concurrent
 writers from overwriting a revision. Keep this rule enabled. The artifact

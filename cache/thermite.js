@@ -2,8 +2,6 @@ if (thermite.stage !== "production") throw new Error("use --stage production")
 
 const cf = thermite.plugin("github.com/anomalyco/thermite/plugins/cloudflare@cdf23f6282a770307c2e441a2bddd00e19e9dbf6", { accountId: "15d29c8639fd3733b1b5486a2acfd968" })
 const zone = cf.zones.getZone({ name: "anoma.ly" })
-const pattern = "anoma.ly/labs/thorn-cache/*"
-const route = cf.workers.findRoutes({ zoneId: zone.id }).find(r => r.pattern === pattern)
 
 const bucket = cf.r2.Bucket("artifacts", {
   name: "thorn-global-cache-v1",
@@ -16,8 +14,15 @@ const worker = cf.workers.Script("cache", {
   bindings: { CACHE: { type: "r2_bucket", bucketName: bucket.name } },
 }, { adopt: "thorn-global-cache", protect: true })
 
+cf.workers.Route("public", {
+  zoneId: zone.id,
+  pattern: "anoma.ly/thorn-cache/*",
+  script: worker.name,
+}, { protect: true })
+
+// Read-only compatibility for v0.3.0.
 cf.workers.Route("cache", {
   zoneId: zone.id,
-  pattern,
+  pattern: "anoma.ly/labs/thorn-cache/*",
   script: worker.name,
-}, { adopt: `${zone.id}/${route.id}`, protect: true })
+}, { protect: true })
