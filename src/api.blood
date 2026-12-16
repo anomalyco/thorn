@@ -98,6 +98,16 @@ priv fn notice(phase: Phase, subject: str, message: str) needs { Events } {
     Events.emit(Progress { phase, subject: subject.clone(), message: message.clone() })
 }
 pub fn version() -> str needs { Sys } { Sys.version() ?? "" }
+
+// Only to say why an operation stalls; the blocking lock still decides.
+priv fn contended(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.ReadWriteCreate)?
+        let busy = try { std.sys.Fs.lock(fd, std.os.FlockMode.ExclusiveNonBlocking)?; false } catch { std.sys.IoError { .. } => true }
+        std.sys.close_quiet(move fd)
+        busy
+    } catch { std.sys.IoError { .. } => false }
+}
 pub fn Step.label(step: Step) -> str { thorn.label(step) }
 
 /// Build targets a Target.platform can name.
@@ -110,9 +120,6 @@ pub fn host_platform() -> str needs { std.sys.Env } fails { Problem } {
     if std.os.macos() && arch is .Some { value: .Aarch64 } { return "darwin-arm64" }
     fail problem("unsupported host: Thorn runs on linux-amd64 and darwin-arm64")
 }
-
-/// Accepts names like node or node@25, never a path.
-pub fn package_name(s: str) -> bool { named(s) }
 
 priv fn github_name(s: str, repository: bool) -> bool {
     if s.len == 0 || s.len > 100 || s.byte(0) == '.' { return false }

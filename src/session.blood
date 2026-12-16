@@ -29,6 +29,7 @@ struct Session { fd: i32, cfg: Config }
 fn begin(engine: Engine) -> Session needs { Machine } fails { Problem } {
     let opts = engine.options
     let home = opts.home
+    if contended("$home/lock") { notice(.Waiting, home, "") }
     let fd = Sys.lock(c("$home/lock")?)
     ok(fd)?
     let ready = false
