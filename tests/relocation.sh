@@ -96,13 +96,16 @@ changed=$("$thorn" build "$entry")
 [[ $third != "$changed" && $(cat "$changed/link") == changed ]]
 
 # Copying an already-materialized store must not reuse stale runtime paths.
+# Such records and damaged ones are rebuilt or restored again instead.
 echo portable > "$tmp/other/src/data"
-if THORN_HOME=$tmp/gone "$thorn" build "$entry" 2>"$tmp/error"; then exit 1; fi
-grep -q 'runtime cache verification failed' "$tmp/error"
+moved=$(THORN_HOME=$tmp/gone "$thorn" build "$entry" 2>"$tmp/error")
+grep -q 'rebuilding: runtime cache verification failed' "$tmp/error"
+[[ $("$moved/bin/show") == $'local\nportable' ]]
 chmod u+w "$third/bin/show"
 echo broken >> "$third/bin/show"
-if "$thorn" restore "$cache" "$pin" 2>"$tmp/error"; then exit 1; fi
-grep -q 'runtime cache verification failed' "$tmp/error"
+"$thorn" restore "$cache" "$pin" 2>"$tmp/error"
+grep -q 'replacing: runtime cache verification failed' "$tmp/error"
+if grep -q broken "$third/bin/show"; then exit 1; fi
 
 # Refuse a broken closure even with a freshly recomputed index digest.
 jq 'del(.records[0])' "$cache/$pin.json" > "$tmp/incomplete"

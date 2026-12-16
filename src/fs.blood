@@ -40,6 +40,21 @@ fn clean(path: str) needs { Machine } {
     try { remove(path)? } catch { Problem { message, .. } => notify(.Warning, message) }
 }
 
+// Rename out of place first so a crash never leaves a partial entry under its
+// real name. The run directory is removed later or swept by the next writer.
+fn discard(cfg: Config, path: str) needs { Machine } fails { Problem } {
+    let trash = "${cfg.tmp}/trash-${casket.Native.random()}"
+    move_to(path, trash)?
+    clean(trash)
+}
+
+// Flush a complete entry before renaming it into place. A lost rename is a
+// miss; a published entry with lost contents would not be.
+fn publish(from: str, to: str) needs { Machine } fails { Problem } {
+    ok(Sys.sync(c(from)?))?
+    move_to(from, to)?
+}
+
 fn copy(src: str, dst: str) needs { Machine } fails { Problem } { ok(Sys.copy(c(src)?, c(dst)?))? }
 fn seal(path: str) needs { Machine } fails { Problem } { ok(Sys.seal(c(path)?))? }
 fn link_to(src: str, dst: str) needs { Machine } fails { Problem } { ok(Sys.link(c(src)?, c(dst)?))? }
@@ -58,13 +73,22 @@ fn temp(home: str) -> str needs { Machine } fails { Problem } {
     path
 }
 
+// Only a process holding the exclusive store lock may call this: every run
+// directory left behind belongs to a process that has exited.
+fn sweep(home: str) needs { Machine } fails { Problem } {
+    for name in names("$home/tmp")? {
+        if name.starts_with("run-") { clean("$home/tmp/$name") }
+    }
+}
+
 fn runtime(home: str, tmp: str) -> str needs { Machine } fails { Problem } {
     let path = "$home/runtime/${Sys.assets() ?? ""}"
     if !dir(path) {
         mkdir("$home/runtime")?
         unpack("", "$tmp/runtime", "")?
         seal("$tmp/runtime")?
-        move_to("$tmp/runtime", path)?
+        // Readers share the store lock, so another one may publish it first.
+        try { publish("$tmp/runtime", path)? } catch { Problem { message, .. } => if !dir(path) { fail problem(message) } }
     }
     path
 }

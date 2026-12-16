@@ -27,8 +27,9 @@ new=$(./bin/thorn build "$THORN_HOME/test.js")
 [[ $old != "$new" && $(cat "$new/value") == changed ]]
 chmod u+w "$new/value"
 echo broken > "$new/value"
-if ./bin/thorn build "$THORN_HOME/test.js" 2>"$THORN_HOME/error";then fail corrupted;fi
-grep -q 'cache verification failed' "$THORN_HOME/error"
+# A damaged record is rebuilt in place.
+[[ $(./bin/thorn build "$THORN_HOME/test.js" 2>"$THORN_HOME/error") == "$new" && $(cat "$new/value") == changed ]]
+grep -q 'rebuilding: cache verification failed' "$THORN_HOME/error"
 echo 'export default thorn.build({name:"fail",script:"echo partial > $out/value; exit 42"})' > "$THORN_HOME/fail.js"
 if ./bin/thorn build "$THORN_HOME/fail.js" 2>"$THORN_HOME/error";then fail partial;fi
 [[ -z $(ls -A "$THORN_HOME/tmp") ]]

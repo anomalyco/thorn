@@ -35,16 +35,19 @@ sed 's/echo %s/cat %s/;s/"$(cat "$MESSAGE")"/"$MESSAGE"/;s/name:"app"/name:"link
 tool=$(echo "$THORN_HOME"/store/*-tool/files/out/message)
 chmod u+w "$tool"
 echo changed > "$tool"
-if "$cli" run linked.js -- app 2>log; then exit 1; fi
-grep -q 'cache verification failed' log
+# Damaged records and module trees are rebuilt or exported again.
+[[ $("$cli" run linked.js -- app 2>log) == ok ]]
+grep -q 'rebuilding: cache verification failed' log
 app=$(echo "$THORN_HOME"/store/*-app/files/out/bin/app)
 chmod u+w "$app"
 echo changed >> "$app"
-if "$cli" run app -- app 2>log; then exit 1; fi
-grep -q 'cache verification failed' log
+[[ $("$cli" run app -- app 2>log) == ok ]]
+grep -q 'rebuilding: cache verification failed' log
 recipe=$(echo "$THORN_HOME"/git/*/thorn.js)
 chmod u+w "$recipe"
 echo changed >> "$recipe"
-if "$cli" plan app 2>log; then exit 1; fi
-grep -q 'cached module differs from pin' log
+mv away repo
+"$cli" plan app 2>log
+grep -q 'exporting again: damaged module tree' log
+[[ $(cat "$recipe") != *changed ]]
 echo 'warm launch passed'
