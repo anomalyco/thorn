@@ -29,10 +29,32 @@ export default hello' >data/project.js
 echo 'export default thorn.build({
   name: "bad", script: "echo build diagnostic >&2; exit 7"
 })' >data/bad.js
+echo 'export default [
+  thorn.build({ name: "left", script: "echo left > $out/left" }),
+  thorn.build({ name: "right", script: "echo right > $out/right" }),
+]' >data/pair.js
 # No Thorn in PATH, no HOME, and deliberately wrong CLI configuration.
 env -i PATH=/empty THORN_HOME=invalid THORN_JOBS=99 THORN_REGISTRY=/missing \
   ./consumer "$tmp/data" >out 2>events || { cat events; exit 1; }
-[[ $(cat out) == "host still running" ]]
-[[ $(cat events) == $'started:hello\nstarted:bad\nstarted:launch' ]]
+pid=$(sed -n 's/^host //p' out)
+[[ -n $pid ]]
+printf 'started:%s '$pid'\n' hello bad launch >expected
+head -3 events | cmp - expected
+printf 'started:%s '$pid'\n' left right >expected
+tail -n +4 events | sort | cmp - expected
 [[ $("$tmp/data/bin/hello") == hello ]]
+# Hosts reach the engine only through open().
+mkdir sealed
+cp app/package.blood sealed/
+sed -i 's/name: "embedding"/name: "sealed"/; s/embedding.main/sealed.main/' sealed/package.blood
+cat >sealed/main.blood <<'BLOOD'
+namespace sealed;
+fn main() -> u8 {
+    let e = thorn.Engine { options: thorn.Options { home: "relative", jobs: 99 } }
+    0u8
+}
+BLOOD
+sed -i 's|"app"|"app", "sealed"|' workspace.blood
+if ./thorn/build-app sealed.main sealed >sealed.log 2>&1; then echo "Engine built outside open()"; exit 1; fi
+grep -q 'priv struct literal' sealed.log || { cat sealed.log; exit 1; }
 echo "standalone Blood host passed"

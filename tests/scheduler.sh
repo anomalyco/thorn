@@ -46,7 +46,7 @@ const bad = thorn.build({name:"broken", script:"echo diagnostic >&2; exit 7"})
 const slow = thorn.build({name:"slow", script:"sleep 60"})
 export default [thorn.compose({bad: bad.path()}), slow]
 JS
-if timeout 15 "$thorn" build fail.js >out 2>log; then exit 1; else [[ $? == 1 ]]; fi
+if timeout 15 "$thorn" build fail.js >out 2>log; then exit 1; else [[ $? == 3 ]]; fi
 grep -q diagnostic log
 grep -q 'broken: build exited 7' log
 if grep -q 'compose layout' log; then exit 1; fi

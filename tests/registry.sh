@@ -48,12 +48,12 @@ echo '{"versions":["3.0.0"]}' > .index/probe.json
 [[ $("$cli" versions probe) == 1.0.0 ]]
 export THORN_REGISTRY_URL=$repo GIT_CONFIG_COUNT=0
 "$cli" registry update
-current=$'2.0.0\nlts -> 2.0.0'
-[[ $("$cli" versions probe) == "$current" ]]
-"$cli" plan probe@lts | jq -e '.steps[0] | .version=="2.0.0" and .action.script=="echo new"' >/dev/null
+[[ $("$cli" versions probe) == 2.0.0 ]]
+"$cli" versions probe --json | jq -e '.aliases == [{"name":"lts","version":"2.0.0"}]' >/dev/null
+"$cli" plan probe@lts --json | jq -e '.steps[0] | .version=="2.0.0" and .action.script=="echo new"' >/dev/null
 # Reconstruct the old recipe after eviction using the locked commit.
 mv "$THORN_HOME/recipes" "$tmp/evicted"
-"$cli" plan "$tmp/project.js" | jq -e '.steps[0] | .version=="1.0.0" and .action.script=="echo original"' >/dev/null
+"$cli" plan "$tmp/project.js" --json | jq -e '.steps[0] | .version=="1.0.0" and .action.script=="echo original"' >/dev/null
 [[ $(THORN_REGISTRY=$repo "$cli" versions probe) == 3.0.0 ]]
 THORN_REGISTRY=$repo reject registry update
 
@@ -62,7 +62,7 @@ for bad in '{' '{"versions":[]}' '{"versions":["1","1"]}' '{"versions":["1"],"al
   echo "$bad" > .index/probe.json
   commit invalid
   reject registry update
-  [[ $("$cli" versions probe) == "$current" ]]
+  [[ $("$cli" versions probe) == 2.0.0 ]]
 done
 rm .index/probe.json
 commit incomplete
@@ -74,7 +74,7 @@ commit symlink
 reject registry update
 THORN_REGISTRY_URL=https://example.invalid/registry.git reject registry update
 grep -q offline "$tmp/log"
-[[ $("$cli" versions probe) == "$current" ]]
+[[ $("$cli" versions probe) == 2.0.0 ]]
 
 # A modified snapshot must fail closed; an explicit refresh repairs it.
 index=$THORN_HOME/registry/tree/.index/probe.json

@@ -62,8 +62,10 @@ let child = env.run(["hello"])?
   checkout; otherwise `refresh()` fetches `registry_url` and the embedded
   snapshot works before the first refresh. `mirrors`, `github_repo`, `offline`
   and `cache` are explicit options. Only the CLI interprets `THORN_*`.
-- `Target` accepts package names or a recipe path. `directory` defaults to
-  the current directory; it selects the lockfile location for named requests
+- `thorn.open` is the only way to make an `Engine`; it checks every option.
+- `Target` accepts package names or a recipe path. `platform` is empty for
+  `thorn.host_platform()` or one of `thorn.platforms()`; `environment` only
+  accepts the host platform. `directory` defaults to the current directory; it selects the lockfile location for named requests
   and resolves relative recipe paths. For file targets, the lock lives beside
   the recipe. An empty target discovers `project.js`, `thorn.js` or `package.js`.
   `install` resolves package names independently of the current project's lock.
@@ -72,10 +74,13 @@ let child = env.run(["hello"])?
   a progress handler. Use `lock` to pin inputs across operations; a `Plan` is
   an inspection result, not an executable snapshot.
 - The default is serial, with the caller owning signal handling. Linux
-  `jobs > 1` is for single-threaded hosts: worker processes fork, so their
-  progress callbacks run in the workers. Use `jobs: 1` for in-memory event
-  collection. Darwin always schedules serially. The CLI opts into signal
-  cancellation and parallelism explicitly.
+  `jobs > 1` is for single-threaded hosts: steps build in forked workers.
+  Events always reach your `thorn.Events` layer in the calling process; a
+  worker's events arrive when that step finishes. Darwin always schedules
+  serially. The CLI opts into signal cancellation and parallelism explicitly.
+- `Progress` carries facts, not display instructions: a phase, the step's
+  name, version and store key, its position in the plan, and a `message` for
+  `Miss` and `Warning`. A `Build` lasts until the next event.
 
 ## Operations
 
@@ -83,13 +88,15 @@ let child = env.run(["hello"])?
 | --- | --- |
 | `search(term)`, `info(address)`, `versions(name)` | Listings, selected recipe or delegation, releases and aliases |
 | `refresh()` | Registry commit |
-| `plan(target)`, `plan.why(name)` | Typed steps and roots, paths to a dependency |
+| `plan(target)`, `plan.why(name)` | Typed steps and roots, paths to a dependency; fetches the plan's Git sources into the store |
 | `build(target)` | All named outputs, one primary output per root, built and reused counts |
 | `environment(target)` | Build and ordered executable directories, including runtime tools |
+| `env.default_command(package)` | The command named like the package, or its only command |
 | `install(names)`, `sync(target)`, `uninstall(names)` | Profile changes with previous and current selections |
-| `list()`, `rollback()` | Installed names, versions and output paths; restore the previous profile |
+| `list()` | Installed names, versions and output paths |
+| `rollback()` | Restore the previous profile; the changes it made |
 | `lock(target)`, `update(target, only)` | Lockfile path, change status and version changes; `""` updates all |
-| `pack(target, directory)`, `restore(location, digest)` | Index digest and record counts |
+| `pack(directory, target)`, `restore(location, digest)` | Index digest and record counts |
 | `gc(apply)` | Unused record IDs; `false` previews, `true` removes |
 
 `Environment.run(args)` returns captured `std.sys.Output` including the
@@ -97,8 +104,11 @@ child's exit status, with only the prepared `PATH` in its environment.
 Use `Environment.command(args)` to customize a `std.sys.Command` instead.
 Interactive shell and process replacement are CLI decisions.
 
-A `thorn.Problem` contains a message and, when available, the failing step,
-exit code and tail of the build log. Callers decide what to display or retry.
+A `thorn.Problem` contains a message, a `kind` (`Usage`, `NotFound`,
+`NotInstalled`, `Offline`, `Unlocked`, `BuildFailed`, `Cancelled`,
+`Integrity`, `Io` or `Other`), an optional `hint` and, when available, the
+failing step, exit code and tail of the build log. Callers decide what to
+display or retry from `kind`, never from the message text.
 The optional `thorn.upgrade(offline)` operation requires `thorn.UpgradeSys`
 and is specific to a receipted direct installation of the Thorn executable.
 It never updates an ordinary embedding host.

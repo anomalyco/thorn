@@ -18,11 +18,34 @@ if "$cli" isntall 2>err; then exit 1; fi
 grep -q 'did you mean thorn install' err
 [[ $("$cli" run hello -- echo --help) == --help ]]
 [[ -z $("$cli" list) ]]
-"$cli" plan hello | jq -e '.steps[0].action.name == "hello"' >/dev/null
+"$cli" plan hello --json | jq -e '.steps[0].action.name == "hello"' >/dev/null
+for cmd in "info hello" "versions hello" "search hello" "build hello" "lock hello"; do
+  $cli $cmd --json | jq -e . >/dev/null
+done
+"$cli" list --json | jq -e '. == []' >/dev/null
+if "$cli" uninstall absent --json >out 2>/dev/null; then exit 1; fi
+jq -e '.kind == "NotInstalled"' out >/dev/null
 "$cli" versions node | grep -Fx 22.14.0 >/dev/null
 "$cli" run hello -- hello >out 2>err
 [[ $(cat out) == hello ]]
 if grep -q $'\033' out err; then exit 1; fi
+
+# Without --, run starts the package's own command and passes every argument.
+[[ $("$cli" run hello) == hello ]]
+[[ $("$cli" run hello@1.0.0 --help) == hello ]]
+# A file named like a package is still the package.
+printf 'export default 1\n' >hello
+[[ $("$cli" run hello) == hello ]]
+rm hello
+
+# Usage errors exit 2, failed builds 3; --platform is only for build-like commands.
+status() { set +e; "$@" >/dev/null 2>&1; echo $?; set -e; }
+[[ $(status "$cli" isntall) == 2 ]]
+[[ $(status "$cli" run --platform linux-arm64 hello) == 2 ]]
+[[ $(status "$cli" build --platform linux-armv7 hello) == 2 ]]
+[[ $(status "$cli" run) == 2 ]]
+echo 'export default thorn.build({ name: "bad", script: "exit 7" })' >bad.js
+[[ $(status "$cli" build bad.js) == 3 ]]
 
 # Exercise the real TTY branch, including the no-color and explicit JSON modes.
 export THORN_TEST_CLI=$cli
@@ -30,5 +53,6 @@ script -qec '"$THORN_TEST_CLI" help build' /dev/null >help
 grep -Fq $'\033[36m' help
 NO_COLOR=1 script -qec '"$THORN_TEST_CLI" help build' /dev/null >plain
 if grep -q $'\033' plain; then exit 1; fi
-script -qec '"$THORN_TEST_CLI" plan hello --json' /dev/null | jq -e '.roots == [0]' >/dev/null
+# Progress stays on stderr; stdout is only the result.
+script -qec '"$THORN_TEST_CLI" plan hello --json 2>/dev/null' /dev/null | jq -e '.roots == [0]' >/dev/null
 echo 'cli output passed'

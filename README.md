@@ -61,10 +61,13 @@ dependency cache and compiler output.
 thorn                     # all commands
 thorn help install        # usage and examples
 thorn run --help          # same as thorn help run
-thorn run node -- node --help
+thorn run node --help     # node's own help
+thorn run node -- npx --help
 ```
 
-In a terminal, `thorn plan` shows build order and `thorn versions node` groups releases by major. Use `thorn plan --json` or `thorn versions node --all` for full output. Pipes get JSON and full version lists automatically. Progress goes to stderr. Set `NO_COLOR=1` for plain text or `THORN_VERBOSE=1` to keep each step in the log.
+In a terminal, `thorn plan` shows build order and `thorn versions node` groups releases by major. Use `thorn versions node --all` for every release; pipes get the full list, one release per line. Add `--json` to any command for its full result, or its error, as JSON on stdout. Progress goes to stderr. Set `NO_COLOR=1` for plain text or `THORN_VERBOSE=1` to keep each step in the log.
+
+Thorn exits with 0 on success, 1 when an operation fails, 2 for a usage error, 3 when a build fails and 130 when it was cancelled. `thorn run` exits with the command's own status.
 
 ## Try a tool without installing it globally
 
@@ -83,7 +86,7 @@ printf 'one\ntwo\n' | rg two
 exit
 ```
 
-`exit` restores your previous shell. Thorn keeps the built tools in its store so the next run can reuse them. `thorn run` takes the same package names and runs one command after `--`.
+`exit` restores your previous shell. Thorn keeps the built tools in its store so the next run can reuse them. `thorn run` takes the same package names and runs one command after `--`. Without `--`, `thorn run opencode --standalone` runs the package's own command, the one named like the package or its only command, and passes every later argument to it. Put Thorn's own flags before the package name. An argument is a recipe file only when it contains `/` or ends in `.js`.
 
 - `node@22.14.0` asks for one exact release.
 - `node@22` selects the latest stable release in the 22 line in the registry snapshot.
