@@ -1,4 +1,5 @@
 FROM scratch
-COPY thorn busybox /
+COPY thorn busybox job /
+COPY registry /registry
 COPY --chmod=1777 tmp /tmp
-ENTRYPOINT ["/busybox", "sleep", "900"]
+ENTRYPOINT ["/busybox", "sh", "/job"]

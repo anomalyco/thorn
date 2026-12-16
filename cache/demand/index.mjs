@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers"
 import catalog from "./image/approved.json"
-import { approved, build, publish, schedule } from "./jobs.mjs"
+import { advance, approved, idle, schedule } from "./jobs.mjs"
 
 export default {
   fetch(req, env) {
@@ -10,32 +10,26 @@ export default {
   },
 }
 
-// One object and one alarm per build key. Cloudflare serializes alarm
-// deliveries for that object and retries thrown errors with backoff.
+// One object, container and alarm per build key. The container runs the build
+// as its entrypoint; alarms only poll it and publish the result.
 export class Builder extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env)
+    if (ctx.container?.running) ctx.blockConcurrencyWhile(() => ctx.container.setInactivityTimeout(idle))
+  }
+
   async fetch(req) {
     await schedule(this.ctx.storage, new URL(req.url).pathname.slice(1))
     return new Response(null, { status: 202 })
   }
 
-  async alarm({ retryCount }) {
+  async alarm() {
     const { storage, container } = this.ctx
     const key = await storage.get("key")
-    const bucket = this.env.CACHE
-    if (!approved(catalog, key) || await bucket.head(`v1/${key}`)) return
-    const status = state => bucket.put(`jobs/${key}`, JSON.stringify({ state, at: Date.now(), attempt: retryCount + 1 }))
-    try {
-      await status("building")
-      if (container.running) await container.destroy()
-      container.start({ enableInternet: true })
-      const record = await build(container, catalog[key], key)
-      await publish(bucket, this.env.CACHE_BUILD_SIGNING_KEY, key, record)
-      await status("published")
-    } catch (error) {
-      await status(error.message.slice(0, 140))
-      throw error
-    } finally {
-      if (container.running) await container.destroy()
-    }
+    if (!approved(catalog, key)) return
+    const next = await advance({
+      storage, container, bucket: this.env.CACHE, secret: this.env.CACHE_BUILD_SIGNING_KEY, key, entry: catalog[key],
+    })
+    if (next) await storage.setAlarm(next)
   }
 }
