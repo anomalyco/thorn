@@ -1,0 +1,72 @@
+namespace thorn;
+
+struct Listing { name: str, description: str, homepage: str }
+
+fn listing(reg: str, name: str) -> Listing needs { Machine } fails { Problem } {
+    let path = "$reg/$name/package.json"
+    let data = if exists(path) { json(path)? } else { object() }
+    Listing { name: name.clone(), description: prop(data,"description"), homepage: prop(data,"homepage") }
+}
+
+// A development registry may also contain tooling and unpublished resolvers.
+fn has_recipe(path: str) -> bool needs { Machine } fails { Problem } {
+    if !dir(path) { return false }
+    for file in names(path)? {
+        if file == "delegate.json" || (file.ends_with(".js") && file != "resolve.js") { return true }
+    }
+    false
+}
+
+fn search(reg: str, term: str) needs { Machine } fails { Problem } {
+    let query = std.text.lower(term.trim())
+    let matches: Vec<Listing> = []
+    let width: u64 = 0
+    for name in names(reg)? {
+        if !word(name) || !has_recipe("$reg/$name")? { continue }
+        let item = listing(reg,name)?
+        if query != "" && !std.text.lower(name).contains(query) && !std.text.lower(item.description).contains(query) { continue }
+        if name.len > width { width = name.len }
+        matches.push(item)
+    }
+    if !terminal(1) {
+        for item in matches { say(item.name) }
+        return
+    }
+    let on = color(1)
+    let count = matches.len()
+    if count == 0 { say("No packages found."); return }
+    heading("Packages", if count == 1 { "1 match" } else { "$count matches" })
+    for item in matches {
+        if item.description == "" { say(ink(on,"36",item.name)); continue }
+        say("${ink(on,"36",pad(item.name,width+2))}${item.description}")
+    }
+    say("")
+}
+
+fn info(reg: str, address: str) needs { Machine } fails { Problem } {
+    if !named(address) { fail problem("invalid package name: $address") }
+    let parts = address.split("@")
+    let name = parts[0]
+    let selector = if parts.len() == 1 { "latest" } else { parts[1].clone() }
+    if !has_recipe("$reg/$name")? { fail problem("unknown package: $name; try thorn search") }
+    // Stop at local routing, before catalog() snapshots recipes or fetches a delegation.
+    let pin = route(reg,name,selector)?
+    let recipe = prop(pin,"recipe")
+    if recipe != "" && (!valid_version(recipe) || !recipe.ends_with(".js") || recipe == "resolve.js" || !exists("$reg/$name/$recipe")) {
+        fail problem("no recipe for $address; try thorn versions $name")
+    }
+    let item = listing(reg,name)?
+    if !terminal(1) {
+        let data = set(pin,"name",text(name))
+        data = set(data,"description",text(item.description))
+        say(std.json.encode(set(data,"homepage",text(item.homepage))))
+        return
+    }
+    let on = color(1)
+    let version = prop(pin,"version")
+    let title = if version == "" { address.clone() } else { "$name@$version" }
+    heading(title,item.description)
+    if item.homepage != "" { say("${ink(on,"36",item.homepage)}\n") }
+    say("${ink(on,"2","Install")}   thorn install $address")
+    say("${ink(on,"2","Versions")}  thorn versions $name\n")
+}
