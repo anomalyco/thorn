@@ -15,7 +15,7 @@ On Linux x64 you can also run `npm install -g @anomaly/thorn`.
 Or use the direct installer. It checks the executable's SHA-256, installs under `~/.local/share/thorn-cli` and adds a link in `~/.local/bin`.
 
 ```sh
-curl -fsSL https://github.com/anomalyco/thorn/releases/download/v0.3.3/install.sh -o install-thorn.sh
+curl -fsSL https://github.com/anomalyco/thorn/releases/download/v0.3.4/install.sh -o install-thorn.sh
 bash install-thorn.sh
 export PATH="$HOME/.local/bin:$PATH"
 thorn --version
