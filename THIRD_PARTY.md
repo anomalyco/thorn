@@ -8,7 +8,7 @@ The embedded runtime archive includes the separate, unmodified Linux x86-64 exec
 
 ## Apple Silicon runtime
 
-The Mac build uses the same statically linked Casket, libarchive, curl and libgit2, with OpenSSL, xz and zstd. It calls Apple system utilities instead of distributing Linux Bash and BusyBox. See `scripts/macos` for included notices.
+The Mac build uses the same statically linked Casket, libarchive, curl and libgit2, with Homebrew's OpenSSL, xz and zstd. Their versions are pinned in `scripts/native.lock` and recorded in each release's `thorn-macos-arm64.build`. It calls Apple system utilities instead of distributing Linux Bash and BusyBox. See `scripts/macos` for included notices.
 
 ## Blood and PsychoScript
 

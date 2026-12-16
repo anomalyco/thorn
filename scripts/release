@@ -1,10 +1,37 @@
 #!/usr/bin/env bash
-# Local release only. Stage the standalone executable.
+# Local release only. Stage the standalone executables from a clean, tagged checkout.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 v=$(<VERSION)
-[[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-dest=$PWD/dist
+[[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid VERSION $v" >&2; exit 1; }
+channel=${THORN_CHANNEL:-stable}
+[[ $channel == stable || $channel == dev ]] || { echo 'THORN_CHANNEL must be stable or dev' >&2; exit 1; }
+: "${THORN_MAC_BINARY:?set THORN_MAC_BINARY to the tested Apple Silicon executable}"
+: "${THORN_RELEASE_KEY:?set THORN_RELEASE_KEY to the Ed25519 release key file}"
+[[ -z $(git status --porcelain) ]] || { echo 'commit or remove local changes first' >&2; exit 1; }
+head=$(git rev-parse HEAD)
+[[ $(git rev-parse -q --verify "refs/tags/v$v^{commit}" || :) == "$head" ]] ||
+  { echo "tag v$v must point at HEAD ($head)" >&2; exit 1; }
+registry=${THORN_REGISTRY:-"$PWD/../thorn-packages"}
+[[ -z $(git -C "$registry" status --porcelain) ]] || { echo "registry $registry has local changes" >&2; exit 1; }
+revision=$(git -C "$registry" rev-parse HEAD)
+# bin/thorn.build is written by build.sh. Each binary must embed the tagged commit.
+built() {
+  local file=$1 record=$2
+  [[ -f $record ]] || { echo "missing $record; rebuild $file with ./build.sh" >&2; exit 1; }
+  grep -qx "sha256 $(sha256sum < "$file" | cut -d' ' -f1)" "$record" &&
+    grep -qx "thorn $head" "$record" &&
+    grep -qx "registry $revision" "$record" &&
+    grep -q '^blood blood 0\.0\.2 ' "$record" &&
+    strings -a -n 20 "$file" | grep -qx "thorn-commit:$head" ||
+    { echo "$file was not built by build.sh from $head and registry $revision" >&2; exit 1; }
+}
+built bin/thorn bin/thorn.build
+built "$THORN_MAC_BINARY" "$THORN_MAC_BINARY.build"
+file "$THORN_MAC_BINARY" | grep -q 'Mach-O 64-bit arm64'
+# Everything in dest is uploaded, and SHA256SUMS lists all of it.
+dest=$PWD/dist/$v
+rm -rf "$dest"
 mkdir -p "$dest" .cache
 stage=$(mktemp -d "$PWD/.cache/dist.XXXXXXXX")
 trap 'chmod -R u+w "$stage"; rm -rf "$stage"' EXIT
@@ -13,6 +40,7 @@ app=$stage/$name
 mkdir -p "$app"
 install -m755 bin/thorn "$app/"
 install -m755 bin/thorn "$dest/thorn-linux-x64"
+install -m644 bin/thorn.build "$dest/thorn-linux-x64.build"
 install -m644 README.md DOGFOOD.md UPGRADE.md MACOS.md THIRD_PARTY.md "$app/"
 export THORN_HOME="$stage/home" THORN_OFFLINE=1
 unset THORN_REGISTRY
@@ -38,7 +66,8 @@ npm install --prefix "$stage/npm" --offline --no-fund --no-audit --ignore-script
 "$stage/npm/node_modules/.bin/thorn" run hello -- hello | grep -Fx hello
 sha=$(sha256sum < "$dest/$name.tar.gz" | cut -d' ' -f1)
 url=https://github.com/anomalyco/thorn/releases/download/v$v/$name.tar.gz
-cat > "$dest/PKGBUILD" <<PKG
+mkdir -p "$stage/aur"
+cat > "$stage/aur/PKGBUILD" <<PKG
 # Maintainer: Anomaly <releases@anoma.ly>
 pkgname=thorn-bin
 pkgver=$v
@@ -58,14 +87,12 @@ package() {
     install -Dm644 "$name/THIRD_PARTY.md" "\$pkgdir/usr/share/licenses/thorn-bin/THIRD_PARTY.md"
 }
 PKG
-(cd "$dest" && makepkg --printsrcinfo > .SRCINFO)
-# The Mac binary was linked and tested on an Apple Silicon host.
-: "${THORN_MAC_BINARY:?set THORN_MAC_BINARY to the tested Apple Silicon executable}"
-: "${THORN_RELEASE_KEY:?set THORN_RELEASE_KEY to the Ed25519 release key file}"
-file "$THORN_MAC_BINARY" | grep -q 'Mach-O 64-bit arm64'
+(cd "$stage/aur" && makepkg --printsrcinfo > "$dest/thorn-bin.SRCINFO")
+cp "$stage/aur/PKGBUILD" "$dest/PKGBUILD"
 mac=thorn-$v-macos-arm64
 mkdir -p "$stage/$mac"
 install -m755 "$THORN_MAC_BINARY" "$dest/thorn-macos-arm64"
+install -m644 "$THORN_MAC_BINARY.build" "$dest/thorn-macos-arm64.build"
 install -m755 "$THORN_MAC_BINARY" "$stage/$mac/thorn"
 install -m644 README.md DOGFOOD.md UPGRADE.md MACOS.md THIRD_PARTY.md "$stage/$mac/"
 tar -C "$stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "$mac" | gzip -n -9 > "$dest/$mac.tar.gz"
@@ -75,12 +102,20 @@ openssl pkey -in "$THORN_RELEASE_KEY" -pubout -outform DER > "$stage/public.der"
 key=$(tail -c 32 "$stage/public.der" | od -An -tx1 | tr -d ' \n')
 grep -Fq "let release_key = \"$key\"" src/upgrade.blood
 grep -Fq "302a300506032b6570032100$key" .github/workflows/publish.yml
+sign() {
+  openssl pkeyutl -sign -rawin -inkey "$THORN_RELEASE_KEY" -in "$stage/message" -out "$1"
+  openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$stage/public.der" -in "$stage/message" -sigfile "$1"
+}
 for platform in linux-x64 macos-arm64; do
   file=$dest/thorn-$platform
   hash=$(sha256sum < "$file" | cut -d' ' -f1)
-  printf 'anomaly.thorn.%s-artifact.v1\n%s\n' "${platform%-*}" "$hash" > "$stage/message"
-  openssl pkeyutl -sign -rawin -inkey "$THORN_RELEASE_KEY" -in "$stage/message" -out "$file.sig"
-  openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$stage/public.der" -in "$stage/message" -sigfile "$file.sig"
+  # v2 binds the channel and version. Clients before v2 only check v1, so only stable gets it.
+  printf 'anomaly.thorn.%s.%s-artifact.v2\n%s\n%s\n' "$channel" "${platform%-*}" "$v" "$hash" > "$stage/message"
+  sign "$file.v2.sig"
+  if [[ $channel == stable ]]; then
+    printf 'anomaly.thorn.%s-artifact.v1\n%s\n' "${platform%-*}" "$hash" > "$stage/message"
+    sign "$file.sig"
+  fi
   printf '%s' "$hash" > "$stage/$platform.sha"
 done
 sed -e "s/@VERSION@/$v/g" -e "s/@LINUX@/$(cat "$stage/linux-x64.sha")/" \
@@ -115,5 +150,6 @@ class Thorn < Formula
   end
 end
 RB
-ruby -c "$dest/thorn.rb"
-(cd "$dest" && cp .SRCINFO thorn-bin.SRCINFO && sha256sum thorn-{linux-x64,macos-arm64}{,.sig} install.sh thorn-bin.SRCINFO PKGBUILD thorn.rb "$name.tar.gz" "$mac.tar.gz" "anomaly-thorn-$v.tgz" > SHA256SUMS)
+ruby -c "$dest/thorn.rb" >/dev/null
+(cd "$dest" && sha256sum -- * > "$stage/SHA256SUMS" && mv "$stage/SHA256SUMS" .)
+echo "$channel release $v in $dest: upload every file there to the v$v GitHub release"

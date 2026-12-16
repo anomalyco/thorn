@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.local/blood:$PATH"
 blood=${BLOOD:-blood}
+[[ $("$blood" --version) == 'blood 0.0.2 '* ]] || { echo 'expected Blood 0.0.2' >&2; exit 1; }
 host=$(uname -sm)
 case $host in
   'Linux x86_64') sha=(sha256sum) ;;
@@ -11,6 +12,8 @@ case $host in
   *) echo "unsupported build host: $host" >&2; exit 1 ;;
 esac
 mkdir -p bin .cache/link
+commit=$(git rev-parse HEAD)
+[[ -z $(git status --porcelain) ]] || commit+=-dirty
 checkout() {
   local name=$1 pin=$2 local_repo=$3
   shift 3
@@ -34,10 +37,12 @@ prepare() {
 }
 if [[ ${1:-} == --emit-macos-ir ]]; then
   prepare
-  exec "$blood" build thorn_cli.main --target aarch64-apple-darwin --emit-ir -o "${2:?expected IR directory}"
+  "$blood" build thorn_cli.main --target aarch64-apple-darwin --emit-ir -o "${2:?expected IR directory}"
+  echo "$commit" > "$2/THORN_COMMIT"
+  exit
 fi
 
-if [[ ! -e .cache/native/ready || scripts/native -nt .cache/native/ready || scripts/native.lock -nt .cache/native/ready ]];then scripts/native;fi
+scripts/native
 registry=${THORN_REGISTRY:-"$PWD/../thorn-packages"}
 [[ -s $registry/.index/node.json ]] || { echo 'run ./registry index in thorn-packages first' >&2;exit 1; }
 # Only immutable runtime data, never registry-side discovery programs.
@@ -45,8 +50,10 @@ stage=$(mktemp -d "$PWD/.cache/embedded.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage"/{registry,bin}
 cp src/prelude.js src/bun-lock.js "$stage/"
+registry_revision=dirty
 if [[ -e $registry/.git && -z $(git -C "$registry" status --porcelain) ]]; then
-  git -C "$registry" rev-parse HEAD > "$stage/registry/.revision"
+  registry_revision=$(git -C "$registry" rev-parse HEAD)
+  echo "$registry_revision" > "$stage/registry/.revision"
 fi
 mkdir -p "$stage/licenses"
 cp .cache/native/usr/share/doc/ca-certificates/copyright "$stage/licenses/ca-certificates"
@@ -76,7 +83,8 @@ else
   tar -C "$stage" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf - . | gzip -n -9 > .cache/runtime.tgz
 fi
 export THORN_BUILD=$PWD
-export THORN_CC=$(command -v clang)
+THORN_CC=$(command -v clang) || { echo 'clang required' >&2; exit 1; }
+export THORN_CC
 export THORN_LIB=$PWD/.cache/native/usr/lib/x86_64-linux-gnu
 cflags=(-std=gnu11 -Os -ffunction-sections -fdata-sections -I.cache/native/usr/include -I.cache/native/usr/include/x86_64-linux-gnu -I.cache/libarchive-3.8.2/libarchive -I.cache/curl-8.17.0/include -I.cache/libgit2-1.9.2/include)
 if [[ $host == 'Darwin arm64' ]]; then
@@ -85,7 +93,7 @@ if [[ $host == 'Darwin arm64' ]]; then
 fi
 host_obj=.cache/host.o
 if [[ ${1:-} == --library ]]; then host_obj=.cache/library.o; else cflags+=(-DTHORN_CLI);fi
-"$THORN_CC" "${cflags[@]}" -DTHORN_VERSION=\"$(<VERSION)\" -DTHORN_ASSETS=\"$("${sha[@]}" .cache/runtime.tgz |cut -d' ' -f1)\" -c native/host.c -o "$host_obj"
+"$THORN_CC" "${cflags[@]}" -DTHORN_VERSION=\"$(<VERSION)\" -DTHORN_COMMIT=\"$commit\" -DTHORN_ASSETS=\"$("${sha[@]}" .cache/runtime.tgz |cut -d' ' -f1)\" -c native/host.c -o "$host_obj"
 "$THORN_CC" -c native/assets.S -o .cache/assets.o
 # A local SDK for other Blood workspaces. Do not ship the compiler inputs.
 if [[ ${1:-} == --library ]]; then
@@ -109,10 +117,19 @@ if [[ ${1:-} == --library ]]; then
 fi
 if [[ $host == 'Darwin arm64' ]]; then
   link_macos
-  exit
+else
+  # Blood probes a versioned clang for linking. Use the driver for the final static link.
+  for cc in clang clang-{16..26};do ln -sf "$PWD/scripts/link" ".cache/link/$cc";done
+  prepare
+  PATH="$PWD/.cache/link:$PATH" B2_DIRECT_LD=0 "$blood" build thorn_cli.main -o bin/thorn
+  if readelf -l bin/thorn | grep -q INTERP; then echo 'expected a static executable' >&2;exit 1;fi
 fi
-# Blood probes a versioned clang for linking. Use the driver for the final static link.
-for cc in clang clang-{16..26};do ln -sf "$PWD/scripts/link" ".cache/link/$cc";done
-prepare
-PATH="$PWD/.cache/link:$PATH" B2_DIRECT_LD=0 "$blood" build thorn_cli.main -o bin/thorn
-if readelf -l bin/thorn | grep -q INTERP; then echo 'expected a static executable' >&2;exit 1;fi
+# scripts/release checks this record against the binary and the tagged source.
+{
+  echo "sha256 $("${sha[@]}" bin/thorn | cut -d' ' -f1)"
+  echo "thorn $commit"
+  echo "registry $registry_revision"
+  echo "blood $("$blood" --version)"
+  echo "native $(cat .cache/native/ready)"
+  if [[ $host == 'Darwin arm64' ]]; then brew list --versions openssl@3 xz zstd | sed 's/^/brew /'; fi
+} > bin/thorn.build
