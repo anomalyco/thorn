@@ -81,6 +81,110 @@ priv struct Module {
     request: str = ""
 }
 
+priv fn version_part(version: str, label: str, file: str, address: str) -> u64 fails { Problem } {
+    let index: u64 = 0
+    if label == "major" { index = 0 }
+    else if label == "minor" { index = 1 }
+    else if label == "patch" { index = 2 }
+    let parts = version.split(".")
+    if index >= parts.len() {
+        fail problem("$file: $address: version $version has no $label component")
+    }
+    let value = std.text.parse_u64(parts[index]) ?? 0xffffffffffffffffu64
+    if value == 0xffffffffffffffffu64 {
+        fail problem("$file: $address: version $version has no numeric $label component")
+    }
+    value
+}
+
+priv fn placeholder(inner: str, version: str, file: str, address: str) -> str fails { Problem } {
+    let label = ""
+    let used: u64 = 0
+    if inner.starts_with("version") { label = "version"; used = 7 }
+    else if inner.starts_with("major") { label = "major"; used = 5 }
+    else if inner.starts_with("minor") { label = "minor"; used = 5 }
+    else if inner.starts_with("patch") { label = "patch"; used = 5 }
+    else { fail problem("$file: $address: malformed version placeholder {$inner}") }
+    let rest = inner[used..inner.len].clone()
+    let sign: u8 = 0
+    let delta: u64 = 0
+    if rest.len > 0 {
+        if label == "version" { fail problem("$file: $address: malformed version placeholder {$inner}") }
+        let lead = rest.byte(0)
+        if lead == '+' { sign = 1 }
+        else if lead == '-' { sign = 2 }
+        else { fail problem("$file: $address: malformed version placeholder {$inner}") }
+        if rest.len == 1 { fail problem("$file: $address: malformed version placeholder {$inner}") }
+        let digits = rest[1..rest.len].clone()
+        for i in 0..digits.len {
+            let ch = digits.byte(i)
+            if ch < '0' || ch > '9' { fail problem("$file: $address: malformed version placeholder {$inner}") }
+        }
+        delta = std.text.parse_u64(digits) ?? 0xffffffffffffffffu64
+        if delta == 0xffffffffffffffffu64 { fail problem("$file: $address: malformed version placeholder {$inner}") }
+    }
+    if version == "" { fail problem("$file: $address: version placeholder requires a package version") }
+    if label == "version" { return version.clone() }
+    let value = version_part(version, label.clone(), file, address)?
+    if sign == 0 { return "${value}" }
+    if sign == 1 {
+        if delta > 0xffffffffffffffffu64 - value {
+            fail problem("$file: $address: version component {$inner} overflows for $version")
+        }
+        return "${value + delta}"
+    }
+    if delta > value {
+        fail problem("$file: $address: version component {$inner} would be negative for $version")
+    }
+    "${value - delta}"
+}
+
+/// A recipe may derive a registry import's version from the version being built.
+/// The literal address stays the edge key used by JavaScript; the substituted
+/// address is what resolution pins and records in the lock.
+priv fn version_address(file: str, address: str, version: str) -> str fails { Problem } {
+    if !address.contains("{") && !address.contains("}") { return address.clone() }
+    if address.starts_with("./") || address.contains("/") {
+        fail problem("$file: $address: version placeholders require a registry package import")
+    }
+    let parts = address.split("@")
+    if parts.len() != 2 || parts[0].contains("{") || parts[0].contains("}") {
+        fail problem("$file: $address: malformed version placeholder")
+    }
+    let selector = parts[1].clone()
+    let out = ""
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < selector.len {
+        let ch = selector.byte(i)
+        if ch == '{' {
+            let close: u64 = 0
+            let found = false
+            let j: u64 = i + 1
+            while j < selector.len {
+                let next = selector.byte(j)
+                if next == '}' { close = j; found = true; break }
+                if next == '{' { fail problem("$file: $address: malformed version placeholder") }
+                j += 1
+            }
+            if !found { fail problem("$file: $address: malformed version placeholder") }
+            out.push(selector[start..i].clone())
+            let inner = selector[i + 1..close].clone()
+            out.push(placeholder(inner, version.clone(), file, address)?)
+            i = close + 1
+            start = i
+            continue
+        }
+        if ch == '}' { fail problem("$file: $address: malformed version placeholder") }
+        i += 1
+    }
+    out.push(selector[start..selector.len].clone())
+    if !named("${parts[0]}@$out") {
+        fail problem("$file: $address: invalid package address after version substitution")
+    }
+    "${parts[0]}@$out"
+}
+
 priv fn resolve_module(cfg: Config, file: str, address: str) -> Module needs { Machine } fails { Problem } {
     if address.starts_with("./") {
         let tail = address[2..address.len].clone()
@@ -112,7 +216,8 @@ priv fn load(mut g: Graph, cfg: Config, m: Module) -> u64 needs { Machine } fail
     let h = header(src, file)?
     let edges: Vec<str> = []
     for address in h.imports {
-        let child = load(mut g, cfg, resolve_module(cfg,file,address)?)?
+        let substituted = version_address(file, address.clone(), m.version.clone())?
+        let child = load(mut g, cfg, resolve_module(cfg,file,substituted)?)?
         edges.push("[${std.json.encode(address)},$child]")
     }
     let idx = g.names.len()
