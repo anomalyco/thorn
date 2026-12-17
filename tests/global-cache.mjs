@@ -56,6 +56,8 @@ test("the publisher signs only public registry recipes with pinned sources", t =
   writeFileSync(`${dir}/registry/bloodhound/package.json`, "{}")
   writeFileSync(`${dir}/registry/private/package.json`, "{}")
   writeFileSync(`${dir}/registry/private/delegate.json`, "{}")
+  writeFileSync(`${dir}/registry/bloodhound/default.js`, 'const seed = thorn.build({ name: "bloodhound-seed" })')
+  writeFileSync(`${dir}/registry/private/default.js`, 'const seed = thorn.build({ name: "private-seed" })')
   writeFileSync(`${dir}/key.pem`, generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }))
   const publish = (name, source) => {
     const identity = { policy: "thorn:linux-v4", action: { name, archives: [], source }, inputs: [], source: "", shell: "" }
@@ -69,9 +71,11 @@ test("the publisher signs only public registry recipes with pinned sources", t =
   const pinned = { url: "https://example.org/a.tar.gz", sha256: "d".repeat(64), local: "", git: "" }
   assert.match(publish("bloodhound", pinned), /blob digest mismatch/)
   assert.match(publish("bloodhound", { url: "", sha256: "", local: "", git: "" }), /blob digest mismatch/)
+  assert.match(publish("bloodhound-seed", pinned), /blob digest mismatch/)
   for (const [name, source] of [
     ["private", pinned],
     ["missing", pinned],
+    ["private-seed", pinned],
     ["bloodhound", { ...pinned, sha256: "" }],
     ["bloodhound", { ...pinned, url: "http://example.org/a.tar.gz" }],
     ["bloodhound", { ...pinned, git: "https://github.com/a/b" }],

@@ -1,7 +1,7 @@
 // Run separately from the builder. Never send the index, sources, or sibling records.
 // PUBLIC_REGISTRY is an export of the reviewed public registry commit the pack was built from.
 import { createHash, createPublicKey, sign } from "node:crypto"
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 
 import { publicKey } from "./worker.mjs"
@@ -18,8 +18,13 @@ const cache = JSON.parse(body)
 if (cache.version !== 3) throw Error("expected portable cache v3")
 const seen = new Set()
 // Every build must be a public registry recipe with a pinned public download or no source.
-const recipe = name => /^[a-z][a-z0-9-]*$/.test(name) && existsSync(join(registry, name, "package.json")) &&
-  !existsSync(join(registry, name, "delegate.json"))
+// A recipe may declare internal builds under other names, such as go's go-seed.
+const reviewed = readdirSync(registry, { withFileTypes: true })
+  .filter(e => e.isDirectory() && existsSync(join(registry, e.name, "package.json")) && !existsSync(join(registry, e.name, "delegate.json")))
+  .map(e => e.name)
+const declared = new Set(reviewed.flatMap(dir => readdirSync(join(registry, dir)).filter(f => f.endsWith(".js"))
+  .flatMap(f => [...readFileSync(join(registry, dir, f), "utf8").matchAll(/\bname:\s*"([a-z][a-z0-9-]*)"/g)].map(m => m[1]))))
+const recipe = name => /^[a-z][a-z0-9-]*$/.test(name) && (reviewed.includes(name) || declared.has(name))
 const pinned = ({ url, sha256, local, git }) => !local && !git && (!url || url.startsWith("https://") && hash.test(sha256))
 for (const record of cache.records) {
   const { action, inputs, source } = record.identity
