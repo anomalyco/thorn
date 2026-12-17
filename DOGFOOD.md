@@ -7,7 +7,7 @@ Start with `thorn run` to avoid changing your PATH. Use Linux x86-64 or an Apple
 [Install Thorn](README.md#install), then try:
 
 ```sh
-thorn --version                 # thorn 0.3.6
+thorn --version                 # thorn 0.3.7
 thorn registry update
 thorn info jq
 thorn run jq -- jq -n '6 * 7'   # 42
