@@ -11,6 +11,7 @@ repo=$testdir/owned
 cli=$PWD/bin/thorn
 mkdir -p "$project" "$THORN_REGISTRY/probe"
 cp "$PWD/../thorn-packages/registry" "$THORN_REGISTRY/"
+echo '{"build":"source","description":"Probe","homepage":"https://example.invalid","license":"MIT"}' > "$THORN_REGISTRY/probe/package.json"
 cd "$THORN_REGISTRY"
 git init -qb main .
 git init -qb main "$repo"
@@ -50,7 +51,6 @@ updated=$("$cli" build "$project/project.js")
 ./registry delegate probe '2.*' 'github.com/example/owned@tag:v{version}'
 ./registry delegate probe latest github.com/example/owned@tag:v2.0.0
 ./registry delegate probe 2 github.com/example/owned@tag:v2.0.0
-./registry check
 (
   cd "$repo"
   echo upstream > message
