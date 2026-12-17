@@ -23,7 +23,6 @@ priv layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
             .Resolve => if terminal(2) { progress("resolve",detail) },
             .Fetch => progress("fetch",detail),
             .Download => progress("download",detail),
-            .Vendor => progress("vendor",detail),
             .Build => {
                 progress("build",detail)
                 Console.pulse(1)

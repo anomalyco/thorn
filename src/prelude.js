@@ -74,8 +74,9 @@ function evaluate(id, platform, redirects, config) {
       return override
     },
     build(spec) {
-      checkKeys(spec, ["version","name","outputs","source","tools","env","script","run","vendor","runsOn","sysroot","requires"])
+      checkKeys(spec, ["version","name","outputs","source","tools","env","script","run","network","runsOn","sysroot","requires"])
       if ((spec.script !== undefined) === (spec.run !== undefined)) throw new Error("expected exactly one of script or run")
+      if (spec.network !== undefined && typeof spec.network !== "boolean") throw new Error("expected network: true or false")
       return declare(id, platform, spec)
     },
     unpack(spec) {
@@ -160,15 +161,10 @@ function finish(entry, platform) {
     if (source.file !== undefined && source.strip !== undefined) throw new Error("choose source.file or source.strip")
     const { checksums = "", ...material } = source
     const step = steps.length
-    const bun = spec.vendor?.bun
-    if (bun !== undefined) {
-      checkKeys(spec.vendor, ["bun"])
-      if (!Array.isArray(bun) || !bun.length || bun.some(x => typeof x !== "string" || !x)) throw new Error("expected Bun workspace paths")
-    }
     steps.push({ module, inputs, checksums, version: def.version ?? spec.version ?? "", action: {
       archives: spec.archives ?? [], links: entries(spec.links ?? {}),
       name: spec.name, platform, runsOn: spec.runsOn ?? platform, outputs, source: material,
-      vendor: bun ? "bun" : spec.vendor ?? "", workspaces: bun ?? [], script: spec.script ?? "", argv, tools, env, files,
+      script: spec.script ?? "", argv, tools, env, files, network: spec.network ? "host" : "",
     } })
     seen.set(pkg, step)
     return step

@@ -39,7 +39,7 @@ deps() {
   checkout psychoscript 792cf61ad96db5a7bfc3074b80e8f5ce043b7b0d "${PSYCHOSCRIPT_REPO:-../psychoscript}" blood/psychoscript | tar xf - --strip-components=1
   ./psychoscript/deps.sh
   mkdir -p pkg/casket
-  checkout casket 2dc1267975c26dcd78a2da62bdadfa6eb940063d ../casket lib | tar xf - -C pkg/casket --strip-components=1
+  checkout casket 4734abc48a5d290bc50cbd659a619164c4271a19 ../casket lib | tar xf - -C pkg/casket --strip-components=1
 }
 prepare() {
   deps
@@ -60,7 +60,7 @@ registry=${THORN_REGISTRY:-"$PWD/../thorn-packages"}
 stage=$(mktemp -d "$PWD/.cache/embedded.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage"/{registry,bin}
-cp src/prelude.js src/bun-lock.js "$stage/"
+cp src/prelude.js "$stage/"
 registry_revision=dirty
 if [[ -e $registry/.git && -z $(git -C "$registry" status --porcelain) ]]; then
   registry_revision=$(git -C "$registry" rev-parse HEAD)

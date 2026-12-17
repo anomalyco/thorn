@@ -3,7 +3,7 @@ namespace thorn;
 priv fn download(cfg: Config, url: str, path: str) needs { Machine } fails { Problem } {
     if !url.starts_with("https://") { fail problem("expected HTTPS: $url") }
     if cfg.options.offline { fail fault(.Offline, "offline: missing $url", "unset THORN_OFFLINE to allow downloads") }
-    if !url.starts_with("https://static.crates.io/") && !url.starts_with("https://registry.npmjs.org/") && !url.starts_with("https://proxy.golang.org/") { notify(.Download, leaf(url)) }
+    notify(.Download, leaf(url))
     ok(Sys.download(c(url)?, c(path)?, c("${cfg.root}/ca.pem")?, 4294967296, 3600, 1, 3))?
 }
 
@@ -56,40 +56,6 @@ priv fn source_pin(cfg: Config, url: str, checksums: str) -> str needs { Machine
     }
     if !(cfg.pins is .Read) { record(cfg, "sources", url, text(sum))? }
     sum
-}
-
-priv fn vendor(cfg: Config, path: str) needs { Machine } fails { Problem } {
-    if kind("$path/Cargo.lock") != std.sys.FileKind.File || exists("$path/vendor") { fail problem("expected Cargo.lock and no vendor directory") }
-    notify(.Vendor, "Rust dependencies")
-    let name = ""
-    let version = ""
-    let registry = false
-    for line in read("$path/Cargo.lock")?.split("\n") {
-        if line == "[[package]]" { name = ""; version = ""; registry = false }
-        let kv = line.split("\"")
-        if kv.len() != 3 { continue }
-        if kv[0] == "name = " { name = kv[1].clone() }
-        if kv[0] == "version = " { version = kv[1].clone() }
-        if kv[0] == "source = " {
-            if kv[1] != "registry+https://github.com/rust-lang/crates.io-index" { fail problem("only crates.io sources are supported") }
-            registry = true
-        }
-        if registry && kv[0] == "checksum = " {
-            if !valid_version(name) || !valid_version(version) { fail problem("invalid crate") }
-            let crate = "$name-$version"
-            let dest = "$path/vendor/$crate"
-            let sum = kv[1]
-            let blob = fetch(cfg, "https://static.crates.io/crates/$name/$crate.crate", sum)?
-            unpack(blob, dest, .Strip)?
-            write("$dest/.cargo-checksum.json", "{\"files\":{},\"package\":\"$sum\"}")?
-        }
-    }
-    let dir = "$path/.cargo"
-    mkdir(dir)?
-    if absolute(dir)? != dir { fail problem("invalid Cargo config") }
-    let file = "$dir/config.toml"
-    let prev = if kind(file) == std.sys.FileKind.File { read(file)? } else { "" }
-    write(file, "$prev\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n[source.vendored-sources]\ndirectory = \"vendor\"\n")?
 }
 
 priv fn stage_source(cfg: Config, src: Source, dest: str) needs { Machine } fails { Problem } {

@@ -71,12 +71,16 @@ priv fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: s
         }
     }
     if paths.len() != 0 { env.push(variable("PATH", std.text.join(paths, ":"))) }
-    if a.vendor == "go" {
-        roots.push(mount("goproxy", "${work}/go-proxy", "/goproxy"))
-        env.push(variable("GOPROXY", "file:///goproxy"))
-        env.push(variable("GOFLAGS", "-mod=mod -modcacherw"))
-        env.push(variable("GOSUMDB", "off"))
-        env.push(variable("GOTOOLCHAIN", "local"))
+    // A fetch step shares the host network. Give it the bundled CA certificates
+    // and, on Linux, the host's resolver configuration.
+    if a.network != "" {
+        roots.push(mount("certificates", "${cfg.root}/ca.pem", "/etc/ssl/certs/ca-certificates.crt"))
+        env.push(slot_var("SSL_CERT_FILE", "certificates"))
+        if std.os.linux() {
+            for name in ["resolv.conf", "hosts"] {
+                if exists("/etc/$name") { roots.push(mount(name, "/etc/$name", "/etc/$name")) }
+            }
+        }
     }
     for slot in a.outputs {
         roots.push(casket.Root { name: "output_$slot", kind: "output", at: "$dest/$slot" })
@@ -92,7 +96,7 @@ priv fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: s
     if !std.os.linux() {
         for i in 0..roots.len() { roots[i].at = "" }
     }
-    casket.Action { roots, argv: args, cwd: casket.Value { root: "work" }, env }
+    casket.Action { roots, argv: args, cwd: casket.Value { root: "work" }, env, network: if a.network != "" { "host" } else { "off" } }
 }
 
 // Forward the Casket child invocation before running application code.
