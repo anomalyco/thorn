@@ -14,7 +14,7 @@ cp bin/thorn "$tmp/"
 cp -r examples/hello-c "$tmp/project"
 cd "$tmp"
 run() { env -i HOME="$tmp" PATH=/empty "$tmp/thorn" "$@"; }
-[[ $(run run hello -- hello) == hello ]]
+[[ $(run run hello -- hello) == 'Hello, world!' ]]
 [[ $(run run node@25 -- node -p 'process.versions.node.split(".")[0]') == 25 ]]
 cat > invalid.js <<'JS'
 export default thorn.build({ name: "invalid", tools: ["cc"], script: "exit 0" })
@@ -26,6 +26,6 @@ jq -e '.packages["root:gcc"].bundle and ([.packages | to_entries[] | select(.key
 [[ $(run run project/package.js -- hello) == hello ]]
 [[ $(env -i HOME="$tmp" THORN_OFFLINE=1 PATH=/empty ./thorn run project/package.js -- hello) == hello ]]
 run install hello
-[[ $("$tmp/.local/bin/hello") == hello ]]
+[[ $("$tmp/.local/bin/hello") == 'Hello, world!' ]]
 run uninstall hello
 echo 'single binary passed'

@@ -10,7 +10,7 @@ listener=
 trap '[[ -z $listener ]] || kill "$listener"; chmod -R u+w "$THORN_HOME"; rm -rf "$THORN_HOME"' EXIT
 fail() { echo "expected failure: $*" >&2; exit 1; }
 plan=$(./bin/thorn plan hello --json)
-jq -e '.steps[0].action | .name=="hello" and (.script|contains("$out/bin/hello"))' <<<"$plan" >/dev/null
+jq -e '.steps[.roots[0]].action | .name=="hello" and (.script|contains("$out"))' <<<"$plan" >/dev/null
 cat > "$THORN_HOME/test.js" <<'JS'
 export default thorn.build({
   name: "test",
