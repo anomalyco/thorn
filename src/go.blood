@@ -147,15 +147,22 @@ priv fn go_blob(cfg: Config, url: str, want: str, zip: bool, tmp: str) -> str ne
 }
 
 priv fn vendor_go(cfg: Config, path: str, proxy: str) needs { Machine } fails { Problem } {
-    if kind("${path}/go.mod") != std.sys.FileKind.File || kind("${path}/go.sum") != std.sys.FileKind.File || exists(proxy) {
-        fail problem("expected go.mod, go.sum and no Go proxy cache")
+    let mod = "${path}/go.mod"
+    let sums = "${path}/go.sum"
+    // docker/cli keeps its module under vendor.mod/vendor.sum so CalVer tags stay out of SemVer rules.
+    if kind(mod) != std.sys.FileKind.File && kind("${path}/vendor.mod") == std.sys.FileKind.File && kind("${path}/vendor.sum") == std.sys.FileKind.File {
+        copy("${path}/vendor.mod", mod)?
+        copy("${path}/vendor.sum", sums)?
+    }
+    if kind(mod) != std.sys.FileKind.File || kind(sums) != std.sys.FileKind.File || exists(proxy) {
+        fail problem("expected go.mod and go.sum, and no Go proxy cache")
     }
     notify(.Vendor, "Go dependencies")
     mkdir(proxy)?
     let tmp = "${cfg.tmp}/go-zip-${casket.Native.random()}"
     defer { let _ = try { remove(tmp)? } catch { _ => () } }
     let fetched: Vec<str> = []
-    for line in read("${path}/go.sum")?.split("\n") {
+    for line in read(sums)?.split("\n") {
         let cols = std.text.split_whitespace(line)
         if cols.len() == 0 { continue }
         if cols.len() != 3 { fail problem("invalid go.sum line: ${line}") }
