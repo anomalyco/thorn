@@ -8,6 +8,17 @@ tmp=$(mktemp -d "$PWD/.cache/global-cache.XXXXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 source tests/lib.sh
 export THORN_VERBOSE=1
+# The records are published per build key, so a recipe or engine change needs
+# a republished cache. Stop at the first lookup instead of building to find out.
+THORN_HOME="$tmp/probe" "$thorn" run hello -- hello >/dev/null 2>"$tmp/probe.log" &
+probe=$!
+while kill -0 "$probe" 2>/dev/null && ! grep -qE '^(restored|cache miss:) ' "$tmp/probe.log"; do sleep 0.2; done
+kill -TERM "$probe" 2>/dev/null || true
+wait "$probe" || true
+if grep -m1 -E '^(restored|cache miss:) ' "$tmp/probe.log" | grep -q '^cache miss: .*HTTP 404'; then
+  echo "skipped: the global cache has no records for this registry's build keys ($(grep -m1 '^cache miss:' "$tmp/probe.log" | cut -d: -f2 | tr -d ' ')); republish it first"
+  exit 77
+fi
 run() {
   local store=$1 expected=$2
   shift 2
