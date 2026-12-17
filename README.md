@@ -51,8 +51,7 @@ bun install --frozen-lockfile --offline --ignore-scripts --filter ./ --filter ./
 ```
 
 The cache layout targets Bun 1.4.4. Selected Git dependencies and custom
-registries are unsupported. See [OpenCode's recipe](https://github.com/anomalyco/opencode/blob/24e2cb9345effe0cb71c69c086aa822e055b6c66/thorn.js)
-for the headless CLI build. A cold install needs space for the source tree,
+registries are unsupported. A cold install needs space for the source tree,
 dependency cache and compiler output.
 
 ## Find a command
@@ -111,25 +110,13 @@ Thorn links commands into `~/.local/bin`. Put that directory first on `PATH` to 
 
 Installs ignore the current project's lock. Thorn builds the whole request before switching the profile and refuses to overwrite unrelated commands. Uninstalling removes the links and keeps the cached build.
 
-## Install from a private GitHub repository
-
-For a package delegated to a private GitHub commit, sign in with `gh` and select the one repository that Thorn may read:
-
-```sh
-THORN_GITHUB_REPO=example/tools thorn install example-tool
-```
-
-Thorn asks `gh` for the standalone root `thorn.js` at that commit and for checksum-pinned tagged source archives and release assets from the same repository. Use the same setting for subsequent lock or build commands. Other repositories still use the normal Git and HTTPS clients. Offline mode uses only local files.
-
-### Build an OCI image without Docker
+## Build an OCI image without Docker
 
 On Linux x86-64, [bpack](https://github.com/anomalyco/bpack) can package a
-static executable into an OCI archive inside Thorn's sandbox. The tool builds
-from source and needs private Blood access at build time. From this checkout:
+static executable into an OCI archive inside Thorn's sandbox. From this checkout:
 
 ```sh
 thorn registry update
-export THORN_GITHUB_REPO=anomalyco/blood-private
 out=$(thorn build examples/bpack/package.js)
 tar -tf "$out/image.tar"
 ```
@@ -400,9 +387,9 @@ On Linux, Make builds itself with the upstream bootstrap script, and Go builds f
 
 ## Working on Thorn
 
-[Blood](src) links the modules, evaluates them through PsychoScript and schedules Casket actions. The [library](src/api.blood) owns resolution, builds, cache and profiles. The [CLI](cli) handles arguments, environment defaults, terminal output and launching interactive commands. [Native bindings](native) handle filesystem operations, HTTPS, Git and archive codecs. Building requires a private Blood 0.0.2 compiler with its standard store, Clang/LLD, CMake, Ninja, Git, bsdtar, GNU tar, curl and a sibling `thorn-packages` checkout with generated indexes. The public release contains the resulting executable, not the compiler.
+[Blood](src) links the modules, evaluates them through PsychoScript and schedules Casket actions. The [library](src/api.blood) owns resolution, builds, cache and profiles. The [CLI](cli) handles arguments, environment defaults, terminal output and launching interactive commands. [Native bindings](native) handle filesystem operations, HTTPS, Git and archive codecs. Building requires the Blood 0.0.2 compiler with its standard store, Clang/LLD, CMake, Ninja, Git, bsdtar, GNU tar, curl and a sibling `thorn-packages` checkout with generated indexes.
 
-PsychoScript resolves its pinned regex package at build time. Keep a sibling `blood-private` checkout, set `BLOOD_REPO` to a local checkout, or give Git read access to fetch the pinned revision. Running Thorn requires no repository access for this dependency.
+PsychoScript fetches its pinned regex package at build time. Set `BLOOD_REPO` to a local checkout to build without fetching it.
 
 ```sh
 ./build.sh

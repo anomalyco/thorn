@@ -1,6 +1,6 @@
 # Releasing Thorn
 
-Thorn is built locally with the private Blood 0.0.2 compiler: Linux x86-64 on a Linux host, Apple Silicon on a Mac. Never upload the compiler, its standard store, caches or local workspaces. CI only checks maintainer scripts and syntax, publishes the signed manifest and copies the prebuilt npm tarball.
+Thorn is built locally with the Blood 0.0.2 compiler: Linux x86-64 on a Linux host, Apple Silicon on a Mac. Never upload the compiler, its standard store, caches or local workspaces. CI only checks maintainer scripts and syntax, publishes the signed manifest and copies the prebuilt npm tarball.
 
 ## Build
 

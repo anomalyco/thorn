@@ -21,9 +21,8 @@ env -i PATH=/empty ./demo "$PWD/data"
 
 This compiles the app, Thorn and its dependencies together. The local SDK
 contains Blood packages, native objects, the embedded registry and runtime,
-and a link driver. There's no CLI entry point or CLI adapter in it. Keep that
-directory local: it includes private build inputs. Distribute the application
-with the applicable [third-party notices](THIRD_PARTY.md), not the SDK.
+and a link driver. There's no CLI entry point or CLI adapter in it. Distribute
+the application with the applicable [third-party notices](THIRD_PARTY.md), not the SDK.
 
 To use your own workspace, include `thorn/src`, `thorn/psychoscript` and
 `thorn/pkg/*` as members; declare the `thorn` dependency with the capabilities
