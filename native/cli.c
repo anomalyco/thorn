@@ -4,8 +4,6 @@ void thorn_cli_init(void) {
 #ifdef __APPLE__
     setlocale(LC_CTYPE, "UTF-8");
 #else
-    // Keep name resolution inside static libc, even with systemd NSS plugins installed.
-    __nss_configure_lookup("hosts", "files dns");
     setlocale(LC_CTYPE, "C.UTF-8");
 #endif
 }
