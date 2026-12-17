@@ -10,7 +10,9 @@ digests by build ID. Thorn uses these hints to compute a requested package's
 build key without downloading its tools. It still verifies the signed root and
 rejects the shortcut if the output refers to another package in the store.
 Missing hints and cache misses use the normal dependency-first build. `thorn pack`
-always includes the full build graph.
+always includes the full build graph. Fetch steps (`network: true`) are ordinary
+records with input-addressed keys: they are predicted, restored, packed and
+published like any other build, and a hit skips the fetch.
 
 The key hashes the local v3 identity, including platform, builder policy, action,
 shell, inputs and their canonical digests. A pinned Ed25519 key authenticates

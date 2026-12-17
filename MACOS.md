@@ -68,6 +68,11 @@ The macOS sandbox is weaker than Linux's:
   tools behind them, so an OS update doesn't change cache keys.
 - A sandbox profile error is reported as an unsupported Darwin sandbox policy.
 
+A fetch step (`network: true`) gets the network through the sandbox profile:
+sockets, the system resolver (mDNSResponder) and the resolver and trust
+configuration under `/etc` and `/var/run`. `$SSL_CERT_FILE` names Thorn's CA
+bundle; there is no `/etc/ssl/certs` file on macOS. Every other step has no network.
+
 Linux sysroots, GNU-specific options and fixed Linux paths are not portable.
 A successful host build does not imply that every registry recipe supports
 the Mac.

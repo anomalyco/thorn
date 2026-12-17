@@ -35,25 +35,6 @@ thorn run node@24.11.1 -- node --version
 Upgrading from 0.1? Run `thorn update` and review the new lock. Recipe snapshots and cache records now use a portable archive format. Replace bootstrap strings like `"cc"` with package imports as shown below.
 
 
-### Bun workspaces
-
-Use a pinned Bun tool with `vendor: { bun: [".", "packages/cli"] }` to select
-workspace paths from a v1 text `bun.lock`. For a single package use `["."]`.
-Thorn resolves the lock in an isolated step, downloads public npm tarballs
-and verifies their SHA-512 integrity before populating `.thorn-bun` in the
-build directory. In the recipe, run the matching install without network
-access or lifecycle hooks:
-
-```sh
-export BUN_INSTALL_CACHE_DIR="$PWD/.thorn-bun"
-export NODE_PATH="$PWD/node_modules"
-bun install --frozen-lockfile --offline --ignore-scripts --filter ./ --filter ./packages/cli
-```
-
-The cache layout targets Bun 1.4.4. Selected Git dependencies and custom
-registries are unsupported. A cold install needs space for the source tree,
-dependency cache and compiler output.
-
 ## Find a command
 
 ```sh
@@ -165,7 +146,7 @@ thorn gc                    # preview only
 thorn gc --apply            # remove the listed builds
 ```
 
-Close running environments first. Thorn keeps the current and previous user profiles and every build they depend on. Project lockfiles record how to rebuild packages, not a request to retain them in the store. `gc` also removes runtimes unpacked by other Thorn versions and downloaded sources that no kept build names. Cached Git repositories and module trees are kept, because locked imports resolve from them offline.
+Close running environments first. Thorn keeps the current and previous user profiles and every build they depend on. Project lockfiles record how to rebuild packages, not a request to retain them in the store. `gc` also removes runtimes unpacked by other Thorn versions and downloaded sources that no kept build names. It keeps source and fetch pins. Cached Git repositories and module trees are kept, because locked imports resolve from them offline.
 
 ## Share a project
 
@@ -231,7 +212,7 @@ thorn run -- hello
 
 `thorn.build()` returns a description. `plan` shows the graph. `build` executes the work and prints the output path. Run it again and look for `cached`. Change `hello.c` and build again: you get a new path and the original stays intact.
 
-The script runs inside Casket with a writable copy of `src`, an empty home, temporary storage and no network, not even the host's loopback. Only declared outputs survive. Interactive shells and `thorn run` have ordinary host access.
+The script runs inside Casket with a writable copy of `src`, an empty home, temporary storage and no network, not even the host's loopback. Only a [fetch step](#fetch-dependencies) gets the network. Only declared outputs survive. Interactive shells and `thorn run` have ordinary host access.
 
 ## Use another package's files
 
@@ -393,6 +374,59 @@ On Linux, Make builds itself with the upstream bootstrap script, and Go builds f
 - `THORN_HOME` selects the store (default `~/.local/share/thorn`). `THORN_REGISTRY` selects another registry checkout. `THORN_OFFLINE=1` requires all inputs to be cached.
 - Only use trusted recipes. The sandbox isolates build inputs; it isn't a boundary for hostile programs. On Linux a PID namespace stops every process when the build ends. macOS has none: a process that leaves the build's process group, such as a daemon or `setsid` child, keeps running after the build. See [MACOS.md](MACOS.md#recipe-portability).
 
+## Fetch dependencies
+
+Build steps run offline. To use a language's package manager, split the build in two. A `network: true` step runs the package manager's own fetch command and saves what it downloaded. The build step takes that output as an input and runs offline as usual.
+
+```js
+const rust = thorn.import("rust")
+const version = "15.1.0"
+const source = { url: `https://github.com/BurntSushi/ripgrep/archive/refs/tags/${version}.tar.gz` }
+
+const deps = thorn.build({
+  name: "ripgrep-deps", version, source, tools: [rust], network: true,
+  script: `cargo vendor --locked "$out/vendor" | sed "s|$out/vendor|@vendor@|" > "$out/config.toml"`,
+})
+
+export default thorn.build({
+  name: "ripgrep", version, source, tools: [rust], env: { DEPS: deps.path() },
+  script: `
+    mkdir -p .cargo
+    sed "s|@vendor@|$DEPS/vendor|" "$DEPS/config.toml" > .cargo/config.toml
+    cargo build --release --locked --offline
+    install -Dm755 target/release/rg "$out/bin/rg"
+  `,
+})
+```
+
+A fetch step runs in the same sandbox with the host's network and Thorn's CA certificates in `$SSL_CERT_FILE`. On Linux the certificates are also at `/etc/ssl/certs/ca-certificates.crt`, beside the host's `/etc/resolv.conf` and `/etc/hosts`. On macOS the step may use the system resolver. Only a `script` or `run` step can set `network`.
+
+- The build step sees the fetched files read-only at their store path. Don't record `$out` in the fetched files; write a placeholder and substitute `$DEPS` in the build step, as above. On macOS `$out` is a temporary path and an output that mentions it fails.
+- The step's build key covers its action, source and inputs like any other step. Once its output is in the store or a cache, Thorn reuses it without fetching. `THORN_OFFLINE=1` fails a fetch step that would have to run.
+- Fetch steps are ordinary packages: they can be packed, restored and served by the global cache, and building one directly shows what it fetched.
+- Package managers run install scripts with the network during the fetch. Prefer skipping them there (`--ignore-scripts`) and run builds in the offline step.
+- Give a fetch step only the source it needs. Its build key and pin change with its source, so a fetch from `source: "."` runs again after every edit.
+
+Other ecosystems follow the same shape:
+
+| Fetch step | Build step |
+| --- | --- |
+| `GOMODCACHE="$out" GOFLAGS=-modcacherw go mod download` | `GOMODCACHE="$DEPS" GOPROXY=off go build` |
+| `npm ci --ignore-scripts && mv node_modules "$out/"` | `cp -R "$DEPS/node_modules" . && chmod -R u+w node_modules` |
+| `bun install --frozen-lockfile --ignore-scripts`, then copy each `node_modules` | copy them back, then `bun run build` |
+
+### Pin fetched dependencies
+
+A fetch can change under the same inputs: an upstream registry may serve different files, or the fetch may not be reproducible. Thorn records what each fetch produced and fails when a later fetch differs:
+
+```
+fetch output differs from thorn.lock (the fetch isn't reproducible, or upstream changed)
+```
+
+`thorn lock` runs the project's fetch steps for this platform, building their tools if needed, and records each output's canonical digest in the `fetches` section of `thorn.lock`. An entry's key is `<name>@<version> <platform> <hash>`. The hash covers the step's action (script, source, environment and platform) and the digest of a local or Git source. It leaves out the digests of tools and other inputs, so machines whose tool builds differ in some bytes agree on the key. `thorn update` accepts new outputs; `thorn update --only ripgrep-deps` accepts one. Lock entries for another platform stay while that platform's plan still has the step; lock on that platform to add them. A lock without an entry for a fetch warns and falls back to the machine's pin.
+
+Without a project lock, for example in `thorn install`, a machine pins the first output it fetched for each key under `$THORN_HOME/sources/fetch-*.pin`. Remove the named file to accept a new output.
+
 ## Working on Thorn
 
 [Blood](src) links the modules, evaluates them through PsychoScript and schedules Casket actions. The [library](src/api.blood) owns resolution, builds, cache and profiles. The [CLI](cli) handles arguments, environment defaults, terminal output and launching interactive commands. [Native bindings](native) handle filesystem operations, HTTPS, Git and archive codecs. Building requires the Blood 0.0.2 compiler with its standard store, Clang/LLD, CMake, Ninja, Git, bsdtar, GNU tar, curl and a sibling `thorn-packages` checkout with generated indexes.
@@ -405,6 +439,6 @@ tests/all.sh            # offline tests
 tests/all.sh --network  # also download packages and use the production cache
 ```
 
-Offline on Linux: `tests/cli.sh`, `catalog.sh`, `discover.sh`, `registry.sh`, `releases.sh`, `private.sh`, `profile.sh`, `sysroot.sh`, `relocation.sh`, `scheduler.sh`, `gc.sh`, `launch.sh`, `lock.sh`, `import-version.sh`, `archive.sh`, `library.sh` (also builds the [embedding example](LIBRARY.md)), `upgrade.sh` and `cache-trust.sh` (both relink an isolated copy against a loopback HTTPS origin and disposable keys), and `node --test tests/global-cache.mjs tests/demand.mjs` for the cache Workers. Networked: `./smoke.sh`, `tests/portable.sh`, `bun.sh`, `acceptance.sh` (runs `environment.sh`) and `global-cache.sh`, which needs live production records. On macOS, `tests/all.sh` runs `macos.sh` and `profile.sh`, plus `macos-tools.sh` with `--network`. Tests ignore inherited `THORN_*` settings ([tests/lib.sh](tests/lib.sh)); a platform-specific test exits 77 when skipped.
+Offline on Linux: `tests/cli.sh`, `catalog.sh`, `discover.sh`, `registry.sh`, `releases.sh`, `private.sh`, `profile.sh`, `sysroot.sh`, `relocation.sh`, `scheduler.sh`, `gc.sh`, `launch.sh`, `lock.sh`, `fetch.sh` (network steps against a loopback server, lock and machine pins), `import-version.sh`, `archive.sh`, `library.sh` (also builds the [embedding example](LIBRARY.md)), `upgrade.sh` and `cache-trust.sh` (both relink an isolated copy against a loopback HTTPS origin and disposable keys), and `node --test tests/global-cache.mjs tests/demand.mjs` for the cache Workers. Networked: `./smoke.sh`, `tests/portable.sh`, `bun.sh` and `go.sh` (fetch steps against the npm registry and the Go module proxy), `acceptance.sh` (runs `environment.sh`) and `global-cache.sh`, which needs live production records. On macOS, `tests/all.sh` runs `macos.sh` and `profile.sh`, plus `macos-tools.sh` with `--network`. Tests ignore inherited `THORN_*` settings ([tests/lib.sh](tests/lib.sh)); a platform-specific test exits 77 when skipped.
 
 The [five-tool environment](examples/project.js) exercises Git, Python, Node, PostgreSQL and ripgrep. The tests cover scoped overrides, Git locking, using a cached build offline, real shared libraries and cross-compilation. See [Releasing](RELEASING.md) for the local build and publication process.
