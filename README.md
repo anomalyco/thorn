@@ -320,6 +320,14 @@ const fork = thorn.import("widget@2.1.0", { source: "./my-checkout" })
 
 Here `widget` is illustrative. `upstream` supplies its own recipe. `fork` keeps the published recipe but changes the source directory. A source override must match what that recipe expects. The Node recipes install upstream binary archives; they don't compile a Node checkout.
 
+A published recipe can derive a registry import's version from the version being built, using `{version}`, `{major}`, `{minor}` or `{patch}`, with an optional integer offset. For example, a `rust` 1.100.1 recipe can write:
+
+```js
+const seed = thorn.import("rust-bootstrap@{major}.{minor-1}")
+```
+
+That resolves `rust-bootstrap@1.99` to the newest 1.99.x release and records the substituted address in `thorn.lock`. Placeholders require the importing recipe to have a selected version and only apply to named package imports; Git and relative addresses reject them. Negative or missing version components and malformed placeholders are errors.
+
 Change a dependency in just one branch of a graph:
 
 ```js
@@ -397,6 +405,6 @@ tests/all.sh            # offline tests
 tests/all.sh --network  # also download packages and use the production cache
 ```
 
-Offline on Linux: `tests/cli.sh`, `catalog.sh`, `discover.sh`, `registry.sh`, `releases.sh`, `private.sh`, `profile.sh`, `sysroot.sh`, `relocation.sh`, `scheduler.sh`, `gc.sh`, `launch.sh`, `lock.sh`, `archive.sh`, `library.sh` (also builds the [embedding example](LIBRARY.md)), `upgrade.sh` and `cache-trust.sh` (both relink an isolated copy against a loopback HTTPS origin and disposable keys), and `node --test tests/global-cache.mjs tests/demand.mjs` for the cache Workers. Networked: `./smoke.sh`, `tests/portable.sh`, `bun.sh`, `acceptance.sh` (runs `environment.sh`) and `global-cache.sh`, which needs live production records. On macOS, `tests/all.sh` runs `macos.sh` and `profile.sh`, plus `macos-tools.sh` with `--network`. Tests ignore inherited `THORN_*` settings ([tests/lib.sh](tests/lib.sh)); a platform-specific test exits 77 when skipped.
+Offline on Linux: `tests/cli.sh`, `catalog.sh`, `discover.sh`, `registry.sh`, `releases.sh`, `private.sh`, `profile.sh`, `sysroot.sh`, `relocation.sh`, `scheduler.sh`, `gc.sh`, `launch.sh`, `lock.sh`, `import-version.sh`, `archive.sh`, `library.sh` (also builds the [embedding example](LIBRARY.md)), `upgrade.sh` and `cache-trust.sh` (both relink an isolated copy against a loopback HTTPS origin and disposable keys), and `node --test tests/global-cache.mjs tests/demand.mjs` for the cache Workers. Networked: `./smoke.sh`, `tests/portable.sh`, `bun.sh`, `acceptance.sh` (runs `environment.sh`) and `global-cache.sh`, which needs live production records. On macOS, `tests/all.sh` runs `macos.sh` and `profile.sh`, plus `macos-tools.sh` with `--network`. Tests ignore inherited `THORN_*` settings ([tests/lib.sh](tests/lib.sh)); a platform-specific test exits 77 when skipped.
 
 The [five-tool environment](examples/project.js) exercises Git, Python, Node, PostgreSQL and ripgrep. The tests cover scoped overrides, Git locking, using a cached build offline, real shared libraries and cross-compilation. See [Releasing](RELEASING.md) for the local build and publication process.
