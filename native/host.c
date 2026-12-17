@@ -27,12 +27,21 @@
 #include <unistd.h>
 
 extern const unsigned char runtime_start[], runtime_end[];
+// Every host gets these, not only the CLI. A systemd NSS plugin built for the
+// system's libc crashes the static one on the first download, and libarchive
+// can't convert UTF-8 member names in the default C locale.
+__attribute__((constructor)) static void thorn_host_init(void) {
 #ifndef __APPLE__
-// Keep name resolution inside static libc, even with systemd NSS plugins
-// installed. Every host gets this, not only the CLI: a plugin built for the
-// system's libc crashes the static one on the first download.
-__attribute__((constructor)) static void thorn_resolver(void) { __nss_configure_lookup("hosts", "files dns"); }
+    __nss_configure_lookup("hosts", "files dns");
 #endif
+    const char *ctype = setlocale(LC_CTYPE, NULL);
+    if (ctype && (!strcmp(ctype, "C") || !strcmp(ctype, "POSIX")))
+#ifdef __APPLE__
+        setlocale(LC_CTYPE, "UTF-8");
+#else
+        setlocale(LC_CTYPE, "C.UTF-8");
+#endif
+}
 const char *thorn_version(void) { return THORN_VERSION; }
 const char *thorn_assets(void) { return THORN_ASSETS; }
 // Returned strings live in one per-thread buffer, valid until the next call on that thread.
