@@ -97,7 +97,7 @@ priv fn lock_data(path: str, text: str) -> std.json.Value fails { Problem } {
     let data = std.json.decode<std.json.Value>(text) ?? fail problem("invalid JSON in $path; fix it or delete it and run thorn lock")
     let version = if field(data, "version") is .Number { value } { value.text.clone() } else { "" }
     if version != "1" { fail problem("unsupported lock version in $path; expected 1") }
-    for section in ["imports", "packages", "sources"] {
+    for section in ["imports", "packages", "sources", "fetches"] {
         let v = field(data, section)
         if !(v is .Null) && !(v is .Object { .. }) { fail problem("invalid $section in $path") }
     }
@@ -117,7 +117,7 @@ priv fn lock_body(data: std.json.Value) -> std.json.Value {
     let b = std.json.object()
     b.add("version", std.json.Value.Number { value: std.json.Number { text: "1" } })
     b.add("imports", sorted(field(data, "imports")))
-    for section in ["packages", "sources"] {
+    for section in ["packages", "sources", "fetches"] {
         let v = sorted(field(data, section))
         if v is .Object { keys, .. } { if keys.len() > 0 { b.add(section, v) } }
     }
@@ -133,8 +133,8 @@ priv fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> Loc
     cfg.pins = pins
     cfg.only = only.clone()
     let r = resolve(cfg, target, false)?
-    if only != "" && !exists("${cfg.tmp}/updated") { fail fault(.NotFound, "no import matched $only", "check the address in your project file") }
-    let resolved: Vec<std.json.Value> = [r.resolved]
+    let resolved: Vec<std.json.Value> = [r.resolved.clone()]
+    let others: Vec<Step> = []
     for platform in ["linux-amd64", "darwin-arm64"] {
         if platform == r.cfg.platform { continue }
         let other = r.cfg.clone()
@@ -146,7 +146,10 @@ priv fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> Loc
             }
         }
         resolved.push(data.resolved)
+        for s in data.steps { if s.action.network != "" { others.push(s.clone()) } }
     }
+    lock_fetches(r, others)?
+    if only != "" && !exists("${cfg.tmp}/updated") { fail fault(.NotFound, "no import matched $only", "check the address in your project file") }
     for versions in resolved {
         if versions is .Object { keys, values } {
             for j in 0..keys.len() {

@@ -81,7 +81,7 @@ pub struct PackageInfo {
 /// report how a step was satisfied. Miss and Warning explain themselves in
 /// message. Waiting means another process holds the store lock.
 @derive(std.Json)
-pub copy enum Phase { Resolve, Check, Fetch, Download, Vendor, Build, Unpack, Compose, Reuse, Restored, Restore, Pack, Miss, Warning, Waiting }
+pub copy enum Phase { Resolve, Check, Fetch, Download, Build, Unpack, Compose, Reuse, Restored, Restore, Pack, Miss, Warning, Waiting }
 @derive(std.Json)
 pub struct Progress {
     phase: Phase

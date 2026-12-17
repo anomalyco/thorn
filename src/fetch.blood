@@ -1,0 +1,71 @@
+namespace thorn;
+
+// A network step's output is pinned by its fetch key: the step's label, its
+// platform and a hash of its action and source digest. Tool and input digests
+// are left out, so machines whose toolchain builds differ still agree.
+@derive(std.Json)
+priv struct FetchInput { action: Action, source: str }
+
+priv fn fetch_key(s: Step, source: str) -> str {
+    "${step_label(s)} ${s.action.platform} ${sha(std.json.encode(FetchInput { action: s.action.clone(), source: source.clone() }))}"
+}
+
+priv fn fetch_differs(s: Step, pinned: str, hint: str) -> Problem {
+    Problem {
+        message: "fetch output differs from $pinned (the fetch isn't reproducible, or upstream changed)",
+        kind: .Integrity, hint: hint.clone(), step: step_label(s),
+    }
+}
+
+/// A build checks the project's pin, or else the first output this machine
+/// fetched for the key. Locking records pins in the calling process instead.
+priv fn check_fetch(cfg: Config, s: Step, key: str, sum: str) needs { Machine } fails { Problem } {
+    if !(cfg.pins is .Read) { return }
+    if cfg.locked && !cfg.transient {
+        let pinned = string(field(field(json("${cfg.tmp}/lock")?, "fetches"), key))
+        if pinned != "" {
+            if pinned != sum { fail fetch_differs(s, "thorn.lock", "run thorn update --only ${s.action.name} to accept the new output") }
+            return
+        }
+        notice(.Warning, s.action.name, "fetch output is not pinned in thorn.lock; run thorn lock")
+    }
+    let path = "${cfg.home}/sources/fetch-${sha(key)}.pin"
+    if exists(path) {
+        if read(path)?.trim() != sum { fail fetch_differs(s, "the first fetch on this machine", "remove $path to accept the new output") }
+        return
+    }
+    write(path, sum)?
+}
+
+/// Fetch the plan's network steps and record their outputs in the next lock.
+/// Pins for other platforms are kept while their steps remain.
+priv fn lock_fetches(r: Resolution, others: Vec<Step>) needs { Machine } fails { Problem } {
+    let cfg = r.cfg
+    let roots: Vec<u64> = []
+    for i in 0..r.plan.steps.len() {
+        if r.plan.steps[i].action.network != "" { roots.push(i) }
+    }
+    if roots.len() > 0 {
+        let built = schedule(cfg, r.modules, Plan { steps: r.plan.steps.clone(), roots: roots.clone() })?
+        for i in roots {
+            let s = r.plan.steps[i]
+            let key = if built[i].fetch != "" { built[i].fetch.clone() } else { fetch_key(s, "") }
+            let sum = built[i].digest
+            let refresh = updating(cfg, step_label(s))?
+            let pinned = string(pin(cfg, "fetches", key)?)
+            if pinned != "" && pinned != sum && !refresh {
+                fail fetch_differs(s, "thorn.lock", "run thorn update --only ${s.action.name} to accept the new output")
+            }
+            record(cfg, "fetches", key, text(sum))?
+        }
+    }
+    let old = field(json("${cfg.tmp}/lock")?, "fetches")
+    if old is .Object { keys, values } {
+        for j in 0..keys.len() {
+            let key = keys.get(j)
+            for s in others {
+                if key.starts_with("${step_label(s)} ${s.action.platform} ") { record(cfg, "fetches", key, values.get(j))? }
+            }
+        }
+    }
+}

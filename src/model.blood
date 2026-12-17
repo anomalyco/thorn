@@ -34,13 +34,15 @@ pub struct Action {
     runsOn: str
     outputs: Vec<str>
     source: Source
-    vendor: str
-    @std.Json(omit_empty: true) workspaces: Vec<str> = []
+    // Always empty. Kept so the build keys of existing records stay the same.
+    vendor: str = ""
     script: str
     argv: Vec<Arg>
     tools: Vec<Tool>
     env: Vec<Binding>
     files: Vec<Binding>
+    /// "host" for a fetch step: it runs with network access. Empty otherwise.
+    @std.Json(omit_empty: true) network: str = ""
 }
 
 @derive(std.Json)
@@ -89,6 +91,7 @@ priv fn check(a: Action) fails { Problem } {
     if count != 1 || a.outputs.len() == 0 { fail problem("${a.name}: expected one nonempty action and at least one output") }
     // Outputs and env entries become variables beside these.
     let reserved: Vec<str> = ["HOME", "TMPDIR", "LC_ALL", "TZ", "SOURCE_DATE_EPOCH", "PATH"]
+    if a.network != "" { reserved.push("SSL_CERT_FILE") }
     let names: Vec<str> = []
     for slot in a.outputs {
         if !word(slot) || slot.contains("-") { fail problem("invalid output $slot") }
@@ -102,8 +105,10 @@ priv fn check(a: Action) fails { Problem } {
         if names.contains(e.name) { fail problem("variable ${e.name} duplicates an output or variable") }
         names.push(e.name.clone())
     }
-    if a.vendor != "" && a.vendor != "cargo" && a.vendor != "bun" && a.vendor != "go" { fail problem("unknown vendor: ${a.vendor}") }
-    if (a.vendor == "bun") != (a.workspaces.len() > 0) { fail problem("expected Bun workspace selection") }
+    if a.vendor != "" { fail problem("${a.name}: vendor was removed; fetch dependencies in a network: true step") }
+    if a.network != "" && (a.network != "host" || (a.script == "" && a.argv.len() == 0)) {
+        fail problem("${a.name}: only a script or run step can use the network")
+    }
     if a.source.strip > 1 || (a.source.file != "" && (!relative(a.source.file) || a.source.file.contains("/") || a.source.url == "")) { fail problem("invalid source file or strip count") }
     if a.source.git != "" && (a.source.local != "" || a.source.url != "" || a.source.sha256 != "") { fail problem("ambiguous source") }
     if a.source.url != "" || a.source.sha256 != "" {

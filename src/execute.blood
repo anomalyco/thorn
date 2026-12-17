@@ -1,7 +1,7 @@
 namespace thorn;
 
 @derive(std.Json)
-priv struct Built { dest: str, outputs: Vec<str>, digest: str, reused: bool, shareable: bool }
+priv struct Built { dest: str, outputs: Vec<str>, digest: str, reused: bool, shareable: bool, @std.Json(omit_empty: true) fetch: str = "" }
 
 priv fn reference(b: Built, slot: str) -> str fails { Problem } {
     for output in b.outputs {
@@ -88,11 +88,11 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
             for link in a.links { link_to(link.value.text, "$result/out/${link.name}")? }
         } else {
             if a.runsOn != host_platform()? { fail problem("${a.name}: no ${a.runsOn} builder available") }
+            if a.network != "" && cfg.options.offline {
+                fail fault(.Offline, "offline: ${step_label(s)} fetches from the network", "unset THORN_OFFLINE to allow downloads")
+            }
             mkdir("$work/src")?
             if src.url != "" { stage_source(cfg, src, "$work/src")? }
-            if a.vendor == "bun" { vendor_bun(cfg, a, work, refs)? }
-            if a.vendor == "cargo" { vendor(cfg, "$work/src")? }
-            if a.vendor == "go" { vendor_go(cfg, "$work/src", "$work/go-proxy")? }
             let action = job(cfg, a, work, refs, "${store_prefix()}/$key-${a.name}/files", "$work/src")?
             step_event(.Build, s, "", 0, 0)
             sandbox(cfg, action, work)?
@@ -113,7 +113,12 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
         sum = materialize(record, "${cfg.home}/store", a.outputs, "")?
         publish(record, dest)?
     }
-    Built { dest: "$dest/files", outputs: a.outputs.clone(), digest: sum, reused, shareable }
+    let fetch = ""
+    if a.network != "" {
+        fetch = fetch_key(s, identity.source)
+        check_fetch(cfg, s, fetch, sum)?
+    }
+    Built { dest: "$dest/files", outputs: a.outputs.clone(), digest: sum, reused, shareable, fetch }
 }
 
 priv fn root_paths(build: Build) -> Vec<str> {
