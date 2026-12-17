@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# A clean dependency install, offline rebuild, and a poisoned cache entry.
+# A Bun install in a fetch step from the npm registry, then an offline build
+# that reuses it, and the machine's pin of what was fetched.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source tests/lib.sh
 cli=$PWD/bin/thorn
+mkdir -p .cache
 tmp=$(mktemp -d "$PWD/.cache/bun-test.XXXXXXXX")
-trap 'find "$tmp" -type d -exec chmod u+w {} +; rm -rf "$tmp"' EXIT
+trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 export THORN_HOME=$tmp/home HOME=$tmp THORN_CACHE=0
-unset THORN_REGISTRY THORN_OFFLINE
 cd "$tmp"
-mkdir src
-echo '{"name":"example","dependencies":{"semver":"7.8.5"}}' >src/package.json
-cat >src/bun.lock <<'JSON'
+mkdir deps src
+echo '{"name":"example","dependencies":{"semver":"7.8.5"}}' >deps/package.json
+cat >deps/bun.lock <<'JSON'
 {
   "lockfileVersion": 1,
   "configVersion": 1,
@@ -22,26 +24,33 @@ cat >src/bun.lock <<'JSON'
   },
 }
 JSON
+echo 'console.log(require("semver").inc("1.2.3", "minor"))' >src/main.js
 cat > thorn.js <<'JS'
 const bun = thorn.import("bun@1.4.4")
-export default thorn.build({
-  name: "example", source: "./src", tools: [bun], vendor: { bun: ["."] },
+const deps = thorn.build({
+  name: "example-deps", version: "1.0.0", source: "./deps", tools: [bun], network: true,
   script: `
-    BUN_INSTALL_CACHE_DIR="$PWD/.thorn-bun" bun install --offline --ignore-scripts --frozen-lockfile
-    NODE_PATH="$PWD/node_modules" bun --no-install -e 'console.log(require("semver").inc("1.2.3", "minor"))' > "$out/result"
+    bun install --frozen-lockfile --ignore-scripts --backend=copyfile
+    mv node_modules "$out/"
+  `,
+})
+export default thorn.build({
+  name: "example", version: "1.0.0", source: "./src", tools: [bun], env: { DEPS: deps.path() },
+  script: `
+    cp -R "$DEPS/node_modules" .
+    chmod -R u+w node_modules
+    NODE_PATH="$PWD/node_modules" bun --no-install main.js > "$out/result"
   `,
 })
 JS
 out=$("$cli" build thorn.js)
 [[ $(cat "$out/result") == 1.3.0 ]]
+ls "$THORN_HOME"/sources/fetch-*.pin >/dev/null
 export THORN_OFFLINE=1
 touch src/rebuild
 out=$("$cli" build thorn.js)
 [[ $(cat "$out/result") == 1.3.0 ]]
-cache=$(find "$THORN_HOME/sources" -type f | grep -E '/[0-9a-f]{128}$')
-echo broken > "$cache"
-touch src/recheck
+touch deps/refetch
 if "$cli" build thorn.js >log 2>&1; then exit 1; fi
-grep -q 'downloading again: corrupt source' log
-grep -q 'offline: missing https://registry.npmjs.org/semver/' log
-echo 'Bun vendoring passed'
+grep -q 'offline: example-deps@1.0.0 fetches from the network' log
+echo 'Bun fetch passed'

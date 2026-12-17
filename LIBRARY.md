@@ -96,7 +96,7 @@ let child = env.run(["hello"])?
 | `install(names)`, `sync(target)`, `uninstall(names)` | Profile changes with previous and current selections |
 | `list()` | Installed names, versions and output paths |
 | `rollback()` | Restore the previous profile; the changes it made |
-| `lock(target)`, `update(target, only)` | Lockfile path, change status and version changes; `""` updates all |
+| `lock(target)`, `update(target, only)` | Lockfile path, change status and version changes; `""` updates all. Both run the plan's [fetch steps](README.md#pin-fetched-dependencies) to pin their outputs |
 | `pack(directory, target)`, `restore(location, digest)` | Index digest and record counts |
 | `gc(apply)` | Unused record IDs, then other reclaimable paths under `home`; `false` previews, `true` removes |
 

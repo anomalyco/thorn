@@ -19,8 +19,12 @@ s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequ
 print(s.server_address[1], flush=True)
 s.serve_forever()' "$testdir/www" > "$testdir/port" 2>/dev/null &
 server=$!
-for _ in $(seq 50); do [[ -s $testdir/port ]] && break; sleep 0.1; done
+disown "$server"
+for _ in $(seq 300); do [[ -s $testdir/port ]] && break; sleep 0.1; done
 port=$(<"$testdir/port")
+[[ -n $port ]] || { echo 'loopback server did not start' >&2; exit 1; }
+platform=linux-amd64
+[[ $(uname -s) == Darwin ]] && platform=darwin-arm64
 cd "$testdir/project"
 recipe() {
   cat > thorn.js <<JS
@@ -56,7 +60,7 @@ out=$("$cli" build)
 "$cli" lock >/dev/null
 jq -e '.fetches | length == 1' thorn.lock >/dev/null
 key=$(jq -r '.fetches | keys[0]' thorn.lock)
-[[ $key == "deps@1.0.0 linux-amd64 "* ]]
+[[ $key == "deps@1.0.0 $platform "* ]]
 cp thorn.lock locked
 
 # Another machine fetching different bytes fails against the lock.
@@ -72,7 +76,7 @@ out=$("$cli" build)
 # A changed step gets a new key and its old pin is pruned.
 recipe 1.0.1
 "$cli" lock >/dev/null
-jq -e '.fetches | length == 1 and (keys[0] | startswith("deps@1.0.1 linux-amd64 "))' thorn.lock >/dev/null
+jq -e --arg prefix "deps@1.0.1 $platform " '.fetches | length == 1 and (keys[0] | startswith($prefix))' thorn.lock >/dev/null
 
 # Fetching is never offline.
 export THORN_HOME="$testdir/offline" THORN_OFFLINE=1
