@@ -63,7 +63,9 @@ JSON
 npm install --prefix "$stage/npm" --offline --no-fund --no-audit --ignore-scripts "$dest/anomaly-thorn-$v.tgz" >/dev/null
 "$stage/npm/node_modules/.bin/thorn" versions ripgrep | grep -Fx 16.0.0 >/dev/null
 [[ $("$stage/npm/node_modules/.bin/thorn" --version) == "thorn $v" ]]
-"$stage/npm/node_modules/.bin/thorn" run hello -- hello | grep -Fx hello
+# Registry packages build from source, so check the sandbox with a local recipe.
+echo 'export default thorn.build({ name: "probe", script: "echo ok > $out/probe" })' > "$stage/probe.js"
+[[ $(cat "$("$stage/npm/node_modules/.bin/thorn" build "$stage/probe.js")/probe") == ok ]]
 sha=$(sha256sum < "$dest/$name.tar.gz" | cut -d' ' -f1)
 url=https://github.com/anomalyco/thorn/releases/download/v$v/$name.tar.gz
 mkdir -p "$stage/aur"
