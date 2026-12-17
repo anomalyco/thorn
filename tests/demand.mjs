@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { generateKeyPairSync, verify, createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { advance, approved, collect, cooldown, limit, poll, publish, schedule } from "../cache/demand/jobs.mjs"
+import { advance, approved, collect, cooldown, limit, poll, publish, retry, schedule } from "../cache/demand/jobs.mjs"
 import { serve } from "../cache/worker.mjs"
 
 const key = "a".repeat(64)
@@ -209,7 +209,8 @@ test("transient errors retry without restarting; lost or stuck containers are bo
   const step = now => advance({ storage: db, container, bucket, secret, key, entry: built().entry, now })
   await step(0)
   container.broken = "connection lost"
-  await assert.rejects(step(poll), /connection lost/)
+  const later = await step(poll)
+  assert.ok(later >= poll + retry && later < poll + 5 * retry)
   assert.equal(bucket.objects[`jobs/${key}`].state, "retrying")
   assert.equal(container.running, true)
   delete container.broken
@@ -228,6 +229,29 @@ test("transient errors retry without restarting; lost or stuck containers are bo
   assert.equal(await advance({ storage: other, container: slow, bucket, secret, key, entry: built().entry, now: limit + 1 }), null)
   assert.equal(bucket.objects[`jobs/${key}`].error, "timed out")
   assert.equal(slow.running, false)
+})
+
+test("a full container pool waits without using restarts, then gives up after the limit", async () => {
+  const container = vm({})
+  const start = container.start
+  container.start = () => { throw Error("Maximum number of running container instances exceeded") }
+  const db = storage()
+  const bucket = r2()
+  const step = now => advance({ storage: db, container, bucket, secret, key, entry: built().entry, now, random: () => 0 })
+  for (let i = 0; i < 5; i++) assert.equal(await step(i * retry), (i + 1) * retry)
+  assert.equal(db.row.job.attempt, 0)
+  assert.equal(bucket.objects[`jobs/${key}`].state, "retrying")
+  container.start = start
+  assert.equal(await step(5 * retry), 5 * retry + poll)
+  assert.equal(db.row.job.attempt, 1)
+  assert.equal(db.row.job.queued, 0)
+
+  const full = vm({})
+  full.start = () => { throw Error("Maximum number of running container instances exceeded") }
+  const other = storage()
+  await advance({ storage: other, container: full, bucket, secret, key, entry: built().entry, now: 0 })
+  assert.equal(await advance({ storage: other, container: full, bucket, secret, key, entry: built().entry, now: limit + 1 }), null)
+  assert.match(bucket.objects[`jobs/${key}`].error, /^gave up: Maximum number/)
 })
 
 test("the catalog and the VM hash the same machine-readable plan", () => {

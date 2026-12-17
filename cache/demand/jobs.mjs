@@ -5,6 +5,7 @@ export const poll = 5 * 60_000
 export const idle = 20 * 60_000
 export const limit = 6 * 60 * 60_000
 export const cooldown = 7 * 24 * 60 * 60_000
+export const retry = 60_000
 const restarts = 3
 
 // Keep duplicate misses out even while getAlarm() is null during execution.
@@ -83,10 +84,12 @@ export async function publish(bucket, secret, key, { blob, digest: tree, body, t
 }
 
 // One alarm delivery: start the container, poll it, or publish its result.
-// Returns the next alarm time, or null when the job is over. Throws only for
-// transient errors, which Cloudflare retries without restarting the build.
-export async function advance({ storage, container, bucket, secret, key, entry, now = Date.now() }) {
-  const job = await storage.get("job") ?? { attempt: 0 }
+// Returns the next alarm time, or null when the job is over. Transient errors,
+// including a full container pool, reschedule the same job with jitter:
+// Cloudflare's own alarm retries give up after a few quick attempts.
+export async function advance({ storage, container, bucket, secret, key, entry, now = Date.now(), random = Math.random }) {
+  const job = await storage.get("job") ?? { attempt: 0, queued: now }
+  job.queued ??= now
   const status = (state, extra) => bucket.put(`jobs/${key}`, JSON.stringify({ state, at: now, attempt: job.attempt, ...extra }))
   async function finish(state, extra) {
     if (container.running) await container.destroy()
@@ -106,8 +109,9 @@ export async function advance({ storage, container, bucket, secret, key, entry, 
       if (job.attempt >= restarts) return await fail("container stopped")
       launch(container, entry)
       await container.setInactivityTimeout(idle)
-      await storage.put("job", { started: now, attempt: job.attempt + 1 })
       job.attempt++
+      job.started = now
+      await storage.put("job", job)
       await status("building")
       return now + poll
     }
@@ -121,8 +125,10 @@ export async function advance({ storage, container, bucket, secret, key, entry, 
     return await finish(state)
   } catch (error) {
     if (error.final) return fail(error.message)
+    if (now - job.queued > limit) return fail(`gave up: ${error.message}`)
     console.error(JSON.stringify({ key, spec: entry.spec, retry: error.message }))
+    await storage.put("job", job)
     await status("retrying", { error: error.message.slice(0, 200) }).catch(() => {})
-    throw error
+    return now + retry + Math.floor(random() * 4 * retry)
   }
 }
