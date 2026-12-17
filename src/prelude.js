@@ -74,6 +74,7 @@ function evaluate(id, platform, redirects, config) {
       return override
     },
     build(spec) {
+      if (spec.vendor !== undefined) throw new Error("vendor was removed; fetch dependencies in a network: true step")
       checkKeys(spec, ["version","name","outputs","source","tools","env","script","run","network","runsOn","sysroot","requires"])
       if ((spec.script !== undefined) === (spec.run !== undefined)) throw new Error("expected exactly one of script or run")
       if (spec.network !== undefined && typeof spec.network !== "boolean") throw new Error("expected network: true or false")
