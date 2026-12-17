@@ -4,7 +4,7 @@ export HOME=/tmp THORN_HOME=/tmp/data THORN_REGISTRY=/registry THORN_JOBS=4
 out=/tmp/job
 /busybox mkdir -p $out
 build() {
-  /thorn plan "$SPEC" > $out/plan 2>> $out/log || { echo "plan exited $?"; return; }
+  /thorn plan "$SPEC" --json > $out/plan 2>> $out/log || { echo "plan exited $?"; return; }
   echo "$PLAN  $out/plan" | /busybox sha256sum -c -s - || { echo "plan mismatch"; return; }
   /thorn pack /tmp/pack "$SPEC" > $out/index 2>> $out/log || { echo "pack exited $?"; return; }
   echo ok

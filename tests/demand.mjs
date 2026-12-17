@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { generateKeyPairSync, verify, createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
 import test from "node:test"
 import { advance, approved, collect, cooldown, limit, poll, publish, schedule } from "../cache/demand/jobs.mjs"
 import { serve } from "../cache/worker.mjs"
@@ -227,4 +228,9 @@ test("transient errors retry without restarting; lost or stuck containers are bo
   assert.equal(await advance({ storage: other, container: slow, bucket, secret, key, entry: built().entry, now: limit + 1 }), null)
   assert.equal(bucket.objects[`jobs/${key}`].error, "timed out")
   assert.equal(slow.running, false)
+})
+
+test("the catalog and the VM hash the same machine-readable plan", () => {
+  assert.match(readFileSync("cache/demand/catalog.mjs", "utf8"), /\["plan", spec, "--json"\]/)
+  assert.match(readFileSync("cache/demand/image/job", "utf8"), /\/thorn plan "\$SPEC" --json >/)
 })

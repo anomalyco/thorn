@@ -39,7 +39,7 @@ try {
   for (const spec of specs) {
     if (!/^[a-z][a-z0-9-]*(?:@[0-9]+\.[0-9]+\.[0-9]+)?$/.test(spec)) throw Error(spec)
     const [name] = spec.split("@")
-    const raw = execFileSync("image/thorn", ["plan", spec], {
+    const raw = execFileSync("image/thorn", ["plan", spec, "--json"], {
       env: { HOME: `${process.cwd()}/${home}`, THORN_REGISTRY: `${process.cwd()}/image/registry` },
     })
     const plan = JSON.parse(raw)
