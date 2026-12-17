@@ -92,6 +92,7 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
             if src.url != "" { stage_source(cfg, src, "$work/src")? }
             if a.vendor == "bun" { vendor_bun(cfg, a, work, refs)? }
             if a.vendor == "cargo" { vendor(cfg, "$work/src")? }
+            if a.vendor == "go" { vendor_go(cfg, "$work/src", "$work/go-proxy")? }
             let action = job(cfg, a, work, refs, "${store_prefix()}/$key-${a.name}/files", "$work/src")?
             step_event(.Build, s, "", 0, 0)
             sandbox(cfg, action, work)?

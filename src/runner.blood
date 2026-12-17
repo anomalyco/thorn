@@ -71,6 +71,13 @@ priv fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: s
         }
     }
     if paths.len() != 0 { env.push(variable("PATH", std.text.join(paths, ":"))) }
+    if a.vendor == "go" {
+        roots.push(mount("goproxy", "${work}/go-proxy", "/goproxy"))
+        env.push(variable("GOPROXY", "file:///goproxy"))
+        env.push(variable("GOFLAGS", "-mod=mod -modcacherw"))
+        env.push(variable("GOSUMDB", "off"))
+        env.push(variable("GOTOOLCHAIN", "local"))
+    }
     for slot in a.outputs {
         roots.push(casket.Root { name: "output_$slot", kind: "output", at: "$dest/$slot" })
         env.push(slot_var(slot, "output_$slot"))

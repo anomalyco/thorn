@@ -3,7 +3,7 @@ namespace thorn;
 priv fn download(cfg: Config, url: str, path: str) needs { Machine } fails { Problem } {
     if !url.starts_with("https://") { fail problem("expected HTTPS: $url") }
     if cfg.options.offline { fail fault(.Offline, "offline: missing $url", "unset THORN_OFFLINE to allow downloads") }
-    if !url.starts_with("https://static.crates.io/") && !url.starts_with("https://registry.npmjs.org/") { notify(.Download, leaf(url)) }
+    if !url.starts_with("https://static.crates.io/") && !url.starts_with("https://registry.npmjs.org/") && !url.starts_with("https://proxy.golang.org/") { notify(.Download, leaf(url)) }
     ok(Sys.download(c(url)?, c(path)?, c("${cfg.root}/ca.pem")?, 4294967296, 3600, 1, 3))?
 }
 
