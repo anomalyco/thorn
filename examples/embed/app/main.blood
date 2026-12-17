@@ -16,7 +16,7 @@ fn main() -> u8 {
 
 fn run(dir: str) needs { thorn.Machine } fails { thorn.Problem } {
     let engine = thorn.open(thorn.Options {
-        home: "$dir/store", bin: "$dir/bin", offline: true,
+        home: "$dir/store", bin: "$dir/bin",
     })?
     let target = thorn.Target { packages: ["hello"], directory: dir.clone() }
     let plan = engine.plan(target)?

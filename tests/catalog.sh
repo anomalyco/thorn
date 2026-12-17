@@ -16,7 +16,11 @@ while read -r name; do
     .name == $name and (.build|length)>0 and (.description|length)>0 and (.version|length)>0 and
     (.homepage|startswith("https://"))' >/dev/null || { echo "bad metadata: $name";exit 1; }
 done <packages
-"$cli" plan zlib --json | jq -e '.steps[-1].version=="1.4"' >/dev/null
-if "$cli" info jq@999.99.99 >/dev/null 2>&1; then exit 1; fi
+# Every source is unpinned, so planning would download; info reads the index alone.
+latest=$(jq -r '.aliases.latest // .versions[0]' "$OLDPWD/../thorn-packages/.index/zlib.json")
+"$cli" info zlib --json | jq -e --arg v "$latest" '.version==$v' >/dev/null
+# An exact release missing from the snapshot stays requestable, except from a fixed index.
+"$cli" info jq@999.99.99 --json | jq -e '.version=="999.99.99"' >/dev/null
+if "$cli" info libc@999.99.99 >/dev/null 2>&1; then exit 1; fi
 [[ ! -s thorn.lock && -z $(ls -A "$testdir/sources") ]]
 echo "catalog passed: $(wc -l <packages) packages"

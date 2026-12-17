@@ -37,7 +37,7 @@ application logic looks like this:
 
 ```blood
 let engine = thorn.open(thorn.Options {
-    home: "$dir/store", bin: "$dir/bin", offline: true,
+    home: "$dir/store", bin: "$dir/bin",
 })?
 let target = thorn.Target { packages: ["hello"], directory: dir.clone() }
 let plan = engine.plan(target)?

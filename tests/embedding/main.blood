@@ -25,7 +25,7 @@ fn require(ok: bool, reason: str) fails { thorn.Problem } {
 }
 
 fn exercise(base: str) needs { thorn.Machine } fails { thorn.Problem } {
-    let e = thorn.open(thorn.Options { home: "$base/one", bin: "$base/bin", offline: true })?
+    let e = thorn.open(thorn.Options { home: "$base/one", bin: "$base/bin", registry: "$base/registry", offline: true })?
     let mirror = thorn.open(thorn.Options {
         home: "$base/catalog", registry_url: "$base/mirror", offline: true,
     })?
@@ -55,7 +55,7 @@ fn exercise(base: str) needs { thorn.Machine } fails { thorn.Problem } {
     require(lock.path == update.path && lock.created && !update.created, "lock")?
     let _ = e.sync(project)?
     let packed = e.pack("$base/cache", target)?
-    let other = thorn.open(thorn.Options { home: "$base/two", offline: true })?
+    let other = thorn.open(thorn.Options { home: "$base/two", registry: "$base/registry", offline: true })?
     let restored = other.restore("$base/cache", packed.digest)?
     require(restored.added == 1 && other.build(target)?.reused == 1, "restore")?
     require(other.gc(true)?.len() == 1 && e.gc(false)?.len() == 0, "isolated stores")?
@@ -75,7 +75,7 @@ fn exercise(base: str) needs { thorn.Machine } fails { thorn.Problem } {
     let warm = e.environment(launch)?
     require(warm.run(["greet"])?.stdout == "hello\n", "warm launch")?
     require(warm.default_command("launch")? == "greet" && env.default_command("hello@1.0.0")? == "hello", "default command")?
-    let parallel = thorn.open(thorn.Options { home: "$base/parallel", offline: true, jobs: 2 })?
+    let parallel = thorn.open(thorn.Options { home: "$base/parallel", registry: "$base/registry", offline: true, jobs: 2 })?
     require(parallel.build(thorn.Target { recipe: "$base/pair.js" })?.built == 2, "parallel")?
     if std.os.linux() { require(warm.build.reused == 1, "skip build-only tool")? }
     let _ = try std.sys.Stdio.write_out("host ${std.sys.Process.pid()}\n")

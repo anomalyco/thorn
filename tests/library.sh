@@ -11,6 +11,8 @@ cp examples/embed/workspace.blood "$tmp/"
 cp -R tests/embedding "$tmp/app"
 cd "$tmp"
 ./thorn/build-app embedding.main consumer
+source "$repo/tests/lib.sh"
+hello_registry data/registry
 mkdir -p data/mirror/{custom,.index}
 echo '{"versions":["2.0.0"]}' > data/mirror/.index/custom.json
 echo 'export default thorn.build({name:"custom",script:"true"})' > data/mirror/custom/default.js
@@ -60,10 +62,8 @@ if ./thorn/build-app sealed.main sealed >sealed.log 2>&1; then echo "Engine buil
 grep -q 'priv struct literal' sealed.log || { cat sealed.log; exit 1; }
 sed -i 's|"app", "sealed"|"app"|' workspace.blood
 rm -rf sealed
-# LIBRARY.md's example host builds against the same SDK.
+# LIBRARY.md's example host builds against the same SDK; tests/embed-example.sh runs it.
 rm -rf app
 cp -R "$repo/examples/embed/app" app
 ./thorn/build-app demo.main demo
-env -i PATH=/empty ./demo "$tmp/example" >out
-grep -Eqx 'steps: [0-9]+, [0-9]+ built, hello@.*: hello' out || { cat out; exit 1; }
 echo "standalone Blood host passed"
