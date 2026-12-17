@@ -22,7 +22,7 @@ built() {
   grep -qx "sha256 $(sha256sum < "$file" | cut -d' ' -f1)" "$record" &&
     grep -qx "thorn $head" "$record" &&
     grep -qx "registry $revision" "$record" &&
-    grep -q '^blood blood 0\.0\.2 ' "$record" &&
+    grep -Eq '^blood (imported )?blood 0\.0\.2 ' "$record" &&
     strings -a -n 20 "$file" | grep -x "thorn-commit:$head" >/dev/null ||
     { echo "$file was not built by build.sh from $head and registry $revision" >&2; exit 1; }
 }
