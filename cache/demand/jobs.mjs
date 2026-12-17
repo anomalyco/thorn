@@ -6,6 +6,7 @@ export const idle = 20 * 60_000
 export const limit = 6 * 60 * 60_000
 export const cooldown = 7 * 24 * 60 * 60_000
 export const retry = 60_000
+export const queue = 3 * 24 * 60 * 60_000
 const restarts = 3
 
 // Keep duplicate misses out even while getAlarm() is null during execution.
@@ -125,7 +126,7 @@ export async function advance({ storage, container, bucket, secret, key, entry, 
     return await finish(state)
   } catch (error) {
     if (error.final) return fail(error.message)
-    if (now - job.queued > limit) return fail(`gave up: ${error.message}`)
+    if (now - job.queued > queue) return fail(`gave up: ${error.message}`)
     console.error(JSON.stringify({ key, spec: entry.spec, retry: error.message }))
     await storage.put("job", job)
     await status("retrying", { error: error.message.slice(0, 200) }).catch(() => {})

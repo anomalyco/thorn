@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { generateKeyPairSync, verify, createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { advance, approved, collect, cooldown, limit, poll, publish, retry, schedule } from "../cache/demand/jobs.mjs"
+import { advance, approved, collect, cooldown, limit, poll, publish, queue, retry, schedule } from "../cache/demand/jobs.mjs"
 import { serve } from "../cache/worker.mjs"
 
 const key = "a".repeat(64)
@@ -231,7 +231,7 @@ test("transient errors retry without restarting; lost or stuck containers are bo
   assert.equal(slow.running, false)
 })
 
-test("a full container pool waits without using restarts, then gives up after the limit", async () => {
+test("a full container pool waits without using restarts, then gives up after the queue limit", async () => {
   const container = vm({})
   const start = container.start
   container.start = () => { throw Error("Maximum number of running container instances exceeded") }
@@ -250,7 +250,8 @@ test("a full container pool waits without using restarts, then gives up after th
   full.start = () => { throw Error("Maximum number of running container instances exceeded") }
   const other = storage()
   await advance({ storage: other, container: full, bucket, secret, key, entry: built().entry, now: 0 })
-  assert.equal(await advance({ storage: other, container: full, bucket, secret, key, entry: built().entry, now: limit + 1 }), null)
+  assert.ok(await advance({ storage: other, container: full, bucket, secret, key, entry: built().entry, now: limit + 1 }) > limit)
+  assert.equal(await advance({ storage: other, container: full, bucket, secret, key, entry: built().entry, now: queue + 1 }), null)
   assert.match(bucket.objects[`jobs/${key}`].error, /^gave up: Maximum number/)
 })
 
