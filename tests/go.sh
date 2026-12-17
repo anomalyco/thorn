@@ -32,7 +32,7 @@ import (
 func main() { fmt.Print(spew.Sdump("hi")) }
 EOF
 cat > thorn.js <<'JS'
-const go = thorn.import("go-bin@1.27.5")
+const go = thorn.import("go@1.27.5")
 export default thorn.build({
   name: "example", version: "1.0.0", source: "./src", tools: [go], vendor: "go",
   script: `
