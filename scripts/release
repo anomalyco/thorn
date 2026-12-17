@@ -23,12 +23,12 @@ built() {
     grep -qx "thorn $head" "$record" &&
     grep -qx "registry $revision" "$record" &&
     grep -q '^blood blood 0\.0\.2 ' "$record" &&
-    strings -a -n 20 "$file" | grep -qx "thorn-commit:$head" ||
+    strings -a -n 20 "$file" | grep -x "thorn-commit:$head" >/dev/null ||
     { echo "$file was not built by build.sh from $head and registry $revision" >&2; exit 1; }
 }
 built bin/thorn bin/thorn.build
 built "$THORN_MAC_BINARY" "$THORN_MAC_BINARY.build"
-file "$THORN_MAC_BINARY" | grep -q 'Mach-O 64-bit arm64'
+file "$THORN_MAC_BINARY" | grep 'Mach-O 64-bit arm64' >/dev/null
 # Everything in dest is uploaded, and SHA256SUMS lists all of it.
 dest=$PWD/dist/$v
 rm -rf "$dest"
