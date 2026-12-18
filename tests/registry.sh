@@ -87,3 +87,23 @@ echo '{"versions":["3.0.0"]}' > .index/probe.json
 commit repaired
 "$cli" registry update
 [[ $("$cli" versions probe) == 3.0.0 ]]
+
+# A stored snapshot older than the embedded one is ignored offline.
+legacy=$tmp/legacy
+mkdir -p "$legacy/repo"
+git init -qb main "$legacy/repo"
+cd "$legacy/repo"
+mkdir probe .index
+echo 'export default thorn.build({name:"probe",version:"1.0.0",script:"echo legacy"})' > probe/default.js
+echo '{"versions":["1.0.0"]}' > .index/probe.json
+git add -A
+GIT_AUTHOR_DATE=2000-01-01T00:00:00Z GIT_COMMITTER_DATE=2000-01-01T00:00:00Z \
+  git -c user.name=test -c user.email=test@example.invalid commit -qm legacy
+export THORN_HOME=$legacy/home THORN_REGISTRY_URL=$legacy/repo GIT_CONFIG_COUNT=0
+"$cli" registry update >/dev/null
+reject versions probe
+chmod u+w "$THORN_HOME/registry/tree"
+rm "$THORN_HOME/registry/tree/.revision-time"
+reject versions probe
+"$cli" versions node > "$legacy/embedded"
+[[ -s $legacy/embedded ]]

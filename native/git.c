@@ -73,6 +73,22 @@ static int export_tree(git_repository *repo, git_tree *tree, const char *base) {
     }
     return 0;
 }
+const char *thorn_commit_time(const char *dir, const char *rev) {
+    git_libgit2_init();
+    git_repository *repo = NULL;
+    git_commit *commit = NULL;
+    git_oid oid;
+    int ok = 0;
+    if (!git_oid_fromstr(&oid, rev) && !git_repository_open(&repo, dir) &&
+        !git_commit_lookup(&commit, repo, &oid)) {
+        snprintf(result, sizeof result, "%lld", (long long)git_commit_time(commit));
+        ok = 1;
+    }
+    git_commit_free(commit);
+    git_repository_free(repo);
+    git_libgit2_shutdown();
+    return ok ? result : NULL;
+}
 const char *thorn_git(const char *url, const char *ref, const char *objects, const char *dest,
                       const char *sub, const char *ca, int offline) {
     git_libgit2_init();

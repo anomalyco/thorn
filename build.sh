@@ -65,6 +65,7 @@ registry_revision=dirty
 if [[ -e $registry/.git && -z $(git -C "$registry" status --porcelain) ]]; then
   registry_revision=$(git -C "$registry" rev-parse HEAD)
   echo "$registry_revision" > "$stage/registry/.revision"
+  git -C "$registry" show -s --format=%ct HEAD > "$stage/registry/.revision-time"
 fi
 mkdir -p "$stage/licenses"
 cp .cache/native/usr/share/doc/ca-certificates/copyright "$stage/licenses/ca-certificates"

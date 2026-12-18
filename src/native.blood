@@ -8,6 +8,7 @@ pub extern service Sys {
     fn finished() -> i64 = "thorn_finished";
     fn drain() = "thorn_drain";
     fn head(path: std.ffi.CStr) -> Option<str> = "thorn_head";
+    fn commit_time(path: std.ffi.CStr, rev: std.ffi.CStr) -> Option<str> = "thorn_commit_time";
     fn git(url: std.ffi.CStr, rev: std.ffi.CStr, db: std.ffi.CStr, dest: std.ffi.CStr, sub: std.ffi.CStr, ca: std.ffi.CStr, offline: i32) -> Option<str> = "thorn_git";
     fn version() -> Option<str> = "thorn_version";
     fn assets() -> Option<str> = "thorn_assets";

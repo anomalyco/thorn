@@ -1,13 +1,52 @@
 namespace thorn;
 
+priv fn revision_time(path: str) -> u64 needs { Machine } fails { Problem } {
+    if !exists(path) { return 0 }
+    std.text.parse_u64(read(path)?.trim()) ?? 0
+}
+
+/// Commit time for a stored revision written before snapshots recorded their time.
+priv fn stored_revision_time(cfg: Config, revision: str) -> u64 needs { Machine } fails { Problem } {
+    if !commit_id(revision) { return 0 }
+    let paths: Vec<str> = []
+    let repo = try { registry_source(cfg)? } catch { _ => "" }
+    if repo != "" {
+        if repo.starts_with("file://") { paths.push(repo[7..repo.len].clone()) }
+        else { paths.push("${cfg.home}/git/${sha(repo)}.git") }
+    }
+    if dir("${cfg.home}/git") {
+        for name in names("${cfg.home}/git")? {
+            if name.ends_with(".git") { paths.push("${cfg.home}/git/$name") }
+        }
+    }
+    for path in paths {
+        if !exists(path) { continue }
+        if Sys.commit_time(c(path)?, c(revision)?) is .Some { value } {
+            let time = std.text.parse_u64(value.trim()) ?? 0
+            if time > 0 { return time }
+        }
+    }
+    0
+}
+
 /// Only registry update follows HEAD. Readers consume one verified local snapshot.
+/// An embedded snapshot newer than the stored one replaces it for reads.
 priv fn registry_path(cfg: Config) -> str needs { Machine } fails { Problem } {
     if cfg.options.registry != "" { return cfg.options.registry.clone() }
     let home = cfg.home
     let root = cfg.root
     let base = "$home/registry"
-    if !exists(base) { return "$root/registry" }
+    let embedded = "$root/registry"
+    if !exists(base) { return embedded }
     let tree = "$base/tree"
+    let embedded_rev = if exists("$embedded/.revision") { read("$embedded/.revision")?.trim() } else { "" }
+    let embedded_time = revision_time("$embedded/.revision-time")?
+    let stored_rev = if exists("$tree/.revision") { read("$tree/.revision")?.trim() } else { "" }
+    if commit_id(embedded_rev) && embedded_rev != stored_rev && embedded_time > 0 {
+        let recorded = revision_time("$tree/.revision-time")?
+        let stored_time = if recorded > 0 { recorded } else { stored_revision_time(cfg, stored_rev)? }
+        if stored_time == 0 || embedded_time > stored_time { return embedded }
+    }
     let hash = read("$base/sha256")?
     if !valid_hash(hash) || digest(tree)? != hash {
         fail fault(.Integrity, "registry snapshot differs from its digest", "run thorn registry update")
@@ -106,6 +145,10 @@ priv fn registry_update(cfg: Config) -> str needs { Machine } fails { Problem } 
     let tree = "$stage/tree"
     registry_snapshot(src, tree)?
     write("$tree/.revision", revision)?
+    let local = if repo.starts_with("file://") { repo[7..repo.len].clone() } else { db.clone() }
+    if Sys.commit_time(c(local)?, c(revision)?) is .Some { value } {
+        write("$tree/.revision-time", value.trim())?
+    }
     seal(tree)?
     write("$stage/sha256", digest(tree)?)?
     let base = "$home/registry"
