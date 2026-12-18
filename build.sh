@@ -39,7 +39,7 @@ deps() {
   checkout psychoscript 792cf61ad96db5a7bfc3074b80e8f5ce043b7b0d "${PSYCHOSCRIPT_REPO:-../psychoscript}" blood/psychoscript | tar xf - --strip-components=1
   ./psychoscript/deps.sh
   mkdir -p pkg/casket
-  checkout casket 6e978ce95908e9d1260dc080b7c8775d044fdc7f ../casket lib | tar xf - -C pkg/casket --strip-components=1
+  checkout casket aac4200949496e3ae3112e4cdd27910e9018d848 ../casket lib | tar xf - -C pkg/casket --strip-components=1
 }
 prepare() {
   deps
