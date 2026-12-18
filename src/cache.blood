@@ -14,7 +14,7 @@ priv struct Cache { version: u64, records: Vec<Record> }
 
 priv fn validate_identity(id: str, identity: Identity) fails { Problem } {
     let a = identity.action
-    check(a)?
+    check(false, a)?
     if identity.policy != policy() || id != "${sha(std.json.encode(identity))}-${a.name}" {
         fail problem("invalid build identity: $id")
     }

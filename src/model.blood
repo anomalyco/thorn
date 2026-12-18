@@ -71,7 +71,7 @@ priv fn valid_hash(s: str) -> bool {
     true
 }
 
-priv fn check(a: Action) fails { Problem } {
+priv fn check(registry: bool, a: Action) fails { Problem } {
     if !word(a.name) || !word(a.platform) || !word(a.runsOn) { fail problem("invalid package name or platform: ${a.name}") }
     let count: u64 = 0
     if a.argv.len() > 0 { count += 1 }
@@ -105,7 +105,12 @@ priv fn check(a: Action) fails { Problem } {
         if names.contains(e.name) { fail problem("variable ${e.name} duplicates an output or variable") }
         names.push(e.name.clone())
     }
-    if a.vendor != "" { fail problem("${a.name}: vendor was removed; fetch dependencies in a network: true step") }
+    if a.vendor != "" {
+        if registry {
+            fail problem("${a.name}: vendor was removed; fetch dependencies in a network: true step; run `thorn registry update` to get current recipes")
+        }
+        fail problem("${a.name}: vendor was removed; fetch dependencies in a network: true step")
+    }
     if a.network != "" && (a.network != "host" || (a.script == "" && a.argv.len() == 0)) {
         fail problem("${a.name}: only a script or run step can use the network")
     }

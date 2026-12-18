@@ -79,6 +79,7 @@ priv struct Module {
     file: str
     version: str = ""
     request: str = ""
+    registry: bool = false
 }
 
 priv fn version_part(version: str, label: str, file: str, address: str) -> u64 fails { Problem } {
@@ -222,7 +223,8 @@ priv fn load(mut g: Graph, cfg: Config, m: Module) -> u64 needs { Machine } fail
     }
     let idx = g.names.len()
     let requests = if m.request == "" { "[]" } else { "[${std.json.encode(m.request)}]" }
-    let meta = "requests:$requests,version:${std.json.encode(m.version)}"
+    let registry = if m.registry { "true" } else { "false" }
+    let meta = "requests:$requests,version:${std.json.encode(m.version)},registry:$registry"
     g.code.push("\nmodules.push({$meta,edges:new Map([${std.text.join(edges, ",")}]),load:(thorn)=>{\n${src[0..h.start]}return ${src[h.end..src.len]}\n}});\n")
     g.names.push(file.clone())
     g.keys.push(key)

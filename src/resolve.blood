@@ -85,7 +85,7 @@ priv fn evaluate(cfg: Config, entry: str, code: str, root: u64, modules: Vec<str
         if src.url != "" && src.sha256 == "" {
             data.steps[i].action.source.sha256 = source_pin(cfg, src.url, s.checksums)?
         }
-        check(data.steps[i].action)?
+        check(module_scope(cfg, modules[s.module]).starts_with("registry:"), data.steps[i].action)?
         if src.git != "" && !(cfg.pins is .Read) {
             let _ = git_module(cfg, modules[s.module], src.git, "source", false)?
         }
