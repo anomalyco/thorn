@@ -30,7 +30,7 @@ jobs:
           for file in examples/*.js examples/*/*.js; do node --input-type=module --check < "$file"; done
           node --check src/prelude.js
           node --test tests/global-cache.mjs tests/demand.mjs
-          jq -e '.packages["root:gcc"].bundle and .packages["root:node@22"].version' examples/thorn.lock
+          jq -e '.packages["root:git"].bundle and .packages["root:node@22"].version' examples/thorn.lock
   npm:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.repository == 'anomalyco/thorn'
     needs: check
