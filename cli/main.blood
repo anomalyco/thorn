@@ -285,7 +285,8 @@ priv fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.P
         settle()
         let path = std.ffi.CStr.from_str(std.text.join(prepared.directories, ":")) ?? fail usage("invalid PATH")
         let ps1 = std.ffi.CStr.from_str(prompt) ?? fail usage("invalid prompt")
-        if Console.exec(path, ps1, command) < 0 { fail thorn.fault(.Io, Console.error() ?? "cannot run ${command[0]}", "") }
+        let argv = cstrings(command) ?? fail usage("invalid argument")
+        if Console.exec(path, ps1, argv.view_of()) < 0 { fail thorn.fault(.Io, Console.error() ?? "cannot run ${command[0]}", "") }
     }
 }
 

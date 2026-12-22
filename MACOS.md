@@ -5,7 +5,8 @@ and `brew install cmake openssl@3 xz zstd`. Put Homebrew on `PATH`. Use a
 trusted `thorn-packages` checkout with `./registry index` already run; set
 `THORN_REGISTRY` to its absolute path if it isn't next to Thorn.
 
-With Blood 0.0.2 and its `std-store` installed on the Mac, run `./build.sh`.
+With Thorn installed on the Mac (it builds the Blood release pinned in
+`thorn.lock`) or `BLOOD` set to that release, run `./build.sh`.
 Alternatively, generate LLVM IR on a Linux x86-64 development machine with
 the same source and toolchain:
 

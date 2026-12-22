@@ -121,9 +121,9 @@ priv fn text(s: str) -> std.json.Value { std.json.Value.Str { value: s.clone() }
 priv fn set(obj: std.json.Value, key: str, v: std.json.Value) -> std.json.Value {
     let b = std.json.object()
     if obj is .Object { keys, values } {
-        for i in 0..keys.len() { if keys.get(i) != key { b.add(keys.get(i), values.get(i)) } }
+        for i in 0..keys.len() { if keys.get(i) != key { b.push(keys.get(i), values.get(i)) } }
     }
-    b.add(key, v)
+    b.push(key, v)
     b.finish()
 }
 

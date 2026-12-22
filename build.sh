@@ -2,14 +2,9 @@
 # Maintainer build. Only the final executable is installed.
 set -euo pipefail
 cd "$(dirname "$0")"
-export PATH="$HOME/.local/blood:$PATH"
-blood=${BLOOD:-blood}
 # A Mac build can link IR emitted on Linux, without Blood or a Git checkout.
 imported=${THORN_MACOS_IR:-}
-if [[ -z $imported ]]; then
-  blood_version=$("$blood" --version 2>/dev/null) || blood_version=
-  [[ $blood_version == 'blood 0.0.2 '* ]] || { echo 'expected Blood 0.0.2' >&2; exit 1; }
-fi
+if [[ -z $imported ]]; then source scripts/blood; fi
 host=$(uname -sm)
 case $host in
   'Linux x86_64') sha=(sha256sum) ;;
@@ -36,10 +31,10 @@ checkout() {
   git -C "$local_repo" archive "$pin" "$@"
 }
 deps() {
-  checkout psychoscript 792cf61ad96db5a7bfc3074b80e8f5ce043b7b0d "${PSYCHOSCRIPT_REPO:-../psychoscript}" blood/psychoscript | tar xf - --strip-components=1
+  checkout psychoscript c8abfcd3acd494ee40ac77e81cf98fff0bdf241e "${PSYCHOSCRIPT_REPO:-../psychoscript}" blood/psychoscript | tar xf - --strip-components=1
   ./psychoscript/deps.sh
   mkdir -p pkg/casket
-  checkout casket aac4200949496e3ae3112e4cdd27910e9018d848 ../casket lib | tar xf - -C pkg/casket --strip-components=1
+  checkout casket ab444a57ded3265a553c52e5222f91f27db15c7e ../casket lib | tar xf - -C pkg/casket --strip-components=1
 }
 prepare() {
   deps
@@ -120,6 +115,8 @@ if [[ ${1:-} == --library ]]; then
   cp .cache/assets.o "$sdk/.cache/"
   cp "$host_obj" "$sdk/.cache/host.o"
   cp scripts/{link,build-app} "$sdk/"
+  echo "$blood_expected" > "$sdk/BLOOD_VERSION"
+  echo "$blood" > "$sdk/BLOOD"
   cp "$THORN_LIB"/lib{git2,curl,archive}.a "$sdk/lib/"
   if [[ $host == 'Linux x86_64' ]]; then
     cp "$THORN_LIB"/lib{ssl,crypto,z,lzma,zstd,bz2}.a "$sdk/lib/"

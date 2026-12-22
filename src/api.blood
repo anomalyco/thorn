@@ -1,8 +1,8 @@
 namespace thorn;
 
 /// Lets a host decide what to display or retry without matching message text.
-@derive(std.Json)
-pub copy enum Fault { Other, Usage, NotFound, NotInstalled, Offline, Unlocked, BuildFailed, Cancelled, Integrity, Io }
+@derive(std.Json, Copy)
+pub enum Fault { Other, Usage, NotFound, NotInstalled, Offline, Unlocked, BuildFailed, Cancelled, Integrity, Io }
 
 @derive(std.Json)
 pub struct Problem {
@@ -80,8 +80,8 @@ pub struct PackageInfo {
 /// Restore and Pack report each cache record; Restored, Reuse and Miss
 /// report how a step was satisfied. Miss and Warning explain themselves in
 /// message. Waiting means another process holds the store lock.
-@derive(std.Json)
-pub copy enum Phase { Resolve, Check, Fetch, Download, Build, Unpack, Compose, Reuse, Restored, Restore, Pack, Miss, Warning, Waiting }
+@derive(std.Json, Copy)
+pub enum Phase { Resolve, Check, Fetch, Download, Build, Unpack, Compose, Reuse, Restored, Restore, Pack, Miss, Warning, Waiting }
 @derive(std.Json)
 pub struct Progress {
     phase: Phase

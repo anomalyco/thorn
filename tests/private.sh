@@ -31,9 +31,9 @@ case "$1" in
     test "$*" = 'api --hostname github.com -H Accept: application/vnd.github.raw+json repos/example/tools/contents/thorn.js?ref=1234567890123456789012345678901234567890' || exit 1
     cat "$HOME/recipe" ;;
   release)
-    test "$*" = "release download v1.0.0 --repo github.com/example/tools --pattern sample --output $9" ||
-      test "$*" = "release download v1.0.0 --repo github.com/example/tools --archive tar.gz --output $9" || exit 1
-    cp "$HOME/asset" "$9" ;;
+    test "$*" = "release download v1.0.0 --repo github.com/example/tools --pattern $7 --clobber --output ${10}" ||
+      test "$*" = "release download v1.0.0 --repo github.com/example/tools --archive tar.gz --clobber --output ${10}" || exit 1
+    if [ "$7" = sums ]; then cp "$HOME/sums" "${10}"; else cp "$HOME/asset" "${10}"; fi ;;
   *) exit 1 ;;
 esac
 SH
@@ -57,6 +57,14 @@ export THORN_HOME=$tmp/archive-store
 rm thorn.lock
 echo verified > asset
 sed -i 's|releases/download/v1.0.0/sample|archive/refs/tags/v1.0.0.tar.gz|' recipe
+"$cli" lock
+path=$("$cli" build)
+cmp asset "$path/result"
+# A private checksum file pins a release asset that the recipe names only by URL.
+export THORN_HOME=$tmp/sums-store
+rm thorn.lock
+sed -i 's|archive/refs/tags/v1.0.0.tar.gz|releases/download/v1.0.0/sample|; s|sha256:"[0-9a-f]*"|checksums:"https://github.com/example/tools/releases/download/v1.0.0/sums"|' recipe
+echo "$hash  sample" > sums
 "$cli" lock
 path=$("$cli" build)
 cmp asset "$path/result"

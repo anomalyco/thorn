@@ -7,8 +7,11 @@ export THORN_BUILD=$(cd "$(dirname "$0")" && pwd)
 export THORN_LIB=$THORN_BUILD/lib
 THORN_CC=$(command -v clang) || { echo 'clang required' >&2; exit 1; }
 export THORN_CC
-export PATH="$PATH:$HOME/.local/blood"
-blood=${BLOOD:-blood}
+# build.sh --library records the compiler it used; BLOOD selects another copy.
+blood=${BLOOD:-$(<"$THORN_BUILD/BLOOD")}
+expected=$(<"$THORN_BUILD/BLOOD_VERSION")
+version=$("$blood" --version 2>/dev/null) || version=
+[[ $version == "blood $expected "* ]] || { echo "expected Blood $expected; set BLOOD to it" >&2; exit 1; }
 "$blood" load .
 if [[ $(uname -sm) == 'Darwin arm64' ]]; then
   export THORN_DARWIN=1

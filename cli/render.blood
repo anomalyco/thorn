@@ -4,8 +4,16 @@ priv extern service Console {
     fn init() -> () = "thorn_cli_init";
     fn status(row: [u8]) -> () = "thorn_status";
     fn pulse(enabled: i32) -> () = "thorn_pulse";
-    fn exec(path: std.ffi.CStr, prompt: std.ffi.CStr, args: Vec<str>) -> i32 = "thorn_exec";
+    fn exec(path: std.ffi.CStr, prompt: std.ffi.CStr, @ptr args: [u64]) -> i32 = "thorn_exec";
     fn error() -> Option<str> = "thorn_error";
+}
+
+/// thorn_exec takes a NULL-terminated argv; the strings live in the caller's arena.
+priv fn cstrings(values: Vec<str>) -> Vec<u64> needs { std.mem.Arena } fails { std.Malformed } {
+    let pointers: Vec<u64> = []
+    for value in values { pointers.push(std.ffi.CStr.from_str(value)?.as_ptr()) }
+    pointers.push(0u64)
+    pointers
 }
 
 /// A build start arms the elapsed timer; any later event ends that build.

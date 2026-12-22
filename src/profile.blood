@@ -1,6 +1,8 @@
 namespace thorn;
 
-priv copy enum ProfileEdit { Install, Sync, Uninstall, Rollback }
+@derive(Copy)
+
+priv enum ProfileEdit { Install, Sync, Uninstall, Rollback }
 
 priv fn owned(bin: str, base: str, cmd: str) -> bool needs { std.sys.Fs } {
     (std.sys.Fs.read_link("$bin/$cmd") ?? "") == "$base/bin/$cmd"

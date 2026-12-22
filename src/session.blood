@@ -10,7 +10,9 @@ priv fn notice(phase: Phase, subject: str, message: str) needs { Events } {
     Events.emit(Progress { phase, subject: subject.clone(), message: message.clone() })
 }
 
-priv copy enum Pins { Read, Write, Update }
+@derive(Copy)
+
+priv enum Pins { Read, Write, Update }
 priv struct Config {
     options: Options
     root: str

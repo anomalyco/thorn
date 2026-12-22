@@ -429,7 +429,7 @@ Without a project lock, for example in `thorn install`, a machine pins the first
 
 ## Working on Thorn
 
-[Blood](src) links the modules, evaluates them through PsychoScript and schedules Casket actions. The [library](src/api.blood) owns resolution, builds, cache and profiles. The [CLI](cli) handles arguments, environment defaults, terminal output and launching interactive commands. [Native bindings](native) handle filesystem operations, HTTPS, Git and archive codecs. Building requires the Blood 0.0.2 compiler with its standard store, Clang/LLD, CMake, Ninja, Git, bsdtar, GNU tar, curl and a sibling `thorn-packages` checkout with generated indexes.
+[Blood](src) links the modules, evaluates them through PsychoScript and schedules Casket actions. The [library](src/api.blood) owns resolution, builds, cache and profiles. The [CLI](cli) handles arguments, environment defaults, terminal output and launching interactive commands. [Native bindings](native) handle filesystem operations, HTTPS, Git and archive codecs. Building requires the Blood release that [project.js](project.js) selects and `thorn.lock` pins. `build.sh` gets it from an installed Thorn (`thorn build` in this checkout, which needs `gh` with access to Blood's releases), or set `BLOOD` to that release. It also needs Clang/LLD, CMake, Ninja, Git, bsdtar, GNU tar, curl and a sibling `thorn-packages` checkout with generated indexes.
 
 PsychoScript fetches its pinned regex package at build time. Set `BLOOD_REPO` to a local checkout to build without fetching it.
 

@@ -26,11 +26,12 @@ jobs:
           persist-credentials: false
       - name: Check maintainer scripts and recipe syntax
         run: |
-          for file in build.sh scripts/{link,build-app,native,release,install.sh,macos} cache/build cache/demand/deploy tests/*.sh smoke.sh; do bash -n "$file"; done
-          for file in examples/*.js examples/*/*.js; do node --input-type=module --check < "$file"; done
+          for file in build.sh scripts/{link,build-app,native,release,install.sh,macos,blood,blood-version} cache/build cache/demand/deploy tests/*.sh smoke.sh; do bash -n "$file"; done
+          for file in project.js examples/*.js examples/*/*.js; do node --input-type=module --check < "$file"; done
           node --check src/prelude.js
           node --test tests/global-cache.mjs tests/demand.mjs
           jq -e '.packages["root:git"].bundle and .packages["root:node@22"].version' examples/thorn.lock
+          scripts/blood-version
   npm:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.repository == 'anomalyco/thorn'
     needs: check

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Print the Blood release that project.js selects and thorn.lock pins.
+set -euo pipefail
+lock=$(cd "$(dirname "$0")/.." && pwd)/thorn.lock
+version=$(jq -r '.packages | to_entries[] | select(.key | test("^root:blood(-bin)?(@|$)")) | .value.version' "$lock")
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "no Blood release locked in $lock" >&2; exit 1; }
+echo "$version"
