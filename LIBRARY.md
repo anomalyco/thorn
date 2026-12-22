@@ -75,7 +75,7 @@ let child = env.run(["hello"])?
   a progress handler. Use `lock` to pin inputs across operations; a `Plan` is
   an inspection result, not an executable snapshot.
 - The default is serial, with the caller owning signal handling. Linux
-  `jobs > 1` is for single-threaded hosts: steps build in forked workers.
+  `cores > 1` is for single-threaded hosts: steps build in forked workers.
   Events always reach your `thorn.Events` layer in the calling process; a
   worker's events arrive when that step finishes. Darwin always schedules
   serially. The CLI opts into signal cancellation and parallelism explicitly.

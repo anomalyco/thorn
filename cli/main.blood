@@ -56,8 +56,8 @@ priv fn settings() -> thorn.Options needs { thorn.Runtime } fails { thorn.Proble
     let data = std.sys.Env.var("XDG_DATA_HOME") ?? "$user/.local/share"
     let base = std.sys.Env.var("THORN_HOME") ?? "$data/thorn"
     if !base.starts_with("/") { fail usage("set HOME or THORN_HOME to an absolute path") }
-    let jobs = std.text.parse_u64(std.sys.Env.var("THORN_JOBS") ?? "4") ?? 0
-    if jobs == 0 || jobs > 16 { fail usage("THORN_JOBS must be between 1 and 16") }
+    let cores = std.text.parse_u64(std.sys.Env.var("THORN_CORES") ?? "4") ?? 0
+    if cores == 0 || cores > 16 { fail usage("THORN_CORES must be between 1 and 16") }
     let mirrors: Vec<thorn.Mirror> = []
     let count = std.text.parse_u64(env("GIT_CONFIG_COUNT")) ?? 0
     for i in 0..count {
@@ -71,7 +71,7 @@ priv fn settings() -> thorn.Options needs { thorn.Runtime } fails { thorn.Proble
         home: base, bin: if user == "" { "" } else { "$user/.local/bin" },
         registry: env("THORN_REGISTRY"),
         mirrors, github_repo: env("THORN_GITHUB_REPO"), offline: env("THORN_OFFLINE") == "1",
-        cache: env("THORN_CACHE") != "0", jobs, cancel_on_signal: true,
+        cache: env("THORN_CACHE") != "0", cores, cancel_on_signal: true,
     }
     if std.sys.Env.var("THORN_REGISTRY_URL") is .Some { value } { opts.registry_url = value.clone() }
     opts

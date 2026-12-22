@@ -75,7 +75,7 @@ fn exercise(base: str) needs { thorn.Machine } fails { thorn.Problem } {
     let warm = e.environment(launch)?
     require(warm.run(["greet"])?.stdout == "hello\n", "warm launch")?
     require(warm.default_command("launch")? == "greet" && env.default_command("hello@1.0.0")? == "hello", "default command")?
-    let parallel = thorn.open(thorn.Options { home: "$base/parallel", registry: "$base/registry", offline: true, jobs: 2 })?
+    let parallel = thorn.open(thorn.Options { home: "$base/parallel", registry: "$base/registry", offline: true, cores: 2 })?
     require(parallel.build(thorn.Target { recipe: "$base/pair.js" })?.built == 2, "parallel")?
     if std.os.linux() { require(warm.build.reused == 1, "skip build-only tool")? }
     let _ = try std.sys.Stdio.write_out("host ${std.sys.Process.pid()}\n")

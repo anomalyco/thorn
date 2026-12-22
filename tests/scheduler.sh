@@ -9,7 +9,7 @@ mkdir -p .cache
 tmp=$(mktemp -d "$PWD/.cache/scheduler.XXXXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 cd "$tmp"
-export THORN_HOME=$tmp/home THORN_OFFLINE=1 THORN_JOBS=2 LC_ALL=C
+export THORN_HOME=$tmp/home THORN_OFFLINE=1 THORN_CORES=2 LC_ALL=C
 
 cat > project.js <<'JS'
 function task(name) {
@@ -32,7 +32,7 @@ awk 'NR==FNR {a[FNR]=$1; next} {b[FNR]=$1}
      END {exit !(a[1]<b[2] && b[1]<a[2])}' a b
 awk 'FNR==2 {end[NR]=$1} NR==5 {exit !($1>=end[2] || $1>=end[4])}' a b c
 cd "$tmp"
-THORN_JOBS=1 "$thorn" build >serial
+THORN_CORES=1 "$thorn" build >serial
 cmp roots serial
 
 # Distinct declarations with one identity must only publish once.
@@ -53,6 +53,6 @@ grep -q diagnostic log
 grep -q 'broken: build exited 7' log
 if grep -q 'compose layout' log; then exit 1; fi
 [[ ! -s out && -z $(ls -A "$THORN_HOME/tmp") ]]
-if THORN_JOBS=17 "$thorn" build 2>log; then exit 1; fi
-grep -q THORN_JOBS log
+if THORN_CORES=17 "$thorn" build 2>log; then exit 1; fi
+grep -q THORN_CORES log
 echo 'scheduler passed'

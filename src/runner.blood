@@ -7,6 +7,10 @@ priv fn mount(name: str, source: str, at: str) -> casket.Root {
 }
 priv fn variable(name: str, value: str) -> casket.Variable { casket.Variable { name: name.clone(), value: casket.literal(value) } }
 priv fn slot_var(name: str, root: str) -> casket.Variable { casket.Variable { name: name.clone(), value: casket.Value { root: root.clone() } } }
+priv fn declares(a: Action, name: str) -> bool {
+    for e in a.env { if e.name == name { return true } }
+    false
+}
 
 // Darwin script steps build with Apple's standalone Command Line Tools (CLT).
 priv fn clt() -> str { "/Library/Developer/CommandLineTools" }
@@ -118,6 +122,14 @@ priv fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: s
         env.push(slot_var(slot, "output_$slot"))
     }
     for e in a.env { env.push(casket.Variable { name: e.name.clone(), value: resolve_arg(e.value, inputs)? }) }
+    // Runtime hints, not part of the action or its build key. A recipe that
+    // declares one keeps its own value.
+    let cores = cfg.options.cores
+    if !declares(a, "THORN_CORES") { env.push(variable("THORN_CORES", "${cores}")) }
+    if !declares(a, "MAKEFLAGS") { env.push(variable("MAKEFLAGS", "-j${cores}")) }
+    if !declares(a, "CARGO_BUILD_JOBS") { env.push(variable("CARGO_BUILD_JOBS", "${cores}")) }
+    if !declares(a, "GOMAXPROCS") { env.push(variable("GOMAXPROCS", "${cores}")) }
+    if !declares(a, "CMAKE_BUILD_PARALLEL_LEVEL") { env.push(variable("CMAKE_BUILD_PARALLEL_LEVEL", "${cores}")) }
     let args: Vec<casket.Value> = []
     if a.script != "" {
         args = [casket.Value { root: "shell", suffix: "bash" }, casket.literal("--noprofile"), casket.literal("--norc"), casket.literal("-eo"), casket.literal("pipefail"), casket.literal("-c"), casket.literal(a.script)]

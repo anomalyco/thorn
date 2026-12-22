@@ -1,6 +1,6 @@
 # Container entrypoint: build one approved selection, then wait for the Worker
 # to collect /tmp/job/result and the pack. The Worker destroys the container.
-export HOME=/tmp THORN_HOME=/tmp/data THORN_REGISTRY=/registry THORN_JOBS=4
+export HOME=/tmp THORN_HOME=/tmp/data THORN_REGISTRY=/registry THORN_CORES=4
 out=/tmp/job
 /busybox mkdir -p $out
 build() {
