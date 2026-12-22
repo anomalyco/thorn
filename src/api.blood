@@ -100,14 +100,15 @@ pub fn version() -> str needs { Sys } { Sys.version() ?? "" }
 pub fn Step.label(step: Step) -> str { step_label(step) }
 
 /// Build targets a Target.platform can name.
-pub fn platforms() -> Vec<str> { ["linux-amd64", "linux-arm64", "darwin-arm64"] }
+pub fn platforms() -> Vec<str> { ["linux-amd64", "linux-arm64", "darwin-arm64", "windows-amd64"] }
 
 /// The platform this process can run builds for.
 pub fn host_platform() -> str needs { std.sys.Env } fails { Problem } {
+    if std.os.target_os() == 2u8 { return "windows-amd64" }
     let arch = std.os.host_arch()
     if std.os.linux() && arch is .Some { value: .X86_64 } { return "linux-amd64" }
     if std.os.macos() && arch is .Some { value: .Aarch64 } { return "darwin-arm64" }
-    fail problem("unsupported host: Thorn runs on linux-amd64 and darwin-arm64")
+    fail problem("unsupported host: Thorn runs on linux-amd64, darwin-arm64 and windows-amd64")
 }
 
 priv fn github_name(s: str, repository: bool) -> bool {
@@ -135,19 +136,22 @@ priv fn check_target(target: Target) fails { Problem } {
 }
 
 pub fn open(options: Options) -> Engine needs { Machine } fails { Problem } {
-    if !options.home.starts_with("/") { fail usage("expected absolute store directory") }
-    if options.bin != "" && !options.bin.starts_with("/") { fail usage("expected absolute bin directory") }
-    if options.helper != "" && !options.helper.starts_with("/") { fail usage("expected absolute sandbox helper path") }
-    if options.cores == 0 || options.cores > 16 { fail usage("expected between 1 and 16 cores") }
-    if options.github_repo != "" {
-        let parts = options.github_repo.split("/")
+    let opts = options.clone()
+    opts.home = normalize_path(options.home)
+    opts.bin = normalize_path(options.bin)
+    opts.helper = normalize_path(options.helper)
+    if !is_absolute(opts.home) { fail usage("expected absolute store directory") }
+    if opts.bin != "" && !is_absolute(opts.bin) { fail usage("expected absolute bin directory") }
+    if opts.helper != "" && !is_absolute(opts.helper) { fail usage("expected absolute sandbox helper path") }
+    if opts.cores == 0 || opts.cores > 16 { fail usage("expected between 1 and 16 cores") }
+    if opts.github_repo != "" {
+        let parts = opts.github_repo.split("/")
         if parts.len() != 2 || !github_name(parts[0], false) || !github_name(parts[1], true) { fail usage("expected GitHub owner/repository") }
     }
-    mkdir(options.home)?
-    let opts = options.clone()
-    opts.home = absolute(options.home)?
+    mkdir(opts.home)?
+    opts.home = absolute(opts.home)?
     for d in ["store", "sources", "tmp", "git", "recipes"] { mkdir("${opts.home}/$d")? }
-    if opts.registry != "" { opts.registry = absolute(opts.registry)? }
+    if opts.registry != "" { opts.registry = absolute(normalize_path(opts.registry))? }
     Engine { options: opts }
 }
 
@@ -253,7 +257,7 @@ priv fn installed(home: str) -> Vec<Installed> needs { Machine } fails { Problem
             let spec = read("$path/$name")?.trim()
             let parts = spec.split("@")
             let version = if parts.len() == 2 { parts[1].clone() } else { "" }
-            let out = std.sys.Fs.read_link("$home/profile/outputs/$name") ?? fail problem("missing installed output: $name")
+            let out = normalize_link(std.sys.Fs.read_link("$home/profile/outputs/$name") ?? fail problem("missing installed output: $name"))
             result.push(Installed { name: name.clone(), version, path: out })
         }
     }
@@ -367,11 +371,21 @@ pub fn Environment.command(env: Environment, args: Vec<str>) -> std.sys.Command 
     if args.len() == 0 || args[0] == "" || args[0].contains("/") { fail usage("expected a command name") }
     for dir in env.directories {
         let file = "$dir/${args[0]}"
-        if Sys.executable(c(file)?) == 0 { continue }
-        let cmd = std.sys.command(file)
-        for i in 1..args.len() { std.sys.arg(mut cmd, args[i]) }
-        cmd.env = .Some { value: ["PATH=${std.text.join(env.directories, ":")}"] }
-        return cmd
+        if Sys.executable(c(file)?) != 0 {
+            let cmd = std.sys.command(file)
+            for i in 1..args.len() { std.sys.arg(mut cmd, args[i]) }
+            cmd.env = .Some { value: ["PATH=${std.text.join(env.directories, path_separator())}"] }
+            return cmd
+        }
+        if std.os.target_os() == 2u8 && !args[0].ends_with(".exe") {
+            let with_ext = "$dir/${args[0]}.exe"
+            if Sys.executable(c(with_ext)?) != 0 {
+                let cmd = std.sys.command(with_ext)
+                for i in 1..args.len() { std.sys.arg(mut cmd, args[i]) }
+                cmd.env = .Some { value: ["PATH=${std.text.join(env.directories, path_separator())}"] }
+                return cmd
+            }
+        }
     }
     fail fault(.NotFound, "command not found: ${args[0]}", "")
 }

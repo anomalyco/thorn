@@ -52,10 +52,20 @@ priv fn json_requested() -> bool needs { std.sys.Env } {
 }
 
 priv fn settings() -> thorn.Options needs { thorn.Runtime } fails { thorn.Problem } {
-    let user = env("HOME")
-    let data = std.sys.Env.var("XDG_DATA_HOME") ?? "$user/.local/share"
-    let base = std.sys.Env.var("THORN_HOME") ?? "$data/thorn"
-    if !base.starts_with("/") { fail usage("set HOME or THORN_HOME to an absolute path") }
+    let user = if windows_host() {
+        let profile = env("USERPROFILE")
+        normalize_path(if profile == "" { env("HOME") } else { profile })
+    } else { env("HOME") }
+    let data = if windows_host() {
+        let local = env("LOCALAPPDATA")
+        if local != "" { normalize_path(local) } else { "$user/AppData/Local" }
+    } else {
+        std.sys.Env.var("XDG_DATA_HOME") ?? "$user/.local/share"
+    }
+    let base = normalize_path(std.sys.Env.var("THORN_HOME") ?? "$data/thorn")
+    if !absolute_path(base) {
+        fail usage(if windows_host() { "set USERPROFILE or THORN_HOME to an absolute path" } else { "set HOME or THORN_HOME to an absolute path" })
+    }
     let cores = std.text.parse_u64(std.sys.Env.var("THORN_CORES") ?? "4") ?? 0
     if cores == 0 || cores > 16 { fail usage("THORN_CORES must be between 1 and 16") }
     let mirrors: Vec<thorn.Mirror> = []
@@ -68,7 +78,7 @@ priv fn settings() -> thorn.Options needs { thorn.Runtime } fails { thorn.Proble
         }
     }
     let opts = thorn.Options {
-        home: base, bin: if user == "" { "" } else { "$user/.local/bin" },
+        home: base, bin: if user == "" { "" } else { normalize_path("$user/.local/bin") },
         registry: env("THORN_REGISTRY"),
         mirrors, github_repo: env("THORN_GITHUB_REPO"), offline: env("THORN_OFFLINE") == "1",
         cache: env("THORN_CACHE") != "0", cores, cancel_on_signal: true,
@@ -126,7 +136,8 @@ priv fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.P
         return
     }
     if mode == "versions" && args.len() != 1 { fail usage_hint("expected one package", "try thorn versions node") }
-    if env("HOME") == "" && (env("THORN_HOME") == "" || mode == "install" || mode == "uninstall" || mode == "sync" || mode == "rollback") { fail usage("HOME is not set") }
+    let home_var = if windows_host() { env("USERPROFILE") } else { env("HOME") }
+    if home_var == "" && (env("THORN_HOME") == "" || mode == "install" || mode == "uninstall" || mode == "sync" || mode == "rollback") { fail usage("HOME is not set") }
     let opts = settings()?
     let engine = thorn.open(opts)?
     if mode == "gc" {
@@ -212,9 +223,9 @@ priv fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.P
             if j >= args.len() { fail usage("missing value for $a") }
             if a == "--platform" { platform = args[j].clone() } else { only = args[j].clone() }
             j += 1
-        } else if a.starts_with("-") || (mode == "install" && (a.contains("/") || a.ends_with(".js"))) {
+        } else if a.starts_with("-") || (mode == "install" && recipe_path(a)) {
             fail usage_hint("unexpected argument $a", "try thorn help $mode")
-        } else if a.contains("/") || a.ends_with(".js") {
+        } else if recipe_path(a) {
             if entry != "" { fail usage_hint("unexpected argument $a", "try thorn help $mode") }
             entry = a.clone()
         } else { packages.push(a.clone()) }
@@ -276,14 +287,14 @@ priv fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.P
         if mode == "shell" {
             if !terminal(2) { log("thorn: shell ready · type exit to leave") }
             prompt = if color(2) { "\\[\x1b[36m\\](thorn)\\[\x1b[0m\\] \\w \\$ " } else { "(thorn) \\w \\$ " }
-            command = ["bash", "--noprofile", "--norc", "-i"]
+            command = if windows_host() { ["cmd.exe"] } else { ["bash", "--noprofile", "--norc", "-i"] }
         } else if direct {
             let program: Vec<str> = [prepared.default_command(packages[0])?]
             for arg in command { program.push(arg.clone()) }
             command = program
         }
         settle()
-        let path = std.ffi.CStr.from_str(std.text.join(prepared.directories, ":")) ?? fail usage("invalid PATH")
+        let path = std.ffi.CStr.from_str(std.text.join(prepared.directories, path_separator())) ?? fail usage("invalid PATH")
         let ps1 = std.ffi.CStr.from_str(prompt) ?? fail usage("invalid prompt")
         let argv = cstrings(command) ?? fail usage("invalid argument")
         if Console.exec(path, ps1, argv.view_of()) < 0 { fail thorn.fault(.Io, Console.error() ?? "cannot run ${command[0]}", "") }

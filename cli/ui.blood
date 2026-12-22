@@ -1,6 +1,24 @@
 namespace thorn_cli;
 
 priv fn env(key: str) -> str needs { std.sys.Env } { std.sys.Env.var(key) ?? "" }
+priv fn windows_host() -> bool { std.os.target_os() == 2u8 }
+priv fn normalize_path(path: str) -> str {
+    if !windows_host() { return path.clone() }
+    std.text.join(std.text.split(path, "\\"), "/")
+}
+priv fn absolute_path(path: str) -> bool {
+    if windows_host() {
+        if path.len < 3 || path.byte(1) != ':' { return false }
+        let c = path.byte(0)
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) { return false }
+        return path.byte(2) == '/' || path.byte(2) == '\\'
+    }
+    path.starts_with("/")
+}
+priv fn path_separator() -> str { if windows_host() { ";" } else { ":" } }
+priv fn recipe_path(value: str) -> bool {
+    value.contains("/") || value.ends_with(".js") || (windows_host() && value.contains("\\"))
+}
 /// Either stream may share the terminal with the status line, so clear it first.
 priv fn say(text: str) needs { std.sys.Stdio, Console } {
     clear_progress()
@@ -216,7 +234,7 @@ priv fn lock_result(result: thorn.LockResult, mode: str) needs { thorn.Runtime, 
     let path = result.path
     if !terminal(1) { say(path); return }
     let verb = if !result.changed { "current" } else if mode == "lock" { "locked" } else { "updated" }
-    let here = std.sys.Fs.resolve(".") ?? ""
+    let here = normalize_path(std.sys.Fs.resolve(".") ?? "")
     let target = if path == "$here/thorn.lock" { "thorn.lock" } else { path.clone() }
     event(1,"✓","32",verb,target)
     for change in result.versions {

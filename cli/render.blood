@@ -74,7 +74,7 @@ priv fn show_changes(changes: Vec<thorn.Change>, bin: str) needs { thorn.Runtime
             else { event(1,"↔","36","switched","$previous → $spec") }
         } else { event(1,"−","33","removed",name) }
     }
-    if installing && !env("PATH").split(":").contains(bin) { log("thorn: add $bin to PATH") }
+    if installing && !env("PATH").split(path_separator()).contains(bin) { log("thorn: add $bin to PATH") }
 }
 
 priv fn show_list(installed: Vec<thorn.Installed>) needs { thorn.Runtime, Console } {

@@ -19,7 +19,7 @@ priv fn gc_roots(base: str, store: str, mut live: Vec<str>) -> bool needs { Mach
     if packages.len() != names("$base/outputs")?.len() { fail problem("incomplete profile: $base") }
     for name in packages {
         let link = "$base/outputs/$name"
-        let target = std.sys.Fs.read_link(link) ?? fail problem("invalid profile link: $link")
+        let target = normalize_link(std.sys.Fs.read_link(link) ?? fail problem("invalid profile link: $link"))
         let id = leaf(parent(parent(target)))
         let slot = leaf(target)
         if !word(name) || kind("$base/packages/$name") != std.sys.FileKind.File || !word(slot) || target != "$store/$id/files/$slot" {
@@ -30,7 +30,7 @@ priv fn gc_roots(base: str, store: str, mut live: Vec<str>) -> bool needs { Mach
     }
     for cmd in names("$base/bin")? {
         let link = "$base/bin/$cmd"
-        let target = std.sys.Fs.read_link(link) ?? fail problem("invalid command link: $link")
+        let target = normalize_link(std.sys.Fs.read_link(link) ?? fail problem("invalid command link: $link"))
         let parts = target.split("/")
         if parts.len() != 5 || !packages.contains(parts[2]) || target != "../outputs/${parts[2]}/bin/$cmd" {
             fail problem("invalid command link: $link")

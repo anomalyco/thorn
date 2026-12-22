@@ -18,7 +18,7 @@ priv fn clt() -> str { "/Library/Developer/CommandLineTools" }
 /// Identifies the CLT and SDK a step builds with, for its build key. Empty on
 /// Linux and for steps without a script, so their keys stay the same.
 priv fn toolchain(a: Action) -> str needs { Machine } fails { Problem } {
-    if std.os.linux() || a.script == "" { return "" }
+    if !(std.os.target() is .MacOs) || a.script == "" { return "" }
     let root = clt()
     let hint = "install the Command Line Tools: xcode-select --install"
     if !exists("$root/usr/bin/clang") || !exists("$root/SDKs/MacOSX.sdk") {
@@ -59,13 +59,27 @@ priv fn deps_dir(path: str) needs { Machine } fails { Problem } {
 }
 
 priv fn deps_link(target: str, dest: str) needs { Machine } fails { Problem } {
+    if std.os.target_os() == 2u8 {
+        if kind(dest) == std.sys.FileKind.Other {
+            mkdir(parent(dest))?
+            copy(target, dest)?
+            return
+        }
+        match kind(dest) {
+            std.sys.FileKind.File => {
+                if file_hash(dest)? != file_hash(target)? { fail problem("deps conflict: ${dest}") }
+            },
+            _ => fail problem("deps conflict: ${dest}"),
+        }
+        return
+    }
     match kind(dest) {
         std.sys.FileKind.Other => link_to(target, dest)?,
         std.sys.FileKind.Symlink => {
             let current = std.sys.Fs.read_link(dest) ?? ""
-            if current != target { fail problem("deps conflict: $dest") }
+            if current != target { fail problem("deps conflict: ${dest}") }
         },
-        _ => fail problem("deps conflict: $dest"),
+        _ => fail problem("deps conflict: ${dest}"),
     }
 }
 
@@ -123,6 +137,87 @@ priv fn resolve_arg(arg: Arg, roots: Vec<str>) -> casket.Value fails { Problem }
 }
 
 priv fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -> casket.Action needs { Machine } fails { Problem } {
+    if std.os.target_os() == 2u8 {
+        windows_job(cfg, a, work, refs, dest, src)?
+    } else {
+        posix_job(cfg, a, work, refs, dest, src)?
+    }
+}
+
+priv fn merge_tools(work: str, refs: Vec<str>, tools: Vec<Tool>) -> str needs { Machine } fails { Problem } {
+    let root = "${work}/tools"
+    mkdir(root)?
+    for tool in tools {
+        if tool.input == 0 || tool.input > refs.len() { fail problem("missing tool input") }
+        if tool.sysroot { fail problem("no sysroots on windows-amd64") }
+        let ref = refs[tool.input - 1]
+        merge_deps_tree(root, ref.clone(), ref, "")?
+    }
+    root
+}
+
+priv fn windows_job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -> casket.Action needs { Machine } fails { Problem } {
+    if a.script != "" {
+        fail problem("${a.name}: script steps are not supported on windows-amd64; use run with native .exe tools")
+    }
+    if a.network != "" {
+        fail problem("${a.name}: network steps are not supported on windows-amd64")
+    }
+    let roots: Vec<casket.Root> = [
+        casket.read("sources", src),
+        casket.Root { name: "work", kind: "copy", source: "sources" },
+        casket.Root { name: "home", kind: "empty" },
+        casket.Root { name: "tmp", kind: "empty" },
+    ]
+    let env: Vec<casket.Variable> = [
+        slot_var("HOME", "home"), slot_var("TMPDIR", "tmp"),
+        variable("LC_ALL", "C"), variable("TZ", "UTC"), variable("SOURCE_DATE_EPOCH", "946684800"),
+    ]
+    if !declares(a, "USERPROFILE") { env.push(slot_var("USERPROFILE", "home")) }
+    if !declares(a, "LOCALAPPDATA") { env.push(slot_var("LOCALAPPDATA", "home")) }
+    if !declares(a, "APPDATA") { env.push(slot_var("APPDATA", "home")) }
+    if !declares(a, "TEMP") { env.push(slot_var("TEMP", "tmp")) }
+    if !declares(a, "TMP") { env.push(slot_var("TMP", "tmp")) }
+    if !declares(a, "SystemRoot") {
+        let system_root = std.sys.Env.var("SystemRoot") ?? "C:\\Windows"
+        env.push(variable("SystemRoot", system_root))
+    }
+    let inputs: Vec<str> = []
+    for i in 0..refs.len() {
+        let j: u64 = 0
+        while refs[j] != refs[i] { j += 1 }
+        inputs.push("input${j}")
+        if j == i { roots.push(casket.read("input${i}", refs[i])) }
+    }
+    if a.deps.len() != 0 {
+        let deps = merge_deps(work, refs.clone(), a.deps.clone())?
+        roots.push(casket.read("deps", deps))
+        env.push(slot_var("deps", "deps"))
+    }
+    if a.tools.len() != 0 {
+        let tools = merge_tools(work, refs.clone(), a.tools.clone())?
+        roots.push(casket.read("tools", tools))
+        env.push(casket.Variable { name: "PATH", value: casket.Value { root: "tools", suffix: "bin" } })
+    }
+    for slot in a.outputs {
+        roots.push(casket.Root { name: "output_${slot}", kind: "output" })
+        env.push(slot_var(slot, "output_${slot}"))
+    }
+    for e in a.env {
+        env.push(casket.Variable { name: e.name.clone(), value: resolve_arg(e.value, inputs)? })
+    }
+    let cores = cfg.options.cores
+    if !declares(a, "THORN_CORES") { env.push(variable("THORN_CORES", "${cores}")) }
+    if !declares(a, "MAKEFLAGS") { env.push(variable("MAKEFLAGS", "-j${cores}")) }
+    if !declares(a, "CARGO_BUILD_JOBS") { env.push(variable("CARGO_BUILD_JOBS", "${cores}")) }
+    if !declares(a, "GOMAXPROCS") { env.push(variable("GOMAXPROCS", "${cores}")) }
+    if !declares(a, "CMAKE_BUILD_PARALLEL_LEVEL") { env.push(variable("CMAKE_BUILD_PARALLEL_LEVEL", "${cores}")) }
+    let args: Vec<casket.Value> = []
+    for arg in a.argv { args.push(resolve_arg(arg, inputs)?) }
+    casket.Action { roots, argv: args, cwd: casket.Value { root: "work" }, env, network: "off" }
+}
+
+priv fn posix_job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: str) -> casket.Action needs { Machine } fails { Problem } {
     let roots: Vec<casket.Root> = [
         mount("sources", src, "/src"), casket.Root { name: "work", kind: "copy", source: "sources", at: "/build" },
         casket.Root { name: "home", kind: "empty", at: "/home/build" }, casket.Root { name: "tmp", kind: "empty", at: "/tmp" },
@@ -239,23 +334,32 @@ pub fn helper() -> Option<u8> needs { Runtime } {
     .Some { value: casket.helper(base) ?? 125u8 }
 }
 
-priv fn sandbox(cfg: Config, action: casket.Action, base: str) needs { Machine } fails { Problem } {
-    let exe = if cfg.options.helper != "" { cfg.options.helper.clone() }
-        else { Sys.self_path() ?? fail problem("missing sandbox helper path") }
-    let prior: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
-    let cancel = casket.Cancel.Never
-    if cfg.options.cancel_on_signal {
-        let guard: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
-        guard.words[0] = std.sys.BATCH_GUARD_BITS
-        if std.sys.ProcSys.sigmask(std.sys.SIG_BLOCK, mut guard, mut prior) != 0 { fail problem("signal mask") }
-        cancel = casket.Cancel.PendingSignals
-    }
-    defer {
+priv fn restore_signals(cfg: Config, mut prior: std.sys.SigSet) needs { Machine } {
+    if std.os.target_os() == 2u8 {
+    } else {
         if cfg.options.cancel_on_signal {
             let ignored: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
             let _ = std.sys.ProcSys.sigmask(std.sys.SIG_SETMASK, mut prior, mut ignored)
         }
     }
+}
+
+priv fn sandbox(cfg: Config, action: casket.Action, base: str) needs { Machine } fails { Problem } {
+    let exe = if cfg.options.helper != "" { cfg.options.helper.clone() }
+        else { Sys.self_path() ?? fail problem("missing sandbox helper path") }
+    let prior: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
+    let cancel = casket.Cancel.Never
+    if std.os.target_os() == 2u8 {
+        if cfg.options.cancel_on_signal { cancel = casket.Cancel.PendingSignals }
+    } else {
+        if cfg.options.cancel_on_signal {
+            let guard: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
+            guard.words[0] = std.sys.BATCH_GUARD_BITS
+            if std.sys.ProcSys.sigmask(std.sys.SIG_BLOCK, mut guard, mut prior) != 0 { fail problem("signal mask") }
+            cancel = casket.Cancel.PendingSignals
+        }
+    }
+    defer { restore_signals(cfg, mut prior) }
     // The helper appends to the log created here; see job().
     if !std.os.linux() { write("$base/build.log", "")? }
     let outcome = try { casket.run(exe, action, "$base/result", cancel)? } catch {

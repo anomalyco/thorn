@@ -69,7 +69,8 @@ pub fn upgrade(offline: bool, allow_downgrade: bool) -> Upgrade needs { Machine,
     if exe.contains("/Cellar/") { fail fault(.Usage, "managed by Homebrew", "run brew upgrade anomalyco/tap/thorn") }
     if exe.starts_with("/usr/bin/") || exe.starts_with("/nix/store/") { fail problem("upgrade Thorn with your system package manager") }
     let root = parent(exe)
-    if leaf(exe) != "thorn" || !exists("$root/install.json") {
+    let exe_name = if std.os.target_os() == 2u8 { "thorn.exe" } else { "thorn" }
+    if leaf(exe) != exe_name || !exists("$root/install.json") {
         fail fault(.Usage, "not a direct Thorn install", "use your package manager or reinstall Thorn")
     }
     let fd = UpgradeSys.lock(c(root)?)
@@ -107,7 +108,7 @@ priv fn upgrade_direct(exe: str, root: str, tmp: str, allow_downgrade: bool) -> 
         if v == r.version { fail problem("Thorn ${r.version} is revoked") }
         if v == current { revoked = true }
     }
-    let platform = if std.os.linux() { "linux-x64" } else { "macos-arm64" }
+    let platform = if std.os.linux() { "linux-x64" } else if std.os.target_os() == 2u8 { "windows-x64" } else { "macos-arm64" }
     let target = upgrade_target(r, platform)?
     let record = UpgradeSeen { channel: channel.clone(), sequence: if m.sequence > floor { m.sequence } else { floor }, version: r.version.clone() }
     if file_hash(exe)? == target.sha256 {
@@ -126,7 +127,7 @@ priv fn upgrade_direct(exe: str, root: str, tmp: str, allow_downgrade: bool) -> 
         if bucket >= r.rollout_percent { return Upgrade.Deferred { version: r.version.clone() } }
     }
     let release_key = "283b72400871191a76edd2680d03ce48df5969ae4259ab4494481694532f9441"
-    let os = if std.os.linux() { "linux" } else { "macos" }
+    let os = if std.os.linux() { "linux" } else if std.os.target_os() == 2u8 { "windows" } else { "macos" }
     // v2 binds channel and version. Releases before v2 only signed the digest.
     let v2 = !(field(r.targets, "$platform-sig-v2") is .Null)
     if !v2 && !allow_downgrade { fail problem("missing $platform-sig-v2 release target") }
@@ -136,10 +137,12 @@ priv fn upgrade_direct(exe: str, root: str, tmp: str, allow_downgrade: bool) -> 
     upgrade_file(signed, "$tmp/signature")?
     let signature = std.sys.Fs.read("$tmp/signature") ?? fail problem("cannot read Thorn signature")
     if !signed_by(release_key, message, signature.view_of()) { fail problem("invalid Thorn release signature") }
-    let next = "$tmp/thorn"
+    let next = if std.os.target_os() == 2u8 { "$tmp/thorn.exe" } else { "$tmp/thorn" }
     upgrade_file(target, next)?
-    let path = c(next)?
-    try { let _ = casket.CopySys.chmod(path, 493u32)? } catch { _ => fail problem("cannot make Thorn executable") }
+    if std.os.target_os() != 2u8 {
+        let path = c(next)?
+        try { let _ = casket.CopySys.chmod(path, 493u32)? } catch { _ => fail problem("cannot make Thorn executable") }
+    }
     let cmd = std.sys.command(next.clone())
     std.sys.arg(mut cmd, "--version")
     let out = try { std.sys.Process.run_status(cmd)? } catch { _ => fail problem("cannot start downloaded Thorn") }

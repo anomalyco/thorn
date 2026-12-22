@@ -39,7 +39,7 @@ priv fn previous_profile(base: str, stage: str) needs { Machine } fails { Proble
     if !dir(previous) { fail problem("no previous profile") }
     snapshot(previous, stage)?
     for name in names("$stage/packages")? {
-        let out = std.sys.Fs.read_link("$stage/outputs/$name") ?? fail problem("missing previous output: $name")
+        let out = normalize_link(std.sys.Fs.read_link("$stage/outputs/$name") ?? fail problem("missing previous output: $name"))
         if !dir(out) { fail problem("missing previous output: $name") }
         let _ = verify(parent(parent(out)))?
     }

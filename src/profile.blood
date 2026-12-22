@@ -5,7 +5,7 @@ namespace thorn;
 priv enum ProfileEdit { Install, Sync, Uninstall, Rollback }
 
 priv fn owned(bin: str, base: str, cmd: str) -> bool needs { std.sys.Fs } {
-    (std.sys.Fs.read_link("$bin/$cmd") ?? "") == "$base/bin/$cmd"
+    normalize_link(std.sys.Fs.read_link("$bin/$cmd") ?? "") == "$base/bin/$cmd"
 }
 
 /// Build the replacement profile privately. Only links pointing into our profile are ours.
@@ -34,7 +34,7 @@ priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec
         seen.push(name.clone())
         if exists("$stage/packages/$name") {
             for cmd in names("$stage/bin")? {
-                let target = std.sys.Fs.read_link("$stage/bin/$cmd") ?? ""
+                let target = normalize_link(std.sys.Fs.read_link("$stage/bin/$cmd") ?? "")
                 if target.starts_with("../outputs/$name/bin/") { remove("$stage/bin/$cmd")? }
             }
             remove("$stage/packages/$name")?

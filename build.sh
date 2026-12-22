@@ -47,6 +47,13 @@ if [[ ${1:-} == --emit-macos-ir ]]; then
   echo "$blood_version" > "$2/BLOOD_VERSION"
   exit
 fi
+if [[ ${1:-} == --emit-windows-ir ]]; then
+  prepare
+  "$blood" build thorn_cli.main --target x86_64-pc-windows-msvc --emit-ir -o "${2:?expected IR directory}"
+  echo "$commit" > "$2/THORN_COMMIT"
+  echo "$blood_version" > "$2/BLOOD_VERSION"
+  exit
+fi
 
 scripts/native
 registry=${THORN_REGISTRY:-"$PWD/../thorn-packages"}

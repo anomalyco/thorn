@@ -41,7 +41,8 @@ priv fn resolve(config: Config, target: Target, require_lock: bool) -> Resolutio
             entry = if exists("$project/project.js") { "project.js" } else if exists("$project/thorn.js") { "thorn.js" } else { "package.js" }
             if !exists("$project/$entry") { fail fault(.NotFound, "no recipe in this directory", "pass a package or create thorn.js") }
         }
-        if !entry.starts_with("/") { entry = "$project/$entry" }
+        entry = normalize_path(entry)
+        if !is_absolute(entry) { entry = "$project/$entry" }
         entry = absolute(entry)?
         project = parent(entry)
     }
@@ -135,7 +136,7 @@ priv fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> Loc
     let r = resolve(cfg, target, false)?
     let resolved: Vec<std.json.Value> = [r.resolved.clone()]
     let others: Vec<Step> = []
-    for platform in ["linux-amd64", "darwin-arm64"] {
+    for platform in ["linux-amd64", "darwin-arm64", "windows-amd64"] {
         if platform == r.cfg.platform { continue }
         let other = r.cfg.clone()
         other.platform = platform.clone()
