@@ -246,7 +246,12 @@ int thorn_capture(const char *base) {
     if (!name || strncmp(name, "/result.casket-", 15) || name - base > PATH_MAX - 12)
         return fail("invalid capture path: %s", base);
     snprintf(path, sizeof path, "%.*s/build.log", (int)(name - base), base);
+#ifdef __APPLE__
+    // The runner creates the log so the sandbox can let tools stat their output.
+    int fd = open(path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_CLOEXEC);
+#else
     int fd = open(path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+#endif
     if (fd < 0) return fail("%s: %s", path, strerror(errno));
     int ok = dup2(fd, 1) >= 0 && dup2(fd, 2) >= 0, err = errno;
     if (fd > 2) close(fd);
