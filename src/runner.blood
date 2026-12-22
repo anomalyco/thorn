@@ -34,6 +34,76 @@ priv fn toolchain(a: Action) -> str needs { Machine } fails { Problem } {
     "clt:${file_hash(receipt)?} sdk:${leaf(sdk)}:${file_hash(version)?}"
 }
 
+// On Linux libraries often install into the multiarch lib directory. Mirror
+// those and lib64 into $deps/lib so the same -L$deps/lib works on both platforms.
+priv fn deps_alias(rel: str) -> str {
+    if !std.os.linux() { return "" }
+    let multi = "lib/x86_64-linux-gnu"
+    if rel == multi { return "lib" }
+    if rel.starts_with("${multi}/") { return "lib/${rel[multi.len + 1..rel.len]}" }
+    if rel == "lib64" { return "lib" }
+    if rel.starts_with("lib64/") { return "lib/${rel[6..rel.len]}" }
+    ""
+}
+
+priv fn deps_dir(path: str) needs { Machine } fails { Problem } {
+    match kind(path) {
+        std.sys.FileKind.Dir => (),
+        std.sys.FileKind.Other => mkdir(path)?,
+        _ => fail problem("deps conflict: $path"),
+    }
+}
+
+priv fn deps_link(target: str, dest: str) needs { Machine } fails { Problem } {
+    match kind(dest) {
+        std.sys.FileKind.Other => link_to(target, dest)?,
+        std.sys.FileKind.Symlink => {
+            let current = std.sys.Fs.read_link(dest) ?? ""
+            if current != target { fail problem("deps conflict: $dest") }
+        },
+        _ => fail problem("deps conflict: $dest"),
+    }
+}
+
+priv fn merge_deps_tree(root: str, host: str, visible: str, rel: str) needs { Machine } fails { Problem } {
+    let base = if rel == "" { host.clone() } else { "${host}/$rel" }
+    for name in names(base)? {
+        let child = if rel == "" { name.clone() } else { "${rel}/$name" }
+        let source = "$host/$child"
+        let targets: Vec<str> = [child.clone()]
+        let alias = deps_alias(child)
+        if alias != "" && alias != child { targets.push(alias) }
+        let source_kind = kind(source)
+        let is_dir = source_kind == std.sys.FileKind.Dir
+        if !is_dir && source_kind != std.sys.FileKind.File && source_kind != std.sys.FileKind.Symlink {
+            fail problem("unsupported dependency entry: $source")
+        }
+        for target in targets {
+            let path = "$root/$target"
+            if is_dir {
+                deps_dir(path)?
+            } else {
+                mkdir(parent(path))?
+                deps_link("$visible/$child", path)?
+            }
+        }
+        if is_dir { merge_deps_tree(root, host, visible, child)? }
+    }
+}
+
+// Assemble the read-only $deps prefix as a symlink tree over the required
+// package outputs. Links target the path each package has inside the sandbox.
+priv fn merge_deps(work: str, refs: Vec<str>, deps: Vec<u64>) -> str needs { Machine } fails { Problem } {
+    let root = "$work/deps"
+    mkdir(root)?
+    for index in deps {
+        if index == 0 || index > refs.len() { fail problem("invalid dependency input") }
+        let ref = refs[index-1]
+        merge_deps_tree(root, ref.clone(), builder_path(ref), "")?
+    }
+    root
+}
+
 priv fn input_ref(arg: Arg, refs: Vec<str>) -> str fails { Problem } {
     if arg.input == 0 || arg.input > refs.len() || (arg.text != "" && !relative(arg.text)) { fail problem("invalid input reference: ${arg.text}") }
     refs[arg.input - 1].clone()
@@ -61,6 +131,11 @@ priv fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: s
         while refs[j] != refs[i] { j += 1 }
         inputs.push("input$j")
         if j == i { roots.push(mount("input$i", refs[i], builder_path(refs[i]))) }
+    }
+    if a.deps.len() != 0 {
+        let deps = merge_deps(work, refs.clone(), a.deps.clone())?
+        roots.push(mount("deps", deps, if std.os.linux() { "/deps" } else { "" }))
+        env.push(slot_var("deps", "deps"))
     }
     let sysroot = "$work/prefix"
     let layers: Vec<str> = []

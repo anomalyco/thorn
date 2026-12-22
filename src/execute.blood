@@ -103,6 +103,10 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
                 for slot in a.outputs {
                     let leak = host_reference(result, slot, "/outputs/output_")?
                     if leak != "" { fail problem("$leak embeds its temporary output path; Darwin outputs must not record their install prefix") }
+                    if a.deps.len() != 0 {
+                        let dep_leak = host_reference(result, slot, "$work/deps")?
+                        if dep_leak != "" { fail problem("$dep_leak embeds the temporary deps prefix path; Darwin outputs must not record build input paths") }
+                    }
                 }
             }
         }
