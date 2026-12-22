@@ -39,7 +39,7 @@ index=$(run pack cache thorn.js)
 store=$PWD/restored
 run restore cache "$index"
 [[ $(run run thorn.js -- probe 2>log) == darwin-arm64 ]]
-grep -q 'reuse probe' log
+[[ ! -s log ]]
 
 # A script step gets Apple's Command Line Tools offline: C, C++, ar and make.
 mkdir native

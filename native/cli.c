@@ -7,6 +7,14 @@ void thorn_cli_init(void) {
     setlocale(LC_CTYPE, "C.UTF-8");
 #endif
 }
+// The renderer asks once per event; parsing owns the flags.
+static int cli_quiet, cli_run;
+void thorn_cli_configure(int quiet, int run) {
+    cli_quiet = quiet;
+    cli_run = run;
+}
+int thorn_cli_quiet_enabled(void) { return cli_quiet; }
+int thorn_cli_run_mode(void) { return cli_run; }
 // One transient line on stderr. Never wrap it: the next update only clears one line.
 static volatile sig_atomic_t active;
 void thorn_status(const char *s, size_t n) {

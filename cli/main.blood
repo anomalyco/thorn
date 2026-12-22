@@ -101,17 +101,20 @@ priv fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.P
     let json = false
     let all = false
     let downgrade = false
+    let quiet = false
     for value in raw {
         if !flags { if mode == "run" { command.push(value.clone()) } else { args.push(value.clone()) }; continue }
         if value == "--" { flags = false; if mode != "run" { args.push(value.clone()) }; continue }
         if value == "-h" || value == "--help" { help(mode)?; return }
         if value == "--json" { json = true; continue }
+        if value == "-q" || value == "--quiet" { quiet = true; continue }
         if mode == "versions" && value == "--all" { all = true; continue }
         if mode == "upgrade" && value == "--allow-downgrade" { downgrade = true; continue }
         if direct && !value.starts_with("-") { flags = false }
         args.push(value.clone())
     }
     if json && (mode == "run" || mode == "shell") { fail usage("--json does not apply to thorn $mode") }
+    Console.configure(if quiet { 1i32 } else { 0i32 }, if mode == "run" { 1i32 } else { 0i32 })
     if mode == "upgrade" {
         if args.len() != 0 { fail usage_hint("expected no arguments", "try thorn help upgrade") }
         let (state, version) = match thorn.upgrade(env("THORN_OFFLINE") == "1", downgrade)? {
@@ -274,7 +277,7 @@ priv fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.P
         show_result(prepared.build, mode == "shell")
         let prompt = ""
         if mode == "shell" {
-            if !terminal(2) { log("thorn: shell ready · type exit to leave") }
+            if !terminal(2) && Console.quiet() == 0 { log("thorn: shell ready · type exit to leave") }
             prompt = if color(2) { "\\[\x1b[36m\\](thorn)\\[\x1b[0m\\] \\w \\$ " } else { "(thorn) \\w \\$ " }
             command = ["bash", "--noprofile", "--norc", "-i"]
         } else if direct {
