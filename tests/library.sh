@@ -6,6 +6,10 @@ mkdir -p .cache
 tmp=$(mktemp -d "$PWD/.cache/library.XXXXXXXX")
 trap 'find "$tmp" -type d -exec chmod u+w {} +; rm -rf "$tmp"' EXIT
 ./build.sh --library "$tmp/thorn"
+# Run the compiler from a copy: Blood rewrites permissions in its own std-store.
+cp -a --reflink=auto "$(dirname "$(dirname "$(<"$tmp/thorn/BLOOD")")")" "$tmp/blood"
+BLOOD="$tmp/blood/bin/blood"
+export BLOOD
 repo=$PWD
 cp examples/embed/workspace.blood "$tmp/"
 cp -R tests/embedding "$tmp/app"

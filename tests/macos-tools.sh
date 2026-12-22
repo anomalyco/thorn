@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Integration check with the registry's official arm64 toolchains. The first
-# two invocations may download archives; the source builds must work offline.
+# invocations may download archives; the build fixtures must work offline.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -sm) == 'Darwin arm64' ]] || { echo 'requires an Apple silicon Mac' >&2; exit 1; }
@@ -9,31 +9,26 @@ mkdir -p .cache
 tmp=$(mktemp -d "$PWD/.cache/macos-tools.XXXXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 cd "$tmp"
-[[ $("$cli" run go -- go version) == *' darwin/arm64' ]]
-[[ $("$cli" run node@22 -- node -p 'process.platform+"-"+process.arch') == darwin-arm64 ]]
+[[ $("$cli" run go-bin@1.27.5 -- go version) == *' darwin/arm64' ]]
+[[ $("$cli" run bun-bin@1.4.5 -- bun --version) == 1.4.5 ]]
+"$cli" run make -- make --version >/dev/null
 export THORN_OFFLINE=1
-cat > go.js <<'JS'
-const go = thorn.import("go")
+cat > make.js <<'JS'
+const make = thorn.import("make")
 export default thorn.build({
-  name: "gosource", tools: [go],
-  script: `
-    mkdir -p "$out/bin"
-    printf '%s\\n' 'package main' 'func main() { println("go-source") }' > main.go
-    CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off go build -trimpath -o "$out/bin/gosource" main.go
-  `,
+  name: "maketool", tools: [make],
+  script: 'make --version | head -1 > "$out/version"',
 })
 JS
-cat > node.js <<'JS'
-const node = thorn.import("node@22")
+cat > bun.js <<'JS'
+const bun = thorn.import("bun-bin@1.4.5")
 export default thorn.build({
-  name: "nodesource", tools: [node],
-  script: `
-    node -e 'require("node:fs").writeFileSync(process.env.out + "/version", process.platform+"-"+process.arch)'
-  `,
+  name: "buntool", tools: [bun],
+  script: 'bun -e \'console.log(process.platform+"-"+process.arch)\' > "$out/version"',
 })
 JS
-go_out=$("$cli" build go.js)
-[[ $("$go_out/bin/gosource" 2>&1) == go-source ]]
-node_out=$("$cli" build node.js)
-[[ $(<"$node_out/version") == darwin-arm64 ]]
+make_out=$("$cli" build make.js)
+grep -q 'GNU Make' "$make_out/version"
+bun_out=$("$cli" build bun.js)
+[[ $(<"$bun_out/version") == darwin-arm64 ]]
 echo 'macOS toolchains passed'

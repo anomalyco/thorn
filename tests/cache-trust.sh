@@ -20,7 +20,10 @@ prepare() { "$blood" load .; }
 SH
 sed -n '/^export THORN_BUILD=/,$p' build.sh >> "$work/link.sh"
 source scripts/blood
-export blood
+# Run the compiler from a copy: Blood rewrites permissions in its own std-store.
+cp -a --reflink=auto "$(dirname "$(dirname "$blood")")" "$work/blood"
+blood=$work/blood/bin/blood
+export blood BLOOD=$blood
 cd "$work"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -addext subjectAltName=IP:127.0.0.1 -keyout server.key -out server.crt 2>/dev/null

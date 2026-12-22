@@ -82,10 +82,12 @@ if ./bin/thorn plan "$THORN_HOME/time.js" 2>"$THORN_HOME/error";then fail clock;
 grep -q 'no clock' "$THORN_HOME/error"
 # Build the same binary against two explicitly selected runtime layouts.
 cp -r examples/link "$THORN_HOME/link"
+# Use the compiler seed so the smoke test does not build GCC from source.
+sed -i 's/thorn.import("gcc")/thorn.import("gcc-bootstrap")/' "$THORN_HOME"/link/{binary.js,greeting.js}
 layout=$(./bin/thorn build "$THORN_HOME/link/package.js")
 [[ $("$layout/bin/hello") == 'hello from thorn' ]]
 cat > "$THORN_HOME/link/v2.js" <<'JS'
-const cc = thorn.import("gcc")
+const cc = thorn.import("gcc-bootstrap")
 export default thorn.build({
   name: "next",
   tools: [cc],
@@ -147,7 +149,7 @@ if ./bin/thorn run "$THORN_HOME/collision.js" -- cmd 2>"$THORN_HOME/error";then 
 grep -q "ambiguous command" "$THORN_HOME/error"
 # A raw program receives a literal argv and no shell.
 cat > "$THORN_HOME/raw.js" <<'JS'
-const cc = thorn.import("gcc")
+const cc = thorn.import("gcc-bootstrap")
 const writer = thorn.build({
   name: "writer",
   tools: [cc],

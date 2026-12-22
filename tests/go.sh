@@ -35,7 +35,7 @@ import (
 func main() { fmt.Print(spew.Sdump("hi")) }
 EOF
 cat > thorn.js <<'JS'
-const go = thorn.import("go@1.27.5")
+const go = thorn.import("go-bin@1.27.5")
 const deps = thorn.build({
   name: "example-deps", version: "1.0.0", source: "./mod", tools: [go], network: true,
   env: { GOTOOLCHAIN: "local", GOFLAGS: "-modcacherw" },
