@@ -130,6 +130,115 @@ priv fn restore_root(cfg: Config, p: Plan, plans: Vec<Option<Candidate>>, root: 
     true
 }
 
+priv fn source_snapshot(cfg: Config, modules: Vec<str>, s: Step) -> Option<str> needs { Machine } {
+    let src = s.action.source
+    if src.git != "" { return .None }
+    if src.local == "" { return .Some { value: "" } }
+    let path = ""
+    if src.local == "." { path = parent(modules[s.module]) }
+    else {
+        if !src.local.starts_with("./") || !relative(src.local[2..src.local.len]) { return .None }
+        path = "${parent(modules[s.module])}/${src.local[2..src.local.len]}"
+        let canonical = try { absolute(path)? } catch { _ => return .None }
+        if canonical != path { return .None }
+    }
+    let sum = try { digest(path)? } catch { _ => return .None }
+    .Some { value: sum }
+}
+
+// Verify a record and the runtime records it references, returning its digest.
+priv fn record_present(store: str, path: str, id: str, depth: u64) -> Option<str> needs { Machine } {
+    if depth > 64 || !exists(path) { return .None }
+    let sum = try { verify(path)? } catch { _ => return .None }
+    let identity = try { load_identity(path)? } catch { _ => return .None }
+    let refs = try { record_references(path, identity.action.outputs.clone(), id)? } catch { _ => return .None }
+    for dep in refs {
+        let expected = ""
+        for input in identity.inputs { if input.id == dep { expected = input.digest.clone() } }
+        if expected == "" { return .None }
+        let dep_sum = record_present(store, "$store/$dep", dep.clone(), depth + 1) ?? { return .None }
+        if dep_sum != expected { return .None }
+    }
+    .Some { value: sum }
+}
+
+// Check that a local record still matches this plan and the available input
+// records. Missing inputs are allowed when they were build-only and skipped.
+priv fn matches_plan(cfg: Config, modules: Vec<str>, p: Plan, step_index: u64, identity: Identity, store: str, shell: str, depth: u64) -> bool needs { Machine } fails { Problem } {
+    if depth > 64 || step_index >= p.steps.len() { return false }
+    let step = p.steps[step_index]
+    let source = source_snapshot(cfg, modules, step) ?? { return false }
+    if identity.policy != policy() || identity.source != source { return false }
+    let wanted_shell = if step.action.script == "" { "" } else { shell.clone() }
+    if identity.shell != wanted_shell { return false }
+    if std.json.encode(identity.action) != std.json.encode(step.action) { return false }
+    if identity.inputs.len() != step.inputs.len() { return false }
+    for i in 0..identity.inputs.len() {
+        let dep = identity.inputs[i]
+        let input = step.inputs[i]
+        if dep.slot != input.slot { return false }
+        let dep_path = "$store/${dep.id}"
+        if !exists(dep_path) { continue }
+        let dep_identity = try { load_identity(dep_path)? } catch { _ => return false }
+        if !matches_plan(cfg, modules, p, input.step, dep_identity, store, shell, depth + 1)? { return false }
+    }
+    true
+}
+
+priv fn mark_local(cfg: Config, modules: Vec<str>, p: Plan, store: str, step_index: u64, record_id: str, sum: str, mut built: Vec<Built>, depth: u64) needs { Machine } fails { Problem } {
+    if depth > 64 || step_index >= p.steps.len() || built[step_index].dest != "" { return }
+    let step = p.steps[step_index]
+    let identity = try { load_identity("$store/$record_id")? } catch { _ => return }
+    let refs = try { record_references("$store/$record_id", step.action.outputs.clone(), record_id.clone())? } catch { _ => return }
+    for ref in refs {
+        let k: u64 = 0
+        let found = false
+        for i in 0..identity.inputs.len() {
+            if identity.inputs[i].id == ref { k = i; found = true }
+        }
+        if !found || k >= step.inputs.len() { continue }
+        let next = step.inputs[k].step
+        if built[next].dest != "" { continue }
+        let dep_sum = try { verify("$store/$ref")? } catch { _ => continue }
+        mark_local(cfg, modules, p, store, next, ref.clone(), dep_sum.clone(), mut built, depth + 1)?
+    }
+    built[step_index] = Built {
+        dest: "$store/$record_id/files", digest: sum.clone(), outputs: step.action.outputs.clone(),
+        reused: true, shareable: modules[step.module].starts_with("${cfg.home}/recipes/"),
+    }
+    step_event(.Reuse, step, record_id[0..64].clone(), 0, 0)
+}
+
+// Restore a root already present in the local store, cutting its build-only
+// edges even without registry hints. Match the plan and require one record.
+priv fn local_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) needs { Machine } fails { Problem } {
+    if !std.os.linux() || cfg.full { return }
+    let store = "${cfg.home}/store"
+    let shell = digest("${cfg.root}/bin")?
+    for root in p.roots {
+        if root >= p.steps.len() || built[root].dest != "" { continue }
+        let step = p.steps[root]
+        if step.inputs.len() == 0 || step.action.archives.len() != 0 { continue }
+        let found_id = ""
+        let found_sum = ""
+        let count: u64 = 0
+        for name in names(store)? {
+            if !name.ends_with("-${step.action.name}") { continue }
+            let dest = "$store/$name"
+            if !dir(dest) { continue }
+            let identity = try { load_identity(dest)? } catch { _ => continue }
+            if !matches_plan(cfg, modules, p, root, identity, store, shell, 0)? { continue }
+            let sum = record_present(store, dest, name.clone(), 0) ?? { continue }
+            count += 1
+            found_id = name.clone()
+            found_sum = sum
+            if count > 1 { break }
+        }
+        if count != 1 { continue }
+        mark_local(cfg, modules, p, store, root, found_id, found_sum, mut built, 0)?
+    }
+}
+
 priv fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) needs { Machine } fails { Problem } {
     let file = "${cfg.registry}/cache.json"
     if !std.os.linux() || cfg.full || cfg.options.github_repo != "" || !exists(file) { return }
