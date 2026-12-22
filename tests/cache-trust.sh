@@ -83,6 +83,19 @@ export default thorn.build({name:"probe",version:thorn.version,env:{BASE:base.pa
 recipe("relative", '''const base = thorn.import("base")
 export default thorn.build({name:"relative",version:thorn.version,env:{BASE:base.path("value")},
   script:'ln -s "../../../$(basename "${BASE%/files/out/value}")/files/out/value" "$out/link"'})''')
+recipe("compiler", 'export default thorn.build({name:"compiler",version:thorn.version,script:"echo build-only > $out/compiler"})')
+recipe("libfoo", 'export default thorn.build({name:"libfoo",version:thorn.version,script:"echo foo > $out/message"})')
+recipe("app", r'''const libfoo = thorn.import("libfoo")
+const compiler = thorn.import("compiler")
+export default thorn.build({
+  name: "app", version: thorn.version, tools: [compiler], requires: [libfoo],
+  env: { MESSAGE: libfoo.path("message") },
+  script: `
+    mkdir -p "$out/bin"
+    printf '#!/bin/sh\\ncat %s\\n' "$MESSAGE" > "$out/bin/app"
+    chmod +x "$out/bin/app"
+  `,
+})''')
 
 thorn = str(Path("bin/thorn").resolve())
 count = 0
@@ -101,12 +114,13 @@ def records(store, name):
     return [p for p in (store/"store").iterdir() if p.name.endswith("-" + name)]
 
 # Produce genuine records, then derive every remote entry from them.
-seed, _ = run("pack", str(Path("pack").resolve()), "solo", "probe", "relative", cache=False)
+seed, _ = run("pack", str(Path("pack").resolve()), "solo", "probe", "relative", "app", cache=False)
 index = {}
 for f in Path("pack").glob("*.json"):
     for r in json.loads(f.read_text())["records"]:
         index[r["identity"]["action"]["name"]] = r
-assert set(index) == {"solo", "base", "probe", "relative"}
+assert set(index) == {"solo", "base", "probe", "relative", "compiler", "libfoo", "app"}
+pack_index = next(Path("pack").glob("*.json")).stem
 (reg/"cache.json").write_text(json.dumps({r["id"]: r["digest"] for r in index.values()}))
 
 def sign(key, record_key, hashes):
@@ -161,6 +175,37 @@ store, log = expect("relative", serve("relative"), "restored")
 (record,) = records(store, "relative")
 assert "build base" in log and not (record/"standalone").exists(), log
 assert (record/"files"/"out"/"link").read_text() == "base\n"
+# A global cache hit restores the cached output and its runtime reference,
+# never the build-only compiler even though cache.json knows its digest.
+compiler_key = index["compiler"]["id"][:64]
+files.clear()
+requests.clear()
+for name in ["app", "libfoo"]:
+    r = index[name]
+    record_key = r["id"][:64]
+    hashes = r["blob"] + r["digest"]
+    files[f"/v1/{record_key}.meta"] = (hashes + sign("signer.key", record_key, hashes)).encode()
+    files[f"/v1/{record_key}.tar.zst"] = Path("pack", r["blob"] + ".tar.zst").read_bytes()
+store, log = run("run", "app", "--", "app")
+assert f"/v1/{compiler_key}.meta" not in requests and f"/v1/{compiler_key}.tar.zst" not in requests, requests
+assert "build compiler" not in log and "restored compiler" not in log, log
+assert "restored app" in log and "restored libfoo" in log, log
+assert not any(p.name.endswith("-compiler") for p in (store/"store").iterdir()), log
+assert any(p.name.endswith("-app") for p in (store/"store").iterdir()), log
+
+# Restoring a full pack locally also skips the build-only compiler.
+restore_home = Path("restore-home").resolve()
+env = {"HOME": str(restore_home), "THORN_HOME": str(restore_home/"thorn"), "THORN_REGISTRY": str(reg.resolve()),
+       "THORN_VERBOSE": "1", "THORN_CACHE": "0", "THORN_OFFLINE": "1", "PATH": "/empty", "NO_PROXY": "*"}
+out = subprocess.run([thorn, "restore", str(Path("pack").resolve()), pack_index], env=env, text=True, capture_output=True)
+assert out.returncode == 0, out
+restored = restore_home/"thorn"/"store"
+assert any(p.name.endswith("-app") for p in restored.iterdir()), out
+assert any(p.name.endswith("-libfoo") for p in restored.iterdir()), out
+assert not any(p.name.endswith("-compiler") for p in restored.iterdir()), out
+out = subprocess.run([thorn, "run", "app", "--", "app"], env=env, text=True, capture_output=True)
+assert out.returncode == 0 and out.stdout == "foo\n", out
+
 # A miss is requested once, even though both lookups compute the same key.
 files.clear()
 requests.clear()
