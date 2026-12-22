@@ -26,7 +26,9 @@ const foo = thorn.build({
   version: "1.0.0",
   requires: [base],
   script: `
-    mkdir -p "$out/include" "$out/${libdir}/pkgconfig" "$out/share/foo" "$out/bin"
+    mkdir -p "$out/include" "$out/${libdir}/pkgconfig" "$out/share/foo" "$out/bin" "$out/lib64"
+    printf 'loader\\n' > "$out/${libdir}/loader"
+    ln -s /lib/x86_64-linux-gnu/loader "$out/lib64/loader"
     printf '#define FOO 42\\n' > "$out/include/foo.h"
     printf 'libfoo\\n' > "$out/${libdir}/libfoo.a"
     printf 'Name: foo\\nVersion: 1.0.0\\n' > "$out/${libdir}/pkgconfig/foo.pc"
@@ -46,6 +48,7 @@ export default thorn.build({
     test "$(cat "$deps/share/foo/data.txt")" = foo-data
     test -f "$deps/lib/libfoo.a"
     test -f "$deps/lib/pkgconfig/foo.pc"
+    test -f "$deps/lib/loader"
     test -x "$deps/bin/foo-config"
     for name in CPATH LIBRARY_PATH CPPFLAGS LDFLAGS PKG_CONFIG_PATH CMAKE_PREFIX_PATH; do
       if env | grep -q "^$name="; then

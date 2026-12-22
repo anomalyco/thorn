@@ -78,8 +78,12 @@ priv fn merge_deps_tree(root: str, host: str, visible: str, rel: str) needs { Ma
         if !is_dir && source_kind != std.sys.FileKind.File && source_kind != std.sys.FileKind.Symlink {
             fail problem("unsupported dependency entry: $source")
         }
-        for target in targets {
+        for index in 0..targets.len() {
+            let target = targets[index]
             let path = "$root/$target"
+            // Multiarch aliases only fill gaps; a package's own lib64 and
+            // multiarch copies of the same loader must not conflict.
+            if index != 0 && kind(path) != std.sys.FileKind.Other { continue }
             if is_dir {
                 deps_dir(path)?
             } else {
