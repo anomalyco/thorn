@@ -33,7 +33,7 @@ export THORN_REGISTRY=$stage/registry THORN_HOME=$work/home THORN_CACHE=0
 unset THORN_GITHUB_REPO THORN_OFFLINE THORN_REGISTRY_URL
 for name in "${packages[@]}"; do
   jq -e '.build | startswith("source")' "$THORN_REGISTRY/$name/package.json" >/dev/null
-  [[ ! -e $THORN_REGISTRY/$name/delegate.json ]]
+  jq -e 'has("delegate") | not' "$THORN_REGISTRY/$name/package.json" >/dev/null
 done
 # Reuse previously verified local builds. Never sign local projects or Git trees.
 index=$("$2" pack "$stage/pack" "${packages[@]}")

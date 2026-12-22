@@ -20,7 +20,8 @@ const seen = new Set()
 // Every build must be a public registry recipe with a pinned public download or no source.
 // A recipe may declare internal builds under other names, such as go's go-seed.
 const reviewed = readdirSync(registry, { withFileTypes: true })
-  .filter(e => e.isDirectory() && existsSync(join(registry, e.name, "package.json")) && !existsSync(join(registry, e.name, "delegate.json")))
+  .filter(e => e.isDirectory() && existsSync(join(registry, e.name, "package.json")))
+  .filter(e => !("delegate" in JSON.parse(readFileSync(join(registry, e.name, "package.json"), "utf8"))))
   .map(e => e.name)
 const declared = new Set(reviewed.flatMap(dir => readdirSync(join(registry, dir)).filter(f => f.endsWith(".js"))
   .flatMap(f => [...readFileSync(join(registry, dir, f), "utf8").matchAll(/\bname:\s*"([a-z][a-z0-9-]*)"/g)].map(m => m[1]))))

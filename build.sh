@@ -72,7 +72,7 @@ cp .cache/native/usr/share/doc/ca-certificates/copyright "$stage/licenses/ca-cer
 cp .cache/libgit2-1.9.2/COPYING "$stage/licenses/libgit2"
 cp .cache/libarchive-3.8.2/COPYING "$stage/licenses/libarchive"
 cp .cache/curl-8.17.0/COPYING "$stage/licenses/curl"
-for f in "$registry"/cache.json "$registry"/*/*.js "$registry"/*/delegate.json "$registry"/*/package.json "$registry"/.index/*.json;do
+for f in "$registry"/cache.json "$registry"/*/*.js "$registry"/*/package.json "$registry"/.index/*.json;do
   [[ -f $f && $f != */resolve.js ]] || continue
   dest="$stage/registry/${f#"$registry"/}"
   mkdir -p "${dest%/*}"

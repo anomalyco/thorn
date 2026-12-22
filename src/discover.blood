@@ -13,9 +13,9 @@ priv fn listing(reg: str, name: str) -> Listing needs { Machine } fails { Proble
 priv fn has_recipe(path: str) -> bool needs { Machine } fails { Problem } {
     if !dir(path) { return false }
     for file in names(path)? {
-        if file == "delegate.json" || (file.ends_with(".js") && file != "resolve.js") { return true }
+        if file.ends_with(".js") && file != "resolve.js" { return true }
     }
-    false
+    has_delegate(path)?
 }
 
 priv fn search_registry(reg: str, term: str) -> Vec<Listing> needs { Machine } fails { Problem } {

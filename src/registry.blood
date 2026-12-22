@@ -101,7 +101,7 @@ priv fn registry_snapshot(src: str, tree: str) needs { Machine } fails { Problem
                 if !exists("$src/.index/$name.json") { fail problem("missing generated index for $name") }
                 continue
             }
-            if file != "delegate.json" && file != "package.json" && !file.ends_with(".js") { continue }
+            if file != "package.json" && !file.ends_with(".js") { continue }
             mkdir("$tree/$name")?
             let dst = "$tree/$name/$file"
             registry_file("$pkg/$file", dst)?

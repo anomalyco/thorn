@@ -10,8 +10,12 @@ project=$testdir/project
 repo=$testdir/owned
 cli=$PWD/bin/thorn
 mkdir -p "$project" "$THORN_REGISTRY/probe"
-cp "$PWD/../thorn-packages/registry" "$THORN_REGISTRY/"
 echo '{"build":"source","description":"Probe","homepage":"https://example.invalid","license":"MIT"}' > "$THORN_REGISTRY/probe/package.json"
+delegate() {
+  local file=$THORN_REGISTRY/probe/package.json tmp=$THORN_REGISTRY/probe/.package.json
+  jq -S --arg pattern "$1" --arg target "$2" '.delegate = ((.delegate // {}) + {($pattern): $target})' "$file" > "$tmp"
+  mv "$tmp" "$file"
+}
 cd "$THORN_REGISTRY"
 git init -qb main .
 git init -qb main "$repo"
@@ -48,9 +52,9 @@ original=$("$cli" build "$project/project.js")
 updated=$("$cli" build "$project/project.js")
 [[ $(cat "$updated/first") == 'new:1.10.0' && $(cat "$updated/second") == '1.2:1.2.1' ]]
 # Later versions move to a project-owned repository. A branch is not a named release.
-./registry delegate probe '2.*' 'github.com/example/owned@tag:v{version}'
-./registry delegate probe latest github.com/example/owned@tag:v2.0.0
-./registry delegate probe 2 github.com/example/owned@tag:v2.0.0
+delegate '2.*' 'github.com/example/owned@tag:v{version}'
+delegate latest github.com/example/owned@tag:v2.0.0
+delegate 2 github.com/example/owned@tag:v2.0.0
 (
   cd "$repo"
   echo upstream > message
@@ -70,7 +74,7 @@ check probe@2.1.2 upstream
 # More-specific exceptions win. The locked local branch remains replayable.
 cp probe/1.2.0.js probe/2.1.2.js
 check probe@2.1.2 '1.2.0:2.1.2'
-./registry delegate probe '1.10.*' 'github.com/example/owned@tag:v2.0.0'
+delegate '1.10.*' 'github.com/example/owned@tag:v2.0.0'
 check probe@1.10.0 upstream
 THORN_OFFLINE=1 "$cli" plan "$project/project.js" --json | jq -e '.steps[0].action.env[] | select(.name=="RECIPE" and .value.text=="new")' >/dev/null
 if "$cli" plan probe@main >/dev/null 2>&1;then exit 1;fi

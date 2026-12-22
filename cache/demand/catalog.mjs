@@ -15,6 +15,10 @@ const [version, revision, ...given] = process.argv.slice(2)
 if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version ?? "") || !/^[0-9a-f]{40}$/.test(revision ?? ""))
   throw Error("usage: node catalog.mjs VERSION REVISION [package selections...]")
 const specs = given.length ? given : Object.values(JSON.parse(readFileSync("image/approved.json"))).map(e => e.spec)
+const delegated = name => {
+  const file = `image/registry/${name}/package.json`
+  return existsSync(file) && "delegate" in JSON.parse(readFileSync(file, "utf8"))
+}
 
 const url = `https://github.com/anomalyco/thorn/releases/download/v${version}/thorn-linux-x64`
 const download = async path => {
@@ -46,7 +50,7 @@ try {
     const ids = []
     for (const { action, inputs } of plan.steps) {
       const { source } = action
-      if (action.platform !== "linux-amd64" || source.local || source.git || existsSync(`image/registry/${action.name}/delegate.json`) ||
+      if (action.platform !== "linux-amd64" || source.local || source.git || delegated(action.name) ||
           (source.url && !(source.url.startsWith("https://") && /^[a-f0-9]{64}$/.test(source.sha256)))) throw Error(`${spec}: ${action.name} is not a pinned public build`)
       const identity = {
         policy: "thorn:linux-v4", action,
