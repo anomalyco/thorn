@@ -3,14 +3,19 @@ namespace thorn;
 priv struct Graph { keys: Vec<str>, names: Vec<str>, active: Vec<str>, code: str }
 priv struct Header { imports: Vec<str>, start: u64, end: u64 }
 
-/// Only link literal const imports in the module header. Leave the actual JS expressions
-/// intact for PsychoScript, including contextual options. Never rewrite inside a script.
+/// Statically link every literal thorn.import("address") call anywhere in the module,
+/// including inside export default and nested expressions. Leave the JS expressions intact
+/// for PsychoScript, including contextual options. Never rewrite inside a script.
 priv fn header(src: str, file: str) -> Header fails { Problem } {
     let lex = ps.lex_new(src)
     let depth: u64 = 0
     let imports: Vec<str> = []
     let replace_depth: u64 = 0
+    let import_calls: Vec<u64> = []
     let templates: Vec<u64> = []
+    let start: u64 = 0
+    let end: u64 = 0
+    let found = false
     while lex.cur.kind != ps.TOK_EOF {
         if lex.cur.kind == ps.TOK_RBRACE && templates.len() > 0 && templates[templates.len()-1] == depth {
             let quasi = ps.lex_continue_template(mut lex)
@@ -29,25 +34,25 @@ priv fn header(src: str, file: str) -> Header fails { Problem } {
         if t.kind == ps.TOK_KW_EXPORT && depth == 0 {
             let def = ps.lex_next(mut lex)
             if def.kind != ps.TOK_KW_DEFAULT { fail problem("$file: expected export default") }
-            return Header { imports, start: t.start.to_u64(), end: lex.cur.start.to_u64() }
+            if found { fail problem("$file: duplicate export default") }
+            found = true
+            start = t.start.to_u64()
+            end = lex.cur.start.to_u64()
+            continue
         }
-        if depth == 0 && t.kind == ps.TOK_KW_CONST && lex.cur.kind == ps.TOK_IDENT {
-            let _ = ps.lex_next(mut lex)
-            if lex.cur.kind != ps.TOK_EQ { continue }
-            let _ = ps.lex_next(mut lex)
-            if lex.cur.str_val != "thorn" || ps.lex_peek(mut lex).kind != ps.TOK_DOT { continue }
-            let _ = ps.lex_next(mut lex)
+        if t.kind == ps.TOK_IDENT && t.str_val == "thorn" && lex.cur.kind == ps.TOK_DOT {
             let _ = ps.lex_next(mut lex)
             if lex.cur.str_val != "import" { continue }
             let _ = ps.lex_next(mut lex)
             if lex.cur.kind != ps.TOK_LPAREN { fail problem("$file: expected thorn.import(...)") }
             let _ = ps.lex_next(mut lex)
+            depth += 1
+            import_calls.push(depth)
             let address = ps.lex_next(mut lex)
             if address.kind != ps.TOK_STR || (lex.cur.kind != ps.TOK_COMMA && lex.cur.kind != ps.TOK_RPAREN) {
                 fail problem("$file: thorn.import requires a literal address")
             }
             imports.push(address.str_val.clone())
-            depth += 1
             continue
         }
         if t.kind == ps.TOK_LBRACE || t.kind == ps.TOK_LPAREN || t.kind == ps.TOK_LBRACKET {
@@ -55,15 +60,17 @@ priv fn header(src: str, file: str) -> Header fails { Problem } {
         } else if t.kind == ps.TOK_RBRACE || t.kind == ps.TOK_RPAREN || t.kind == ps.TOK_RBRACKET {
             if depth == 0 { fail problem("$file: unexpected closing delimiter") }
             if depth == replace_depth { replace_depth = 0 }
+            if import_calls.len() > 0 && import_calls[import_calls.len()-1] == depth { let _ = try import_calls.pop() }
             depth -= 1
-        } else if t.str_val == "replace" && lex.cur.kind == ps.TOK_COLON && ps.lex_peek(mut lex).kind == ps.TOK_LBRACE {
+        } else if import_calls.len() > 0 && t.str_val == "replace" && lex.cur.kind == ps.TOK_COLON && ps.lex_peek(mut lex).kind == ps.TOK_LBRACE {
             replace_depth = depth + 1
         } else if replace_depth != 0 && depth == replace_depth && t.kind == ps.TOK_COLON && lex.cur.kind == ps.TOK_STR {
             imports.push(lex.cur.str_val.clone())
         }
         if lex.error.len != 0 { fail problem("$file: ${lex.error}") }
     }
-    fail problem("$file: missing export default")
+    if !found { fail problem("$file: missing export default") }
+    Header { imports, start, end }
 }
 
 priv fn relative(path: str) -> bool {

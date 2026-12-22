@@ -9,7 +9,7 @@ if [[ $(uname -s) == Darwin ]]; then
 else
   offline=(tests/cli.sh tests/catalog.sh tests/discover.sh tests/registry.sh tests/releases.sh
     tests/private.sh tests/profile.sh tests/sysroot.sh tests/relocation.sh tests/scheduler.sh
-    tests/gc.sh tests/launch.sh tests/lock.sh tests/fetch.sh tests/import-version.sh tests/archive.sh tests/library.sh tests/upgrade.sh tests/cache-trust.sh
+    tests/gc.sh tests/launch.sh tests/lock.sh tests/fetch.sh tests/import-version.sh tests/imports.sh tests/archive.sh tests/library.sh tests/upgrade.sh tests/cache-trust.sh
     "node --test tests/global-cache.mjs tests/demand.mjs")
   network=(./smoke.sh tests/portable.sh tests/embed-example.sh tests/bun.sh tests/go.sh tests/acceptance.sh tests/global-cache.sh)
 fi
