@@ -35,7 +35,7 @@ priv fn resolve(config: Config, target: Target, require_lock: bool) -> Resolutio
             vars.push("p$j")
         }
         source.push("export default [${std.text.join(vars,", ")}]\n")
-        write(entry, source)?
+        write_scratch(entry, source)?
     } else {
         if entry == "" {
             entry = if exists("$project/project.js") { "project.js" } else if exists("$project/thorn.js") { "thorn.js" } else { "package.js" }
@@ -49,8 +49,8 @@ priv fn resolve(config: Config, target: Target, require_lock: bool) -> Resolutio
     cfg.locked = exists(lock)
     if require_lock && !cfg.locked { fail fault(.Unlocked, "missing thorn.lock", "run thorn lock first") }
     let previous = if cfg.locked { read(lock)? } else { "" }
-    write("$tmp/lock", std.json.encode(if cfg.locked { lock_data(lock, previous)? } else { object() }))?
-    write("$tmp/next", "{}")?
+    write_scratch("$tmp/lock", std.json.encode(if cfg.locked { lock_data(lock, previous)? } else { object() }))?
+    write_scratch("$tmp/next", "{}")?
     notify(.Resolve, if cfg.transient { std.text.join(packages," ") } else { leaf(entry) })
     let graph = Graph { keys: [], names: [], active: [], code: read("${cfg.root}/prelude.js")? }
     let root = load(mut graph, cfg, Module { file: entry.clone() })?
