@@ -83,10 +83,12 @@ Command Line Tools (CLT) read-only, without the network:
 and before the runtime's OS tools on `PATH`, and `DEVELOPER_DIR` and
 `SDKROOT` (`SDKs/MacOSX.sdk`) point into it. That provides `cc`, `c++`,
 `clang`, `ld`, `ar`, `make` and `python3`, so a recipe can list only the tools
-the CLT lacks. Steps that run a program directly (`run`) get neither the
-runtime's tools nor the CLT. Xcode.app, `xcrun` and the `/usr/bin` shims
-aren't available; install the standalone tools with `xcode-select --install`.
-A build that needs them and can't find them fails with that hint.
+the CLT lacks. The runtime's `xcrun` resolves tools and the SDK in the CLT, so
+its `gcc` and `g++` shims work too. Steps that run a program directly (`run`)
+get neither the runtime's tools nor the CLT. Xcode.app, `xcodebuild`,
+`pkgutil` and the other `/usr/bin` shims aren't available; install the
+standalone tools with `xcode-select --install`. A build that needs them and
+can't find them fails with that hint.
 
 The build key of such a step includes the CLT's identity: the digest of the
 installer's bill of materials for `com.apple.pkg.CLTools_Executables`, which
