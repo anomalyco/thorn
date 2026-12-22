@@ -3,7 +3,7 @@ cp "$THORN_OPT/openssl@3/LICENSE.txt" "$stage/licenses/openssl"
 cp "$THORN_OPT/xz/COPYING" "$stage/licenses/xz"
 cp "$THORN_OPT/zstd/LICENSE" "$stage/licenses/zstd"
 for tool in /bin/{bash,cat,chmod,cp,date,dd,echo,expr,ln,ls,mkdir,mv,pwd,realpath,rm,rmdir,sh,sleep,test} \
-            /usr/bin/{awk,basename,cmp,cut,diff,dirname,env,false,find,grep,gzip,head,id,mktemp,od,printf,readlink,sed,seq,sort,tail,tar,tee,touch,tr,true,uname,uniq,wc,which,xargs}; do
+            /usr/bin/{awk,basename,cmp,cut,diff,dirname,env,false,find,grep,gzip,head,id,mktemp,od,printf,readlink,sed,seq,sort,tail,tar,tee,touch,tr,true,uname,uniq,wc,which,xargs,xcrun}; do
   [[ -x $tool ]] || { echo "missing $tool" >&2; exit 1; }
   ln -s "$tool" "$stage/bin/"
 done
