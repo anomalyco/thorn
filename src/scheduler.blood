@@ -33,7 +33,7 @@ priv fn replay(path: str) needs { Machine } fails { Problem } {
 }
 
 priv fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { Machine } fails { Problem } {
-    let jobs = cfg.options.jobs
+    let jobs = cfg.options.cores
     // Workers fork without exec: only single-threaded hosts may ask for more
     // than one job, and Darwin system libraries don't support it at all.
     if !std.os.linux() { jobs = 1 }

@@ -28,7 +28,7 @@ pub struct Options {
     github_repo: str = ""
     offline: bool = false
     cache: bool = true
-    jobs: u64 = 1
+    cores: u64 = 1
     cancel_on_signal: bool = false
     helper: str = ""
 }
@@ -138,7 +138,7 @@ pub fn open(options: Options) -> Engine needs { Machine } fails { Problem } {
     if !options.home.starts_with("/") { fail usage("expected absolute store directory") }
     if options.bin != "" && !options.bin.starts_with("/") { fail usage("expected absolute bin directory") }
     if options.helper != "" && !options.helper.starts_with("/") { fail usage("expected absolute sandbox helper path") }
-    if options.jobs == 0 || options.jobs > 16 { fail usage("expected between 1 and 16 build jobs") }
+    if options.cores == 0 || options.cores > 16 { fail usage("expected between 1 and 16 cores") }
     if options.github_repo != "" {
         let parts = options.github_repo.split("/")
         if parts.len() != 2 || !github_name(parts[0], false) || !github_name(parts[1], true) { fail usage("expected GitHub owner/repository") }

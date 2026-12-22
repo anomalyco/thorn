@@ -41,7 +41,7 @@ echo 'export default [
   thorn.build({ name: "right", script: "echo right > $out/right" }),
 ]' >data/pair.js
 # No Thorn in PATH, no HOME, and deliberately wrong CLI configuration.
-env -i PATH=/empty THORN_HOME=invalid THORN_JOBS=99 THORN_REGISTRY=/missing \
+env -i PATH=/empty THORN_HOME=invalid THORN_CORES=99 THORN_REGISTRY=/missing \
   ./consumer "$tmp/data" >out 2>events || { cat events; exit 1; }
 pid=$(sed -n 's/^host //p' out)
 [[ -n $pid ]]
@@ -57,7 +57,7 @@ sed -i 's/name: "embedding"/name: "sealed"/; s/embedding.main/sealed.main/' seal
 cat >sealed/main.blood <<'BLOOD'
 namespace sealed;
 fn main() -> u8 {
-    let e = thorn.Engine { options: thorn.Options { home: "relative", jobs: 99 } }
+    let e = thorn.Engine { options: thorn.Options { home: "relative", cores: 99 } }
     0u8
 }
 BLOOD
