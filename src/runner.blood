@@ -8,6 +8,32 @@ priv fn mount(name: str, source: str, at: str) -> casket.Root {
 priv fn variable(name: str, value: str) -> casket.Variable { casket.Variable { name: name.clone(), value: casket.literal(value) } }
 priv fn slot_var(name: str, root: str) -> casket.Variable { casket.Variable { name: name.clone(), value: casket.Value { root: root.clone() } } }
 
+// Darwin script steps build with Apple's standalone Command Line Tools (CLT).
+priv fn clt() -> str { "/Library/Developer/CommandLineTools" }
+
+/// Identifies the CLT and SDK a step builds with, for its build key. Empty on
+/// Linux and for steps without a script, so their keys stay the same.
+priv fn toolchain(a: Action) -> str needs { Machine } fails { Problem } {
+    if std.os.linux() || a.script == "" { return "" }
+    let root = clt()
+    let hint = "install the Command Line Tools: xcode-select --install"
+    if !exists("$root/usr/bin/clang") || !exists("$root/SDKs/MacOSX.sdk") {
+        fail fault(.Other, "${a.name} needs Apple's Command Line Tools in $root", hint)
+    }
+    // The package's bill of materials lists every file with its checksum, so it
+    // changes with the compiler but not when the same version is reinstalled.
+    let receipt = ""
+    for base in ["/Library/Apple/System/Library/Receipts", "/var/db/receipts"] {
+        if receipt == "" && exists("$base/com.apple.pkg.CLTools_Executables.bom") { receipt = "$base/com.apple.pkg.CLTools_Executables.bom" }
+    }
+    if receipt == "" { fail fault(.Other, "cannot identify the Command Line Tools: no installer receipt", hint) }
+    // MacOSX.sdk links to the default versioned SDK.
+    let sdk = absolute("$root/SDKs/MacOSX.sdk")?
+    let version = "$sdk/System/Library/CoreServices/SystemVersion.plist"
+    if !exists(version) { fail fault(.Other, "cannot identify the macOS SDK in $sdk", hint) }
+    "clt:${file_hash(receipt)?} sdk:${leaf(sdk)}:${file_hash(version)?}"
+}
+
 priv fn input_ref(arg: Arg, refs: Vec<str>) -> str fails { Problem } {
     if arg.input == 0 || arg.input > refs.len() || (arg.text != "" && !relative(arg.text)) { fail problem("invalid input reference: ${arg.text}") }
     refs[arg.input - 1].clone()
@@ -67,7 +93,12 @@ priv fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: s
             for name in names(bin)? {
                 roots.push(mount("system_$name", absolute("$bin/$name")?, ""))
             }
+            // Recipe tools win over the CLT, and both over the runtime's OS tools.
+            roots.push(casket.read("clt", clt()))
+            paths.push("${clt()}/usr/bin")
             paths.push(bin)
+            env.push(slot_var("DEVELOPER_DIR", "clt"))
+            env.push(casket.Variable { name: "SDKROOT", value: casket.Value { root: "clt", suffix: "SDKs/MacOSX.sdk" } })
         }
     }
     if paths.len() != 0 { env.push(variable("PATH", std.text.join(paths, ":"))) }

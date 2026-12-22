@@ -23,7 +23,7 @@ thorn --version
 
 See [the dogfood guide](DOGFOOD.md) for a first install, suggested packages and how to report problems. For native builds on a Mac, see [MACOS.md](MACOS.md).
 
-Linux builds need user namespaces and permission to create nested mounts. Restricted containers may block builds. The Linux executable is static; individual packages such as Node target glibc. The Mac executable uses Apple system libraries and the system sandbox. Neither platform requires a package manager to run Thorn.
+Linux builds need user namespaces and permission to create nested mounts. Restricted containers may block builds. The Linux executable is static; individual packages such as Node target glibc. The Mac executable uses Apple system libraries and the system sandbox; building from source needs Apple's Command Line Tools (`xcode-select --install`). Neither platform requires a package manager to run Thorn.
 
 ```sh
 thorn run node@22.14.0 -- node --version
