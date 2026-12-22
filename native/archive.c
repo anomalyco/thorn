@@ -195,6 +195,10 @@ int thorn_unpack_runtime(const char *dest) {
     archive_read_free(a);
     return rc;
 }
+#ifdef _WIN32
+enum { COPY, MERGE, SEAL, REMOVE, PACK };
+#include "archive_win.c"
+#else
 static int order(const FTSENT **a, const FTSENT **b) { return strcmp((*a)->fts_name, (*b)->fts_name); }
 static int file_copy(const char *src, const char *dst, int mode) {
     int in = open(src, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
@@ -339,6 +343,7 @@ int thorn_copy(const char *src, const char *dst) { return walk(src, dst, COPY, N
 int thorn_merge(const char *src, const char *dst) { return walk(src, dst, MERGE, NULL); }
 int thorn_seal(const char *src) { return walk(src, "", SEAL, NULL); }
 int thorn_remove(const char *src) { return walk(src, "", REMOVE, NULL); }
+#endif
 static la_ssize_t hash_write(struct archive *a, void *ctx, const void *buf, size_t len) {
     return EVP_DigestUpdate(ctx, buf, len) ? (la_ssize_t)len : -1;
 }

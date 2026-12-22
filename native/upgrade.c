@@ -2,6 +2,34 @@
 int thorn_upgrade_lock(const char *root) {
     const char *exe = thorn_self();
     if (!exe) return fail("cannot locate Thorn executable");
+#ifdef _WIN32
+    char receipt[PATH_MAX], binary[PATH_MAX];
+    if (snprintf(receipt, sizeof receipt, "%s/install.json", root) >= (int)sizeof receipt ||
+        snprintf(binary, sizeof binary, "%s/thorn.exe", root) >= (int)sizeof binary)
+        return fail("unsafe or busy Thorn installation: %s", root);
+    DWORD self_attr = win_attrs_utf8(exe);
+    DWORD bin_attr = win_attrs_utf8(binary);
+    DWORD rec_attr = win_attrs_utf8(receipt);
+    if (self_attr == INVALID_FILE_ATTRIBUTES || (self_attr & FILE_ATTRIBUTE_DIRECTORY) ||
+        bin_attr == INVALID_FILE_ATTRIBUTES || (bin_attr & FILE_ATTRIBUTE_DIRECTORY) ||
+        rec_attr == INVALID_FILE_ATTRIBUTES || (rec_attr & FILE_ATTRIBUTE_DIRECTORY))
+        return fail("unsafe or busy Thorn installation: %s", root);
+    wchar_t *w = win_wide_path(receipt);
+    int fd = -1;
+    if (!w || _wsopen_s(&fd, w, _O_RDWR | _O_BINARY, _SH_DENYNO, _S_IREAD | _S_IWRITE) != 0)
+        fd = -1;
+    free(w);
+    if (fd < 0)
+        return fail("unsafe or busy Thorn installation: %s", root);
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    OVERLAPPED ov;
+    memset(&ov, 0, sizeof ov);
+    if (h == INVALID_HANDLE_VALUE || !LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov)) {
+        if (fd >= 0) _close(fd);
+        return fail("unsafe or busy Thorn installation: %s", root);
+    }
+    return fd;
+#else
     int fd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     struct stat dir, receipt, binary, running;
     if (fd < 0 || fstat(fd, &dir) || dir.st_uid != geteuid() || (dir.st_mode & 0022) ||
@@ -14,10 +42,11 @@ int thorn_upgrade_lock(const char *root) {
         return fail("unsafe or busy Thorn installation: %s", root);
     }
     return fd;
+#endif
 }
 
 // scripts/release checks that a binary was built from the tagged commit.
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
 __attribute__((used))
 #else
 __attribute__((used, retain))

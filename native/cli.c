@@ -1,7 +1,9 @@
 #include <wchar.h>
 
 void thorn_cli_init(void) {
-#ifdef __APPLE__
+#ifdef _WIN32
+    setlocale(LC_CTYPE, ".UTF-8");
+#elif defined(__APPLE__)
     setlocale(LC_CTYPE, "UTF-8");
 #else
     setlocale(LC_CTYPE, "C.UTF-8");
@@ -16,8 +18,136 @@ void thorn_cli_configure(int quiet, int run) {
 int thorn_cli_quiet_enabled(void) { return cli_quiet; }
 int thorn_cli_run_mode(void) { return cli_run; }
 // One transient line on stderr. Never wrap it: the next update only clears one line.
+#ifdef _WIN32
+static volatile int active;
+#else
 static volatile sig_atomic_t active;
+#endif
+
+#ifdef _WIN32
+static void win_stderr_write(const char *s, size_t n) {
+    if (!n)
+        return;
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    DWORD wrote = 0;
+    if (h != INVALID_HANDLE_VALUE && h != NULL)
+        WriteFile(h, s, (DWORD)n, &wrote, NULL);
+}
+
+static char *win_quote_arg(const char *arg) {
+    size_t len = strlen(arg);
+    int need = *arg == 0;
+    for (size_t i = 0; i < len; i++)
+        if (arg[i] == ' ' || arg[i] == '\t' || arg[i] == '"' || arg[i] == '\n' || arg[i] == '\v')
+            need = 1;
+    if (!need) {
+        char *out = (char *)malloc(len + 1);
+        if (out)
+            memcpy(out, arg, len + 1);
+        return out;
+    }
+    size_t cap = len * 2 + 4;
+    char *out = (char *)malloc(cap);
+    if (!out)
+        return NULL;
+    size_t n = 0;
+    out[n++] = '"';
+    size_t slashes = 0;
+    for (size_t i = 0; i < len; i++) {
+        char c = arg[i];
+        if (c == '\\') {
+            slashes++;
+            continue;
+        }
+        if (c == '"') {
+            for (size_t j = 0; j < slashes * 2 + 1; j++)
+                out[n++] = '\\';
+            out[n++] = '"';
+            slashes = 0;
+            continue;
+        }
+        for (size_t j = 0; j < slashes; j++)
+            out[n++] = '\\';
+        slashes = 0;
+        out[n++] = c;
+    }
+    for (size_t j = 0; j < slashes * 2; j++)
+        out[n++] = '\\';
+    out[n++] = '"';
+    out[n] = 0;
+    return out;
+}
+
+static char *win_build_command(char **argv) {
+    size_t cap = 256, len = 0;
+    char *line = (char *)malloc(cap);
+    if (!line)
+        return NULL;
+    line[0] = 0;
+    for (size_t i = 0; argv[i]; i++) {
+        char *quoted = win_quote_arg(argv[i]);
+        if (!quoted) {
+            free(line);
+            return NULL;
+        }
+        size_t qlen = strlen(quoted);
+        if (len + qlen + 2 > cap) {
+            while (len + qlen + 2 > cap)
+                cap *= 2;
+            char *grown = (char *)realloc(line, cap);
+            if (!grown) {
+                free(quoted);
+                free(line);
+                return NULL;
+            }
+            line = grown;
+        }
+        if (i)
+            line[len++] = ' ';
+        memcpy(line + len, quoted, qlen);
+        len += qlen;
+        line[len] = 0;
+        free(quoted);
+    }
+    return line;
+}
+
+static int win_set_env(const wchar_t *name, const char *value) {
+    wchar_t *v = win_wide(value);
+    if (!v)
+        return 0;
+    BOOL ok = SetEnvironmentVariableW(name, v);
+    free(v);
+    return ok != 0;
+}
+#endif
+
 void thorn_status(const char *s, size_t n) {
+#ifdef _WIN32
+    unsigned cols = 80;
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_ERROR_HANDLE), &info))
+        cols = (unsigned)(info.srWindow.Right - info.srWindow.Left + 1);
+    if (cols == 0)
+        cols = 80;
+    if (cols > 28)
+        cols -= 13;
+    char row[4096];
+    size_t len = 0, keep = sizeof row - 16;
+    if (active) {
+        memcpy(row, "\r\033[K", 4);
+        len = 4;
+    }
+    if (n) {
+        size_t take = n < keep - 4 ? n : keep - 4;
+        memcpy(row + len, s, take);
+        len += take;
+        memcpy(row + len, "\033[0m", 4);
+        len += 4;
+    }
+    win_stderr_write(row, len);
+    active = n != 0;
+#else
     struct winsize size = {0};
     ioctl(2, TIOCGWINSZ, &size);
     unsigned cols = size.ws_col ? size.ws_col : 80;
@@ -58,17 +188,52 @@ void thorn_status(const char *s, size_t n) {
     if (len) (void)write(STDERR_FILENO, row, len);
     active = n != 0;
     sigprocmask(SIG_SETMASK, &prior, NULL);
+#endif
 }
+
 int thorn_exec(const char *path, const char *prompt, char **argv) {
     if (!argv || !argv[0] || !*argv[0])
         return fail("missing command");
+#ifdef _WIN32
+    if (!win_set_env(L"PATH", path))
+        return fail("cannot set PATH");
+    if (*prompt && !win_set_env(L"PS1", prompt))
+        return fail("cannot set PS1");
+    char *line = win_build_command(argv);
+    if (!line)
+        return fail("out of memory building command line");
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof si);
+    memset(&pi, 0, sizeof pi);
+    si.cb = sizeof si;
+    wchar_t *wline = win_wide(line);
+    free(line);
+    if (!wline)
+        return fail("%s: invalid command line", argv[0]);
+    BOOL ok = CreateProcessW(NULL, wline, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+    DWORD err = GetLastError();
+    free(wline);
+    if (!ok)
+        return fail("%s: Win32 %lu", argv[0], (unsigned long)err);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    fflush(NULL);
+    ExitProcess(code);
+    return fail("%s: exited unexpectedly", argv[0]);
+#else
     setenv("PATH", path, 1);
     if (*prompt)
         setenv("PS1", prompt, 1);
     execvp(argv[0], argv);
     return fail("%s: %s", argv[0], strerror(errno));
+#endif
 }
 
+#ifndef _WIN32
 static volatile sig_atomic_t elapsed;
 static void pulse(int signum) {
     int saved = errno;
@@ -100,3 +265,8 @@ void thorn_pulse(int enabled) {
     sigaction(SIGALRM, &action, NULL);
     alarm(10);
 }
+#else
+void thorn_pulse(int enabled) {
+    (void)enabled;
+}
+#endif
