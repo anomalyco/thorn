@@ -1,6 +1,6 @@
 Package {
     name: "thorn"
-    deps: [Dep { name: "casket", path: "../pkg/casket", allow_ffi: true }, Dep { name: "psychoscript", caps: [.Fs, .Env, .Stdio, .Clock, .Time, .Random, .Net, .Process], allow_ffi: true }]
-    caps: [.Fs, .Env, .Stdio, .Clock, .Time, .Random, .Net, .Process, .Tty, .Zone, .Sleep]
+    deps: [Dep { name: "casket", allow_ffi: true }, Dep { name: "psychoscript", caps: [.Fs, .Env, .Stdio, .Clock, .Random, .Net, .Process], allow_ffi: true }]
+    caps: [.Fs, .Env, .Stdio, .Clock, .Random, .Net, .Process, .Tty]
     ffi: .Some { value: Ffi { symbols:["thorn_*"] } }
 }

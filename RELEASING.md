@@ -1,10 +1,10 @@
 # Releasing Thorn
 
-Thorn is built locally with the Blood 0.0.2 compiler: Linux x86-64 on a Linux host, Apple Silicon on a Mac. Never upload the compiler, its standard store, caches or local workspaces. CI only checks maintainer scripts and syntax, publishes the signed manifest and copies the prebuilt npm tarball.
+Thorn is built locally with the Blood release pinned in `thorn.lock`: Linux x86-64 on a Linux host, Apple Silicon on a Mac. Never upload the compiler, its standard store, caches or local workspaces. CI only checks maintainer scripts and syntax, publishes the signed manifest and copies the prebuilt npm tarball.
 
 ## Build
 
-1. Set `VERSION`, commit it on `dev` and tag that commit: `git tag vVERSION`. Use a trusted sibling `thorn-packages` checkout (or `THORN_REGISTRY`) with `./registry index` run with Node 22.18+ and everything committed. `build.sh` refuses any Blood other than 0.0.2 and records the registry as `dirty` unless its tree is clean.
+1. Set `VERSION`, commit it on `dev` and tag that commit: `git tag vVERSION`. Use a trusted sibling `thorn-packages` checkout (or `THORN_REGISTRY`) with `./registry index` run with Node 22.18+ and everything committed. `build.sh` refuses any Blood other than the locked release and records the registry as `dirty` unless its tree is clean.
 2. Run `./build.sh && ./smoke.sh && tests/releases.sh && tests/profile.sh && tests/portable.sh && tests/acceptance.sh && tests/upgrade.sh`. `build.sh` writes `bin/thorn.build`: the binary's SHA-256, the Thorn commit (with `-dirty` for local changes), the registry revision, the Blood version, the native library stamp and, on a Mac, the Homebrew OpenSSL, xz and zstd versions. The commit is also embedded in the binary.
 3. On the Mac, check out the same tag and registry revision, install the Homebrew versions pinned in `scripts/native.lock` and run `./build.sh` ([MACOS.md](MACOS.md)), or link IR from `./build.sh --emit-macos-ir`; the Mac link refuses IR generated from another commit. Run the Mac checks, then copy `bin/thorn` and `bin/thorn.build` to the Linux host as `<file>` and `<file>.build`.
 4. On Linux, with npm, makepkg, Ruby and binutils available, run:
@@ -13,7 +13,7 @@ Thorn is built locally with the Blood 0.0.2 compiler: Linux x86-64 on a Linux ho
    THORN_MAC_BINARY=<file> THORN_RELEASE_KEY=<key> [THORN_CHANNEL=dev] scripts/release
    ```
 
-   It refuses a dirty tree, a dirty registry, a `HEAD` that isn't `vVERSION`, and any binary whose `.build` record or embedded commit doesn't match `HEAD`, the registry revision and Blood 0.0.2. It writes `dist/VERSION/` from scratch and tests the Linux tarball and npm tarball from isolated installs. The release key is the Ed25519 key whose public half is in `src/upgrade.blood` and `.github/workflows/publish.yml`; keep it outside the repository. It is separate from the cache signing key.
+   It refuses a dirty tree, a dirty registry, a `HEAD` that isn't `vVERSION`, and any binary whose `.build` record or embedded commit doesn't match `HEAD`, the registry revision and the locked Blood release. It writes `dist/VERSION/` from scratch and tests the Linux tarball and npm tarball from isolated installs. The release key is the Ed25519 key whose public half is in `src/upgrade.blood` and `.github/workflows/publish.yml`; keep it outside the repository. It is separate from the cache signing key.
 5. Inspect `dist/VERSION/SHA256SUMS` and the archives. Use `readelf -l bin/thorn` and `readelf -d bin/thorn` to confirm there is no ELF interpreter or shared library. Test a clean Ubuntu x86-64 install and the Arch package.
 
 ## Publish

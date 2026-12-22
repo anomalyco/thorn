@@ -37,7 +37,7 @@ priv fn source_pin(cfg: Config, url: str, checksums: str) -> str needs { Machine
     else {
         let tmp = "${cfg.tmp}/source"
         if checksums != "" {
-            download(cfg, checksums, tmp)?
+            if !private_asset(cfg, checksums, tmp)? { download(cfg, checksums, tmp)? }
             let file = leaf(url)
             for line in read(tmp)?.split("\n") {
                 let cols = std.text.split_whitespace(line)
@@ -48,7 +48,7 @@ priv fn source_pin(cfg: Config, url: str, checksums: str) -> str needs { Machine
             }
             if !valid_hash(sum) { fail problem("no checksum for $url") }
         } else {
-            download(cfg, url, tmp)?
+            if !private_asset(cfg, url, tmp)? { download(cfg, url, tmp)? }
             sum = file_hash(tmp)?
             move_to(tmp, "${cfg.home}/sources/$sum")?
         }

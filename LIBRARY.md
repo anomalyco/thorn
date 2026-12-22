@@ -7,7 +7,7 @@ a shell command, or a parser for CLI output.
 ## Build the example
 
 Use the [maintainer build dependencies](README.md#working-on-thorn), including
-Blood 0.0.2 and access to the pinned regex source. From the Thorn checkout:
+the Blood release pinned in `thorn.lock` and access to the pinned regex source. From the Thorn checkout:
 
 ```sh
 mkdir -p .cache

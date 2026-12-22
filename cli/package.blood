@@ -1,7 +1,7 @@
 Package {
     name: "thorn_cli"
     entry: "thorn_cli.main"
-    deps: [Dep { name: "thorn", allow_ffi: true, caps: [.Fs, .Env, .Stdio, .Clock, .Time, .Random, .Net, .Process, .Tty, .Zone, .Sleep] }]
-    caps: [.Fs, .Env, .Stdio, .Clock, .Time, .Random, .Net, .Process, .Tty, .Zone, .Sleep]
+    deps: [Dep { name: "thorn", allow_ffi: true, caps: [.Fs, .Env, .Stdio, .Clock, .Random, .Net, .Process, .Tty] }]
+    caps: [.Fs, .Env, .Stdio, .Clock, .Random, .Net, .Process, .Tty]
     ffi: .Some { value: Ffi { symbols:["thorn_*"] } }
 }

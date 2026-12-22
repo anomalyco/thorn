@@ -20,7 +20,8 @@ commit=test registry_revision=test blood_version=test
 prepare() { "$blood" load .; }
 SH
 sed -n '/^export THORN_BUILD=/,$p' build.sh >> "$work/link.sh"
-export PATH="$HOME/.local/blood:$PATH" blood=${BLOOD:-blood}
+source scripts/blood
+export blood
 cd "$work"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -addext subjectAltName=IP:127.0.0.1 -keyout server.key -out server.crt 2>/dev/null

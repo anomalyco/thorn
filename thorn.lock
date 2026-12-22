@@ -1,0 +1,457 @@
+{
+  "version": 1,
+  "imports": {},
+  "packages": {
+    "registry:11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae:gcc-bootstrap@20261215T082954Z": {
+      "recipe": "default.js",
+      "bundle": "3cf4b337d0175ad924204eb767dc8b981a19b6bd41c7c3e9d54fe4a3fb83d593",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "20261215T082954Z"
+    },
+    "registry:11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae:libc": {
+      "recipe": "default.js",
+      "bundle": "6ed6d09d609068f935cffb771d7feb10e1ffd2e2eb3ff1b37b6f298cf0895b3d",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "2.36"
+    },
+    "registry:11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:19e2dc351fc6b7c8498c1e14ed948b76cbda5f681bd70701ff3238f1dbd36dc7:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:19e2dc351fc6b7c8498c1e14ed948b76cbda5f681bd70701ff3238f1dbd36dc7:gcc-bootstrap@20261215T082954Z": {
+      "recipe": "default.js",
+      "bundle": "3cf4b337d0175ad924204eb767dc8b981a19b6bd41c7c3e9d54fe4a3fb83d593",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "20261215T082954Z"
+    },
+    "registry:19e2dc351fc6b7c8498c1e14ed948b76cbda5f681bd70701ff3238f1dbd36dc7:m4": {
+      "recipe": "default.js",
+      "bundle": "4d9e3803115962e9ebc06b608d4e98fe5b05441eb1444d88298a517c4aeb592e",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "1.4.21"
+    },
+    "registry:19e2dc351fc6b7c8498c1e14ed948b76cbda5f681bd70701ff3238f1dbd36dc7:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:2f914e3bc36f2a286a3ea3ce8bc6fcfcade07ff7b9c3a531c934bd604fced1f3:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:2f914e3bc36f2a286a3ea3ce8bc6fcfcade07ff7b9c3a531c934bd604fced1f3:gcc-bootstrap@20261215T082954Z": {
+      "recipe": "default.js",
+      "bundle": "3cf4b337d0175ad924204eb767dc8b981a19b6bd41c7c3e9d54fe4a3fb83d593",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "20261215T082954Z"
+    },
+    "registry:2f914e3bc36f2a286a3ea3ce8bc6fcfcade07ff7b9c3a531c934bd604fced1f3:libc": {
+      "recipe": "default.js",
+      "bundle": "6ed6d09d609068f935cffb771d7feb10e1ffd2e2eb3ff1b37b6f298cf0895b3d",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "2.36"
+    },
+    "registry:2f914e3bc36f2a286a3ea3ce8bc6fcfcade07ff7b9c3a531c934bd604fced1f3:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:3cf4b337d0175ad924204eb767dc8b981a19b6bd41c7c3e9d54fe4a3fb83d593:cxxruntime": {
+      "recipe": "default.js",
+      "bundle": "87fb4861bbc3f48f4395ca62cfdbfa67ce6d5268fa5d825b03bd10bee6ba3875",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "12.2.0"
+    },
+    "registry:3cf4b337d0175ad924204eb767dc8b981a19b6bd41c7c3e9d54fe4a3fb83d593:libc": {
+      "recipe": "default.js",
+      "bundle": "6ed6d09d609068f935cffb771d7feb10e1ffd2e2eb3ff1b37b6f298cf0895b3d",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "2.36"
+    },
+    "registry:4d9e3803115962e9ebc06b608d4e98fe5b05441eb1444d88298a517c4aeb592e:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:4d9e3803115962e9ebc06b608d4e98fe5b05441eb1444d88298a517c4aeb592e:gcc-bootstrap@20261215T082954Z": {
+      "recipe": "default.js",
+      "bundle": "3cf4b337d0175ad924204eb767dc8b981a19b6bd41c7c3e9d54fe4a3fb83d593",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "20261215T082954Z"
+    },
+    "registry:4d9e3803115962e9ebc06b608d4e98fe5b05441eb1444d88298a517c4aeb592e:libc": {
+      "recipe": "default.js",
+      "bundle": "6ed6d09d609068f935cffb771d7feb10e1ffd2e2eb3ff1b37b6f298cf0895b3d",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "2.36"
+    },
+    "registry:4d9e3803115962e9ebc06b608d4e98fe5b05441eb1444d88298a517c4aeb592e:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:50366005689521d2233eaf1d5f5616d82974d79652cea283e90b928b5476e7b0:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:50366005689521d2233eaf1d5f5616d82974d79652cea283e90b928b5476e7b0:gcc": {
+      "recipe": "default.js",
+      "bundle": "56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "12.5.0"
+    },
+    "registry:50366005689521d2233eaf1d5f5616d82974d79652cea283e90b928b5476e7b0:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:5697bc8bd6f85747f00caef9b8b695ad3f0815c89250c5c18a991ae6c89b675a:blood-bin@0.0.17": {
+      "recipe": "default.js",
+      "bundle": "6e0d4adddb570ebf8f854be2b36498181d9ba238db0aff365dc18494b83e5e93",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "0.0.17"
+    },
+    "registry:5697bc8bd6f85747f00caef9b8b695ad3f0815c89250c5c18a991ae6c89b675a:clang-bootstrap": {
+      "recipe": "default.js",
+      "bundle": "903b2cc5a9154e296d00f12213d35f0a86ef03879ae22a846ab4401be7c3fe4a",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "20261218T024810Z"
+    },
+    "registry:5697bc8bd6f85747f00caef9b8b695ad3f0815c89250c5c18a991ae6c89b675a:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:5697bc8bd6f85747f00caef9b8b695ad3f0815c89250c5c18a991ae6c89b675a:libc": {
+      "recipe": "default.js",
+      "bundle": "6ed6d09d609068f935cffb771d7feb10e1ffd2e2eb3ff1b37b6f298cf0895b3d",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "2.36"
+    },
+    "registry:56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00:binutils": {
+      "recipe": "default.js",
+      "bundle": "2f914e3bc36f2a286a3ea3ce8bc6fcfcade07ff7b9c3a531c934bd604fced1f3",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "2.47"
+    },
+    "registry:56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00:cxxruntime": {
+      "recipe": "default.js",
+      "bundle": "87fb4861bbc3f48f4395ca62cfdbfa67ce6d5268fa5d825b03bd10bee6ba3875",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "12.2.0"
+    },
+    "registry:56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00:gcc-bootstrap@20261215T082954Z": {
+      "recipe": "default.js",
+      "bundle": "3cf4b337d0175ad924204eb767dc8b981a19b6bd41c7c3e9d54fe4a3fb83d593",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "20261215T082954Z"
+    },
+    "registry:56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00:gmp": {
+      "recipe": "default.js",
+      "bundle": "19e2dc351fc6b7c8498c1e14ed948b76cbda5f681bd70701ff3238f1dbd36dc7",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "6.3.0"
+    },
+    "registry:56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00:isl": {
+      "recipe": "default.js",
+      "bundle": "8c80026382cbd439c23462a30b061c2b45dc4d6217f5e0c9deb2bd2a6d02b3ed",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "0.28"
+    },
+    "registry:56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00:libc": {
+      "recipe": "default.js",
+      "bundle": "6ed6d09d609068f935cffb771d7feb10e1ffd2e2eb3ff1b37b6f298cf0895b3d",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "2.36"
+    },
+    "registry:56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00:mpc": {
+      "recipe": "default.js",
+      "bundle": "f81f55d6b5f1abaf6172af33179e36bed562e590aad88fa729e37baad8cd4b09",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "1.4.1"
+    },
+    "registry:56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00:mpfr": {
+      "recipe": "default.js",
+      "bundle": "d37ce13ed2f91ee200a3e4bf92fadaeb156e161264ce7a6175ada8af4f8634fe",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.2.2"
+    },
+    "registry:5a68ac9132be88dc2ca3f2f833dcf2225e25026dffe85083837b10a07e9dc760:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:5a68ac9132be88dc2ca3f2f833dcf2225e25026dffe85083837b10a07e9dc760:gcc": {
+      "recipe": "default.js",
+      "bundle": "56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "12.5.0"
+    },
+    "registry:5a68ac9132be88dc2ca3f2f833dcf2225e25026dffe85083837b10a07e9dc760:libc": {
+      "recipe": "default.js",
+      "bundle": "6ed6d09d609068f935cffb771d7feb10e1ffd2e2eb3ff1b37b6f298cf0895b3d",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "2.36"
+    },
+    "registry:5a68ac9132be88dc2ca3f2f833dcf2225e25026dffe85083837b10a07e9dc760:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:60fb0dfaa846bac3ef79c8eaf019f30134b0b12905050694754ae8c501195712:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:60fb0dfaa846bac3ef79c8eaf019f30134b0b12905050694754ae8c501195712:gcc": {
+      "recipe": "default.js",
+      "bundle": "56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "12.5.0"
+    },
+    "registry:60fb0dfaa846bac3ef79c8eaf019f30134b0b12905050694754ae8c501195712:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:6e0d4adddb570ebf8f854be2b36498181d9ba238db0aff365dc18494b83e5e93:libc": {
+      "recipe": "default.js",
+      "bundle": "6ed6d09d609068f935cffb771d7feb10e1ffd2e2eb3ff1b37b6f298cf0895b3d",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "2.36"
+    },
+    "registry:71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda:gcc-bootstrap@20261215T082954Z": {
+      "recipe": "default.js",
+      "bundle": "3cf4b337d0175ad924204eb767dc8b981a19b6bd41c7c3e9d54fe4a3fb83d593",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "20261215T082954Z"
+    },
+    "registry:71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda:libc": {
+      "recipe": "default.js",
+      "bundle": "6ed6d09d609068f935cffb771d7feb10e1ffd2e2eb3ff1b37b6f298cf0895b3d",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "2.36"
+    },
+    "registry:8c80026382cbd439c23462a30b061c2b45dc4d6217f5e0c9deb2bd2a6d02b3ed:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:8c80026382cbd439c23462a30b061c2b45dc4d6217f5e0c9deb2bd2a6d02b3ed:gcc-bootstrap@20261215T082954Z": {
+      "recipe": "default.js",
+      "bundle": "3cf4b337d0175ad924204eb767dc8b981a19b6bd41c7c3e9d54fe4a3fb83d593",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "20261215T082954Z"
+    },
+    "registry:8c80026382cbd439c23462a30b061c2b45dc4d6217f5e0c9deb2bd2a6d02b3ed:gmp": {
+      "recipe": "default.js",
+      "bundle": "19e2dc351fc6b7c8498c1e14ed948b76cbda5f681bd70701ff3238f1dbd36dc7",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "6.3.0"
+    },
+    "registry:8c80026382cbd439c23462a30b061c2b45dc4d6217f5e0c9deb2bd2a6d02b3ed:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:903b2cc5a9154e296d00f12213d35f0a86ef03879ae22a846ab4401be7c3fe4a:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:903b2cc5a9154e296d00f12213d35f0a86ef03879ae22a846ab4401be7c3fe4a:ffi": {
+      "recipe": "default.js",
+      "bundle": "50366005689521d2233eaf1d5f5616d82974d79652cea283e90b928b5476e7b0",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "3.8.3"
+    },
+    "registry:903b2cc5a9154e296d00f12213d35f0a86ef03879ae22a846ab4401be7c3fe4a:gcc": {
+      "recipe": "default.js",
+      "bundle": "56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "12.5.0"
+    },
+    "registry:903b2cc5a9154e296d00f12213d35f0a86ef03879ae22a846ab4401be7c3fe4a:liblzma": {
+      "recipe": "default.js",
+      "bundle": "b0047ac567e368baea6d19c927e1d20b9015aa74b4c2460ef193a66497e770fd",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "5.8.5"
+    },
+    "registry:903b2cc5a9154e296d00f12213d35f0a86ef03879ae22a846ab4401be7c3fe4a:ncurses": {
+      "recipe": "default.js",
+      "bundle": "5a68ac9132be88dc2ca3f2f833dcf2225e25026dffe85083837b10a07e9dc760",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "6.6"
+    },
+    "registry:903b2cc5a9154e296d00f12213d35f0a86ef03879ae22a846ab4401be7c3fe4a:zlib": {
+      "recipe": "default.js",
+      "bundle": "60fb0dfaa846bac3ef79c8eaf019f30134b0b12905050694754ae8c501195712",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "1.4"
+    },
+    "registry:903b2cc5a9154e296d00f12213d35f0a86ef03879ae22a846ab4401be7c3fe4a:zstd": {
+      "recipe": "default.js",
+      "bundle": "b1c3500c73417ed650fdbee305e5331acb05b5cc762db3db15114c8a499b79fa",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "1.6.0"
+    },
+    "registry:b0047ac567e368baea6d19c927e1d20b9015aa74b4c2460ef193a66497e770fd:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:b0047ac567e368baea6d19c927e1d20b9015aa74b4c2460ef193a66497e770fd:gcc": {
+      "recipe": "default.js",
+      "bundle": "56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "12.5.0"
+    },
+    "registry:b0047ac567e368baea6d19c927e1d20b9015aa74b4c2460ef193a66497e770fd:libc": {
+      "recipe": "default.js",
+      "bundle": "6ed6d09d609068f935cffb771d7feb10e1ffd2e2eb3ff1b37b6f298cf0895b3d",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "2.36"
+    },
+    "registry:b0047ac567e368baea6d19c927e1d20b9015aa74b4c2460ef193a66497e770fd:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:b1c3500c73417ed650fdbee305e5331acb05b5cc762db3db15114c8a499b79fa:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:b1c3500c73417ed650fdbee305e5331acb05b5cc762db3db15114c8a499b79fa:gcc": {
+      "recipe": "default.js",
+      "bundle": "56d644ac015da9c1590825d60c642ecf93aec650b978d17c946e855de1c21e00",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "12.5.0"
+    },
+    "registry:b1c3500c73417ed650fdbee305e5331acb05b5cc762db3db15114c8a499b79fa:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:d37ce13ed2f91ee200a3e4bf92fadaeb156e161264ce7a6175ada8af4f8634fe:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:d37ce13ed2f91ee200a3e4bf92fadaeb156e161264ce7a6175ada8af4f8634fe:gcc-bootstrap@20261215T082954Z": {
+      "recipe": "default.js",
+      "bundle": "3cf4b337d0175ad924204eb767dc8b981a19b6bd41c7c3e9d54fe4a3fb83d593",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "20261215T082954Z"
+    },
+    "registry:d37ce13ed2f91ee200a3e4bf92fadaeb156e161264ce7a6175ada8af4f8634fe:gmp": {
+      "recipe": "default.js",
+      "bundle": "19e2dc351fc6b7c8498c1e14ed948b76cbda5f681bd70701ff3238f1dbd36dc7",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "6.3.0"
+    },
+    "registry:d37ce13ed2f91ee200a3e4bf92fadaeb156e161264ce7a6175ada8af4f8634fe:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:f81f55d6b5f1abaf6172af33179e36bed562e590aad88fa729e37baad8cd4b09:coreutils": {
+      "recipe": "default.js",
+      "bundle": "11856d13ddd6b37ee21662c31f30d95a61838c04cadfb455436631635a6c15ae",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "9.12"
+    },
+    "registry:f81f55d6b5f1abaf6172af33179e36bed562e590aad88fa729e37baad8cd4b09:gcc-bootstrap@20261215T082954Z": {
+      "recipe": "default.js",
+      "bundle": "3cf4b337d0175ad924204eb767dc8b981a19b6bd41c7c3e9d54fe4a3fb83d593",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "20261215T082954Z"
+    },
+    "registry:f81f55d6b5f1abaf6172af33179e36bed562e590aad88fa729e37baad8cd4b09:gmp": {
+      "recipe": "default.js",
+      "bundle": "19e2dc351fc6b7c8498c1e14ed948b76cbda5f681bd70701ff3238f1dbd36dc7",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "6.3.0"
+    },
+    "registry:f81f55d6b5f1abaf6172af33179e36bed562e590aad88fa729e37baad8cd4b09:make": {
+      "recipe": "default.js",
+      "bundle": "71c7d69f93c926226c746c71503c6199208f12da9c349eac9fe5ea6faa53ceda",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.4.1"
+    },
+    "registry:f81f55d6b5f1abaf6172af33179e36bed562e590aad88fa729e37baad8cd4b09:mpfr": {
+      "recipe": "default.js",
+      "bundle": "d37ce13ed2f91ee200a3e4bf92fadaeb156e161264ce7a6175ada8af4f8634fe",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "4.2.2"
+    },
+    "root:blood@0.0.18": {
+      "recipe": "default.js",
+      "bundle": "5697bc8bd6f85747f00caef9b8b695ad3f0815c89250c5c18a991ae6c89b675a",
+      "revision": "08ca5d3f822dd7f2996b73fa523292fde9c7f9ae",
+      "version": "0.0.18"
+    }
+  },
+  "sources": {
+    "https://github.com/anomalyco/blood-private/archive/refs/tags/v0.0.18.tar.gz": "49a5632ccdbcd7e647fdf4715a8333ac59a54c0b347736b21e04451b5d36ddd1",
+    "https://github.com/anomalyco/blood-private/releases/download/v0.0.17/blood-0.0.17-linux-x86_64.tar.gz": "9bb5f37493fded9269adaf67b8ea6a6fbfcd080fc5a979d656771750705c1168",
+    "https://github.com/anomalyco/blood-private/releases/download/v0.0.17/blood-0.0.17-macos-arm64.tar.gz": "c2402fe59f49445b905deb4f4aefdbf293ecc2200034827be042a9fce659d1ea",
+    "https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz": "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8",
+    "https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz": "ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2",
+    "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+    "https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.xz": "753b33d20371fc0765e202763ef7771000b255fcb0b73951cf8c2baa86be47d2",
+    "https://gnu.mirror.constant.com/ncurses/ncurses-6.6.tar.gz": "355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11",
+    "https://libisl.sourceforge.io/isl-0.28.tar.xz": "3dc31b8e1b18329e42d5dfbf84dd55e15c59b61569a2ab246f61497d9592f727",
+    "https://mirror.csclub.uwaterloo.ca/gnu/coreutils/coreutils-9.12.tar.xz": "a480198559733e9b3da999e90543ac6f888a2caa544d8d664c5a1f17e528e210",
+    "https://mirror.csclub.uwaterloo.ca/gnu/m4/m4-1.4.21.tar.xz": "f25c6ab51548a73a75558742fb031e0625d6485fe5f9155949d6486a2408ab66",
+    "https://mirror.csclub.uwaterloo.ca/gnu/make/make-4.4.1.tar.gz": "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3",
+    "https://mirrors.ocf.berkeley.edu/gnu/binutils/binutils-2.47.tar.xz": "154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff",
+    "https://mirrors.ocf.berkeley.edu/gnu/gcc/gcc-12.5.0/gcc-12.5.0.tar.xz": "71cd373d0f04615e66c5b5b14d49c1a4c1a08efa7b30625cd240b11bab4062b3",
+    "https://mirrors.ocf.berkeley.edu/gnu/gmp/gmp-6.3.0.tar.xz": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
+    "https://mirrors.ocf.berkeley.edu/gnu/mpc/mpc-1.4.1.tar.xz": "91204cd32f164bd3b7c992d4a6a8ce6519511aadab30f78b6982d0bf8d73e931",
+    "https://mirrors.ocf.berkeley.edu/gnu/mpfr/mpfr-4.2.2.tar.xz": "b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01"
+  }
+}

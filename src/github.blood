@@ -36,7 +36,7 @@ priv fn private_asset(cfg: Config, url: str, dest: str) -> bool needs { Machine 
         if !valid_version(tag) { fail problem("expected a release tag for $repo") }
         notify(.Download, "$tag.tar.gz")
         let _ = github_cli(cfg, ["release", "download", tag, "--repo", "github.com/$repo",
-            "--archive", "tar.gz", "--output", dest.clone()])?
+            "--archive", "tar.gz", "--clobber", "--output", dest.clone()])?
         return true
     }
     let prefix = "https://github.com/$repo/releases/download/"
@@ -47,6 +47,6 @@ priv fn private_asset(cfg: Config, url: str, dest: str) -> bool needs { Machine 
     }
     notify(.Download, parts[1])
     let _ = github_cli(cfg, ["release", "download", parts[0].clone(), "--repo", "github.com/$repo",
-        "--pattern", parts[1].clone(), "--output", dest.clone()])?
+        "--pattern", parts[1].clone(), "--clobber", "--output", dest.clone()])?
     true
 }

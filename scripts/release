@@ -10,6 +10,7 @@ channel=${THORN_CHANNEL:-stable}
 : "${THORN_RELEASE_KEY:?set THORN_RELEASE_KEY to the Ed25519 release key file}"
 [[ -z $(git status --porcelain) ]] || { echo 'commit or remove local changes first' >&2; exit 1; }
 head=$(git rev-parse HEAD)
+blood=$(scripts/blood-version)
 [[ $(git rev-parse -q --verify "refs/tags/v$v^{commit}" || :) == "$head" ]] ||
   { echo "tag v$v must point at HEAD ($head)" >&2; exit 1; }
 registry=${THORN_REGISTRY:-"$PWD/../thorn-packages"}
@@ -22,9 +23,9 @@ built() {
   grep -qx "sha256 $(sha256sum < "$file" | cut -d' ' -f1)" "$record" &&
     grep -qx "thorn $head" "$record" &&
     grep -qx "registry $revision" "$record" &&
-    grep -Eq '^blood (imported )?blood 0\.0\.2 ' "$record" &&
+    grep -Eq "^blood (imported )?blood ${blood//./\\.} " "$record" &&
     strings -a -n 20 "$file" | grep -x "thorn-commit:$head" >/dev/null ||
-    { echo "$file was not built by build.sh from $head and registry $revision" >&2; exit 1; }
+    { echo "$file was not built by build.sh from $head, registry $revision and Blood $blood" >&2; exit 1; }
 }
 built bin/thorn bin/thorn.build
 built "$THORN_MAC_BINARY" "$THORN_MAC_BINARY.build"

@@ -1,0 +1,14 @@
+# Sourced by build scripts. Sets blood to the compiler pinned in thorn.lock,
+# built by Thorn from the project environment. BLOOD selects another binary,
+# but it must still be the locked release.
+blood_expected=$("$(dirname "${BASH_SOURCE[0]}")/blood-version")
+if [[ -z ${BLOOD:-} ]]; then
+  # Blood's releases and sources are private GitHub assets; Thorn fetches them with gh.
+  BLOOD=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." &&
+    THORN_GITHUB_REPO=${THORN_GITHUB_REPO:-anomalyco/blood-private} "${THORN:-thorn}" build project.js)/bin/blood ||
+    { echo 'cannot build the locked Blood; install Thorn or set BLOOD' >&2; exit 1; }
+fi
+export BLOOD
+blood=$BLOOD
+blood_version=$("$blood" --version 2>/dev/null) || blood_version=
+[[ $blood_version == "blood $blood_expected "* ]] || { echo "expected Blood $blood_expected, got ${blood_version:-nothing} from $blood" >&2; exit 1; }
