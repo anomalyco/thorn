@@ -61,6 +61,21 @@ priv fn index_data(file: str) -> Index needs { Machine } fails { Problem } {
     idx
 }
 
+priv fn delegate_rules(dir: str) -> std.json.Value needs { Machine } fails { Problem } {
+    let file = "$dir/package.json"
+    if !exists(file) { return object() }
+    let rules = field(json(file)?, "delegate")
+    if rules is .Object { .. } { return rules }
+    if !(rules is .Null) { fail problem("invalid delegation in $file") }
+    object()
+}
+
+priv fn has_delegate(dir: str) -> bool needs { Machine } fails { Problem } {
+    let rules = delegate_rules(dir)?
+    if rules is .Object { keys, .. } { return keys.len() > 0 }
+    false
+}
+
 priv fn list_versions(reg: str, name: str) -> Versions needs { Machine } fails { Problem } {
     if !word(name) || !dir("$reg/$name") { fail fault(.NotFound, "unknown package: $name", "") }
     let file = "$reg/.index/$name.json"
@@ -84,10 +99,8 @@ priv fn list_versions(reg: str, name: str) -> Versions needs { Machine } fails {
                 lines.push(if stem == "default" || stem == "thorn" { "latest" } else { stem.clone() })
             }
         }
-        if exists("$reg/$name/delegate.json") {
-            let rules = json("$reg/$name/delegate.json")?
-            if rules is .Object { keys, .. } { for i in 0..keys.len() { lines.push(keys.get(i).clone()) } }
-        }
+        let rules = delegate_rules("$reg/$name")?
+        if rules is .Object { keys, .. } { for i in 0..keys.len() { lines.push(keys.get(i).clone()) } }
     }
     Versions { releases: lines, aliases: [], indexed: false }
 }
@@ -96,7 +109,7 @@ priv fn select_version(reg: str, name: str, selector: str) -> Release needs { Ma
     let file = "$reg/.index/$name.json"
     if !exists(file) {
         if selector != "latest" && selector != "lts" && !numeric(selector) { fail problem("unknown version $name@$selector") }
-        if exists("$reg/$name/resolve.js") && !exists("$reg/$name/delegate.json") && (selector == "latest" || selector == "lts" || exists("$reg/$name/$selector.js") || !selector.contains(".")) {
+        if exists("$reg/$name/resolve.js") && !has_delegate("$reg/$name")? && (selector == "latest" || selector == "lts" || exists("$reg/$name/$selector.js") || !selector.contains(".")) {
             fail fault(.NotFound, "missing index for $name", "run ./registry index in thorn-packages")
         }
         return Release { version: selector.clone() }
@@ -133,7 +146,7 @@ priv fn route(reg: str, name: str, selector: str) -> std.json.Value needs { Mach
     let pin = set(object(), "version", text(if v == "latest" || v == "lts" { "" } else { v.clone() }))
     let entry = release.recipe
     if entry == "" {
-        let rules = if exists("$dir/delegate.json") { json("$dir/delegate.json")? } else { object() }
+        let rules = delegate_rules(dir)?
         let candidate = v.clone()
         loop {
             if exists("$dir/$candidate.js") { entry = "./$candidate.js"; break }
@@ -229,7 +242,7 @@ priv fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine 
 }
 
 priv fn strip_metadata(tree: str) needs { Machine } fails { Problem } {
-    for file in ["resolve.js", "package.json", "delegate.json"] {
+    for file in ["resolve.js", "package.json"] {
         if exists("$tree/$file") { remove("$tree/$file")? }
     }
 }

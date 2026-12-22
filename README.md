@@ -137,6 +137,8 @@ thorn upgrade               # update Thorn itself on a supported direct install
 
 The default [registry](https://github.com/anomalyco/thorn-packages) is a Git repository. Each binary includes a snapshot. `registry update` verifies and switches to a local copy of the latest Git tree. `THORN_REGISTRY_URL` selects a mirror. `THORN_REGISTRY` selects a checkout directly and takes precedence. Resolution uses local data and does not run the registry's discovery scripts.
 
+Registry packages keep their metadata in `package.json`: `description`, `homepage`, SPDX `license` and `build` (`source`, `binary` or `bootstrap`). A package can also carry a `delegate` object mapping version selectors to an upstream recipe, for example `{"*": "github.com/example/widget@tag:v{version}"}`. Matching versions build from that repository's recipe, pinned by the consuming project's lock, instead of local JavaScript files. Local recipes win over delegate rules of equal specificity, and more specific patterns win over `*`.
+
 `upgrade` is manual. It uses [Anomaly Release](UPGRADE.md) for signed direct installations. If a package manager installed Thorn, use it to upgrade. Ordinary commands make no update checks.
 
 ## Clean up unused builds

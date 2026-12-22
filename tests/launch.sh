@@ -22,7 +22,7 @@ export default thorn.build({
 JS
 git -C repo add thorn.js
 git -C repo -c user.name=test -c user.email=test@example.org commit -qm initial
-echo "{\"latest\":\"github.com/example/app@commit:$(git -C repo rev-parse HEAD)\"}" >reg/app/delegate.json
+echo "{\"description\":\"Example app\",\"homepage\":\"https://example.invalid\",\"delegate\":{\"latest\":\"github.com/example/app@commit:$(git -C repo rev-parse HEAD)\"}}" >reg/app/package.json
 [[ $("$cli" run app -- app) == ok ]]
 mv repo away
 [[ $("$cli" run app -- app 2>log) == ok ]]

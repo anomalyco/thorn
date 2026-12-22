@@ -10,7 +10,7 @@ cd "$tmp"
 mkdir -p registry/{.index,alpha,beta,remote,tools}
 echo '{"description":"A tiny SQL database","homepage":"https://example.org"}' >registry/alpha/package.json
 echo '{"versions":["2.9.0","3.0.0","2.10.0"],"aliases":{"lts":"2.9.0"}}' >registry/.index/alpha.json
-echo '{"latest":"github.com/example/remote@tag:latest"}' >registry/remote/delegate.json
+echo '{"description":"Remote package","homepage":"https://example.org","delegate":{"latest":"github.com/example/remote@tag:latest"}}' >registry/remote/package.json
 for f in alpha/default alpha/resolve beta/1 tools/resolve; do
   echo 'throw new Error("discovery ran JavaScript")' >"registry/$f.js"
 done
@@ -23,7 +23,7 @@ done
 "$CLI" info alpha@2 --json | jq -e '.version == "2.10.0"' >/dev/null
 "$CLI" info alpha@lts --json | jq -e '.version == "2.9.0"' >/dev/null
 "$CLI" info beta --json | jq -e '.name == "beta" and .description == "" and .recipe == "1.js"' >/dev/null
-"$CLI" info remote --json | jq -e '.repository == "github.com/example/remote@tag:latest"' >/dev/null
+"$CLI" info remote --json | jq -e '.description == "Remote package" and .repository == "github.com/example/remote@tag:latest"' >/dev/null
 for spec in unknown alpha@bad ../alpha beta@2; do
   if "$CLI" info "$spec" >out 2>err; then exit 1; fi
   [[ ! -s out && -s err ]]

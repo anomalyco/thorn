@@ -11,7 +11,7 @@ export PATH="$tmp/bin:$PATH" THORN_GITHUB_REPO=example/tools
 unset THORN_OFFLINE
 mkdir -p reg/probe bin
 commit=1234567890123456789012345678901234567890
-echo "{\"latest\":\"github.com/example/tools@commit:$commit\"}" > reg/probe/delegate.json
+echo "{\"description\":\"Private probe\",\"homepage\":\"https://example.invalid\",\"delegate\":{\"latest\":\"github.com/example/tools@commit:$commit\"}}" > reg/probe/package.json
 echo 'const tool = thorn.import("probe")
 export default tool' > project.js
 echo verified > asset
