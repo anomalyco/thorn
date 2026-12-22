@@ -2,6 +2,14 @@
 // tools. Existing search entries stay first, followed by the store paths
 // offered by the builder. The new string and dynamic tables extend the last
 // load segment, shifting later file data (sections) as needed.
+#if !defined(__linux__)
+int thorn_rpath(const char *path, const char *auto_rpath, const char *keep_prefix) {
+    (void)path;
+    (void)auto_rpath;
+    (void)keep_prefix;
+    return 0;
+}
+#else
 #include <elf.h>
 #include <stdint.h>
 
@@ -365,3 +373,4 @@ static int rp_patch(const char *path, const char *auto_rpath, const char *keep_p
 int thorn_rpath(const char *path, const char *auto_rpath, const char *keep_prefix) {
     return rp_patch(path, auto_rpath, keep_prefix);
 }
+#endif
