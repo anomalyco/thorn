@@ -75,6 +75,7 @@ pub struct PackageInfo {
     @std.Json(omit_empty: true) build: str = ""
     @std.Json(omit_empty: true) recipe: str = ""
     @std.Json(omit_empty: true) repository: str = ""
+    @std.Json(omit_empty: true) platforms: Vec<str> = []
 }
 
 /// Restore and Pack report each cache record; Restored, Reuse and Miss

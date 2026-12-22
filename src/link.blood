@@ -80,6 +80,8 @@ priv struct Module {
     version: str = ""
     request: str = ""
     registry: bool = false
+    name: str = ""
+    platforms: Vec<str> = []
 }
 
 priv fn version_part(version: str, label: str, file: str, address: str) -> u64 fails { Problem } {
@@ -224,7 +226,11 @@ priv fn load(mut g: Graph, cfg: Config, m: Module) -> u64 needs { Machine } fail
     let idx = g.names.len()
     let requests = if m.request == "" { "[]" } else { "[${std.json.encode(m.request)}]" }
     let registry = if m.registry { "true" } else { "false" }
-    let meta = "requests:$requests,version:${std.json.encode(m.version)},registry:$registry"
+    let platform_values: Vec<str> = []
+    for p in m.platforms { platform_values.push(std.json.encode(p)) }
+    let platform_js = "[${std.text.join(platform_values, ",")}]"
+    let name = std.json.encode(m.name)
+    let meta = "name:$name,platforms:$platform_js,requests:$requests,version:${std.json.encode(m.version)},registry:$registry"
     g.code.push("\nmodules.push({$meta,edges:new Map([${std.text.join(edges, ",")}]),load:(thorn)=>{\n${src[0..h.start]}return ${src[h.end..src.len]}\n}});\n")
     g.names.push(file.clone())
     g.keys.push(key)

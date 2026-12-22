@@ -38,6 +38,9 @@ function evaluate(id, platform, redirects, config) {
   const cacheKey = JSON.stringify([id, platform, redirects.map(x => x.id)])
   if (shared && instances.has(cacheKey)) return instances.get(cacheKey)
   const mod = modules[id]
+  if (mod.platforms.length && !mod.platforms.includes(platform)) {
+    throw new Error((mod.name || "package") + " is only available for " + mod.platforms.join(", ") + ", not " + platform)
+  }
   const thorn = {
     platform,
     version: mod.version || undefined,

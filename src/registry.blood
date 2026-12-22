@@ -105,7 +105,11 @@ priv fn registry_snapshot(src: str, tree: str) needs { Machine } fails { Problem
             mkdir("$tree/$name")?
             let dst = "$tree/$name/$file"
             registry_file("$pkg/$file", dst)?
-            if file.ends_with(".json") && !(json(dst)? is .Object { .. }) { fail problem("invalid $file for $name") }
+            if file.ends_with(".json") {
+                let data = json(dst)?
+                if !(data is .Object { .. }) { fail problem("invalid $file for $name") }
+                if file == "package.json" { let _ = platforms_field(data, dst)? }
+            }
         }
     }
     let count: u64 = 0

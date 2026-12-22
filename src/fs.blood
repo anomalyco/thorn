@@ -132,6 +132,39 @@ priv fn json(path: str) -> std.json.Value needs { std.sys.Fs } fails { Problem }
     try { std.json.decode<std.json.Value>(s)? } catch { _ => fail problem("invalid JSON: $path") }
 }
 
+/// Decode the optional package.json "platforms" array. Absent means every platform.
+priv fn platforms_field(data: std.json.Value, where: str) -> Vec<str> fails { Problem } {
+    let value = field(data, "platforms")
+    if value is .Null { return [] }
+    if !(value is .List { .. }) {
+        fail problem("invalid platforms in $where: expected a non-empty array of platform names")
+    }
+    let out: Vec<str> = []
+    if value is .List { items } {
+        if items.len() == 0 {
+            fail problem("invalid platforms in $where: expected a non-empty array of platform names")
+        }
+        for i in 0..items.len() {
+            let item = items.get(i)
+            if !(item is .Str { .. }) {
+                fail problem("invalid platforms in $where: expected platform names")
+            }
+            let name = string(item)
+            if !platforms().contains(name) {
+                fail problem("invalid platform in $where: $name")
+            }
+            out.push(name)
+        }
+    }
+    out
+}
+
+priv fn packages_platforms(dir: str) -> Vec<str> needs { Machine } fails { Problem } {
+    let file = "$dir/package.json"
+    if !exists(file) { return [] }
+    platforms_field(json(file)?, file)?
+}
+
 // $tmp/lock is the project's lock as read. Writers carry forward each entry they read
 // into $tmp/next, so the new lock holds exactly what this resolution used.
 priv fn pin(cfg: Config, section: str, key: str) -> std.json.Value needs { std.sys.Fs } fails { Problem } {

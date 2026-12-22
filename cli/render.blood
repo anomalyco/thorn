@@ -119,6 +119,7 @@ priv fn show_info(address: str, info: thorn.PackageInfo) needs { thorn.Runtime, 
     heading(title,info.description)
     if info.homepage != "" { say("${ink(on,"36",info.homepage)}\n") }
     if info.build != "" { say("${ink(on,"2","Build")}     ${info.build}") }
+    if info.platforms.len() != 0 { say("${ink(on,"2","Platforms")} ${std.text.join(info.platforms, ", ")}") }
     say("${ink(on,"2","Install")}   thorn install $address")
     say("${ink(on,"2","Versions")}  thorn versions $name\n")
 }

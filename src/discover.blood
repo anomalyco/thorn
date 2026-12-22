@@ -1,12 +1,21 @@
 namespace thorn;
 
 @derive(std.Json)
-pub struct Listing { name: str, description: str, homepage: str, build: str }
+pub struct Listing {
+    name: str
+    description: str
+    homepage: str
+    build: str
+    @std.Json(omit_empty: true) platforms: Vec<str> = []
+}
 
 priv fn listing(reg: str, name: str) -> Listing needs { Machine } fails { Problem } {
     let path = "$reg/$name/package.json"
     let data = if exists(path) { json(path)? } else { object() }
-    Listing { name: name.clone(), description: prop(data,"description"), homepage: prop(data,"homepage"), build: prop(data,"build") }
+    Listing {
+        name: name.clone(), description: prop(data,"description"), homepage: prop(data,"homepage"),
+        build: prop(data,"build"), platforms: platforms_field(data, path)?
+    }
 }
 
 // A development registry may also contain tooling and unpublished resolvers.
@@ -45,6 +54,6 @@ priv fn package_info(reg: str, address: str) -> PackageInfo needs { Machine } fa
     let item = listing(reg,name)?
     PackageInfo {
         name: item.name, description: item.description, homepage: item.homepage, build: item.build,
-        version: prop(pin, "version"), recipe, repository: prop(pin, "repository"),
+        platforms: item.platforms, version: prop(pin, "version"), recipe, repository: prop(pin, "repository"),
     }
 }

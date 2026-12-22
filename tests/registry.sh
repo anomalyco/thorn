@@ -22,6 +22,10 @@ echo 'throw new Error("do not execute")' > index.mjs
 echo '{"description":"Registry fixture"}' > probe/package.json
 echo 'export default thorn.build({name:"probe",version:thorn.version,script:"echo original"})' > probe/default.js
 echo '{"versions":["1.0.0"]}' > .index/probe.json
+mkdir limited
+echo '{"description":"Linux only","platforms":["linux-amd64"]}' > limited/package.json
+echo 'export default thorn.build({name:"limited",version:thorn.version,script:"echo linux"})' > limited/default.js
+echo '{"versions":["1.0.0"]}' > .index/limited.json
 commit original
 rev=$(git rev-parse HEAD)
 
@@ -32,6 +36,11 @@ reject registry update extra
 reject versions probe
 "$cli" registry update | grep -F "$rev"
 [[ $("$cli" versions probe) == 1.0.0 ]]
+"$cli" info limited --json | jq -e '.platforms == ["linux-amd64"]' >/dev/null
+"$cli" plan limited --platform linux-amd64 --json | jq -e '.steps[0] | .action.name == "limited" and .action.script == "echo linux"' >/dev/null
+"$cli" plan probe --platform darwin-arm64 --json | jq -e '.steps[0].action.name == "probe"' >/dev/null
+if "$cli" plan limited --platform darwin-arm64 >"$tmp/log" 2>&1; then echo "unexpected success: limited on darwin" >&2; exit 1; fi
+grep -q 'limited is only available for linux-amd64, not darwin-arm64' "$tmp/log"
 [[ ! -e $THORN_HOME/registry/tree/probe/resolve.js && ! -e $THORN_HOME/registry/tree/index.mjs ]]
 cmp probe/package.json "$THORN_HOME/registry/tree/probe/package.json"
 cat > "$tmp/project.js" <<'JS'
@@ -87,6 +96,20 @@ echo '{"versions":["3.0.0"]}' > .index/probe.json
 commit repaired
 "$cli" registry update
 [[ $("$cli" versions probe) == 3.0.0 ]]
+
+# Registry package platforms must be a non-empty array of known platform names.
+for bad in '{"description":"Linux only","platforms":[]}' '{"description":"Linux only","platforms":"linux-amd64"}' \
+  '{"description":"Linux only","platforms":[1]}' '{"description":"Linux only","platforms":["bogus"]}'; do
+  echo "$bad" > limited/package.json
+  commit invalid-platform
+  reject registry update
+  grep -q 'platform' "$tmp/log"
+  [[ $("$cli" info limited --json | jq -r '.platforms[0]') == linux-amd64 ]]
+done
+echo '{"description":"Linux only","platforms":["linux-amd64"]}' > limited/package.json
+commit repaired-platform
+"$cli" registry update
+[[ $("$cli" info limited --json | jq -r '.platforms[0]') == linux-amd64 ]]
 
 # A stored snapshot older than the embedded one is ignored offline.
 legacy=$tmp/legacy

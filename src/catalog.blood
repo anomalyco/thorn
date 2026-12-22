@@ -198,6 +198,7 @@ priv fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine 
     }
     let repo = prop(selection, "repository")
     let path = ""
+    let platforms = packages_platforms("${cfg.registry}/$name")?
     if repo != "" {
         if !repo.starts_with("github.com/") { fail problem("invalid delegation") }
         path = git_module(cfg, file, repo, "delegate", refresh)?
@@ -238,7 +239,7 @@ priv fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine 
         if !exists(path) || absolute(path)? != path { fail problem("no recipe for $address") }
     }
     if !(cfg.pins is .Read) { record(cfg, "packages", key, selection)? }
-    Module { file: path, version: prop(selection, "version"), request: key, registry: true }
+    Module { file: path, version: prop(selection, "version"), request: key, registry: true, name: name.clone(), platforms }
 }
 
 priv fn strip_metadata(tree: str) needs { Machine } fails { Problem } {

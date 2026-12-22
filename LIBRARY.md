@@ -100,7 +100,7 @@ let child = env.run(["hello"])?
 | `pack(directory, target)`, `restore(location, digest)` | Index digest and record counts |
 | `gc(apply)` | Unused record IDs, then other reclaimable paths under `home`; `false` previews, `true` removes |
 
-`info` reports the selected local recipe or the delegated upstream repository. A registry package declares delegation rules in the `delegate` object of its `package.json`; resolution reads that data without running registry scripts.
+`info` reports the selected local recipe or the delegated upstream repository, and `platforms` lists any platforms a registry package restricts itself to (empty means all). A registry package declares delegation rules in the `delegate` object of its `package.json`; resolution reads that data without running registry scripts.
 
 `Environment.run(args)` returns captured `std.sys.Output` including the
 child's exit status, with only the prepared `PATH` in its environment.
