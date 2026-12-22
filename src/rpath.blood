@@ -44,6 +44,7 @@ priv fn patch_tree(base: str, value: str) needs { Machine } fails { Problem } {
 priv fn wire_libraries(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
     if !std.os.linux() || a.libraries.len() == 0 { return }
     let dirs = library_dirs(a, refs)?
+    if dirs.len() == 0 { return }
     for origin in ["$$ORIGIN", "$$ORIGIN/../lib", "$$ORIGIN/../lib/x86_64-linux-gnu", "$$ORIGIN/../lib64"] {
         if !dirs.contains(origin.clone()) { dirs.push(origin.clone()) }
     }
