@@ -57,6 +57,7 @@ export default thorn.build({
   script: `
     test "$(command -v clang)" = /Library/Developer/CommandLineTools/usr/bin/clang
     test -d "$SDKROOT/usr/include"
+    cc -dM -E -x c /dev/null | grep -q __aarch64__
     make CC=cc CXX=c++
     mkdir -p "$out/bin"
     cp app "$out/bin/native"
