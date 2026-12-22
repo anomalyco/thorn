@@ -1,0 +1,51 @@
+#!/bin/sh
+# Run a command with DESTDIR=$out and flatten its staged prefix into $out.
+# Usage: stage_install <prefix> <command> [args...]
+set -eu
+
+if [ "$#" -lt 2 ]; then
+  echo "stage_install: usage: stage_install <prefix> <command> [args...]" >&2
+  exit 2
+fi
+prefix=$1
+shift
+case $prefix in
+  /*) ;;
+  *) echo "stage_install: prefix must be absolute: $prefix" >&2; exit 2 ;;
+esac
+if [ -z "${out:-}" ]; then
+  echo "stage_install: out is not set" >&2
+  exit 2
+fi
+
+DESTDIR=$out "$@"
+
+while [ "${prefix%/}" != "$prefix" ]; do prefix=${prefix%/}; done
+stage=$out$prefix
+if [ -z "$prefix" ] || [ "$stage" = "$out" ]; then
+  exit 0
+fi
+if [ ! -d "$stage" ]; then
+  exit 0
+fi
+
+# Move all entries, including dotfiles, merging into existing directories.
+move_entries() {
+  local src=$1 dst=$2 entry name
+  for entry in "$src"/.[!.]* "$src"/..?* "$src"/*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    name=${entry##*/}
+    if [ -d "$entry" ] && [ ! -L "$entry" ] && [ -d "$dst/$name" ] && [ ! -L "$dst/$name" ]; then
+      move_entries "$entry" "$dst/$name"
+      rmdir "$entry" 2>/dev/null || :
+    else
+      mv -f "$entry" "$dst/$name"
+    fi
+  done
+}
+move_entries "$stage" "$out"
+
+# Remove the now-empty staging prefix directories, stopping at $out.
+while [ "$stage" != "$out" ] && rmdir "$stage" 2>/dev/null; do
+  stage=${stage%/*}
+done

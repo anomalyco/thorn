@@ -371,6 +371,23 @@ Use `thorn info NAME` to see how the registry builds the selected package. Sourc
 
 On Linux, Make builds itself with the upstream bootstrap script, and Go builds from source with an older Go compiler. The initial compiler, libc and utilities still come from pinned archives via `thorn.unpack()`. No host package manager is involved. Both `thorn.build()` and `thorn.unpack()` can expose a Linux tool as a `sysroot: true` layer under the sandbox's `/usr`. Its `requires` are included when another build uses it as a tool; `tools` are only used to build the package itself.
 
+A build step's `requires` also become inputs of that step, merged into a read-only prefix available as `$deps` on Linux and macOS. The prefix is a symlink tree of their `include/`, `lib/`, `share/`, `lib/pkgconfig/`, `bin/` and other output trees. On Linux, `lib/x86_64-linux-gnu/` and `lib64/` are also exposed under `$deps/lib`, so the same script works on both platforms:
+
+```sh
+./configure --prefix="$out" --with-openssl="$deps"
+cc -I"$deps/include" -L"$deps/lib" -o app app.c
+```
+
+Thorn never injects compiler or package-discovery variables. Scripts opt in from `$deps`; set `CPPFLAGS`, `LDFLAGS`, `PKG_CONFIG_PATH` or `CMAKE_PREFIX_PATH` in the recipe when a build needs them. `deps` is reserved and `$deps` is set only when the step has `requires`.
+
+Script steps also get a POSIX `stage_install` helper:
+
+```sh
+stage_install /usr/local make install
+```
+
+It runs the command with `DESTDIR="$out"`, moves everything under `$out/usr/local` (including dotfiles, merging into existing directories) into `$out/`, and removes the empty staging prefix directories. Use it instead of `mv "$out/usr/local"/* "$out/"`, which misses dotfiles and leaves `$out/usr` behind.
+
 - `source: "."` snapshots the recipe directory. A Git address as a source fetches files without adopting the upstream recipe. HTTPS sources strip one top-level directory by default. Set `strip: 0` for a flat tar or ZIP archive, or `file: "tool"` for a standalone file. Specify `{ url, sha256 }` to verify the first download. Otherwise `thorn lock` can record a first-use digest.
 - Linux schedules up to four independent steps at once. Set `THORN_JOBS` to a value from `1` to `16`; use `1` to run serially.
 - `THORN_HOME` selects the store (default `~/.local/share/thorn`). `THORN_REGISTRY` selects another registry checkout. `THORN_OFFLINE=1` requires all inputs to be cached.
@@ -441,6 +458,6 @@ tests/all.sh            # offline tests
 tests/all.sh --network  # also download packages and use the production cache
 ```
 
-Offline on Linux: `tests/cli.sh`, `catalog.sh`, `discover.sh`, `registry.sh`, `releases.sh`, `private.sh`, `profile.sh`, `sysroot.sh`, `relocation.sh`, `scheduler.sh`, `gc.sh`, `launch.sh`, `lock.sh`, `fetch.sh` (network steps against a loopback server, lock and machine pins), `import-version.sh`, `imports.sh`, `archive.sh`, `library.sh` (also builds the [embedding example](LIBRARY.md)), `upgrade.sh` and `cache-trust.sh` (both relink an isolated copy against a loopback HTTPS origin and disposable keys), and `node --test tests/global-cache.mjs tests/demand.mjs` for the cache Workers. Networked: `./smoke.sh`, `tests/portable.sh`, `bun.sh` and `go.sh` (fetch steps against the npm registry and the Go module proxy), `acceptance.sh` (fast cross-compilation and package checks) and `global-cache.sh`, which needs live production records and skips when they haven't been published for the current build keys. `tests/slow-acceptance.sh` is an opt-in full source-build acceptance test that runs `environment.sh`, the Node source builds and source-built Go cross-compilation; `tests/all.sh --network` does not run it. On macOS, `tests/all.sh` runs `macos.sh` and `profile.sh`, plus `macos-tools.sh` with `--network`. Tests ignore inherited `THORN_*` settings ([tests/lib.sh](tests/lib.sh)); a platform-specific test exits 77 when skipped.
+Offline on Linux: `tests/cli.sh`, `catalog.sh`, `discover.sh`, `registry.sh`, `releases.sh`, `private.sh`, `profile.sh`, `sysroot.sh`, `deps.sh`, `stage-install.sh`, `relocation.sh`, `scheduler.sh`, `gc.sh`, `launch.sh`, `lock.sh`, `fetch.sh` (network steps against a loopback server, lock and machine pins), `import-version.sh`, `imports.sh`, `archive.sh`, `library.sh` (also builds the [embedding example](LIBRARY.md)), `upgrade.sh` and `cache-trust.sh` (both relink an isolated copy against a loopback HTTPS origin and disposable keys), and `node --test tests/global-cache.mjs tests/demand.mjs` for the cache Workers. Networked: `./smoke.sh`, `tests/portable.sh`, `bun.sh` and `go.sh` (fetch steps against the npm registry and the Go module proxy), `acceptance.sh` (fast cross-compilation and package checks) and `global-cache.sh`, which needs live production records and skips when they haven't been published for the current build keys. `tests/slow-acceptance.sh` is an opt-in full source-build acceptance test that runs `environment.sh`, the Node source builds and source-built Go cross-compilation; `tests/all.sh --network` does not run it. On macOS, `tests/all.sh` runs `macos.sh`, `profile.sh`, `deps.sh` and `stage-install.sh`, plus `macos-tools.sh` with `--network`. Tests ignore inherited `THORN_*` settings ([tests/lib.sh](tests/lib.sh)); a platform-specific test exits 77 when skipped.
 
 The [five-tool environment](examples/project.js) exercises Git, Python, Node, PostgreSQL and ripgrep, and `tests/slow-acceptance.sh` verifies it. The routine tests cover scoped overrides, Git locking, using a cached build offline, real shared libraries and cross-compilation. See [Releasing](RELEASING.md) for the local build and publication process.

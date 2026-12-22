@@ -56,6 +56,7 @@ stage=$(mktemp -d "$PWD/.cache/embedded.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage"/{registry,bin}
 cp src/prelude.js "$stage/"
+install -m755 scripts/stage_install "$stage/bin/stage_install"
 registry_revision=dirty
 if [[ -e $registry/.git && -z $(git -C "$registry" status --porcelain) ]]; then
   registry_revision=$(git -C "$registry" rev-parse HEAD)

@@ -53,13 +53,18 @@ builds a pure Go program and generates a file with Node offline.
 Darwin's Casket backend uses the system sandbox, not Linux mount namespaces.
 It supplies private writable paths, so recipes must use `$out`, `$HOME` and
 `$TMPDIR`. The runtime's `bin` contains links to selected macOS tools
-(listed in `scripts/macos`), including Apple Bash and BSD utilities. The
-runner must grant Casket read access to those individual executables.
-Darwin doesn't mount the Linux `store_prefix()`: `$out` and the sources
-are temporary host paths, and inputs are this machine's store paths. The
-cache relocator only recognizes the Linux prefix. A build whose output
-mentions its temporary `$out` fails, and `thorn pack` refuses a record
-that mentions the store. Use relative links and compiler path trimming.
+(listed in `scripts/macos`), including Apple Bash and BSD utilities, plus
+`stage_install`. The runner must grant Casket read access to those individual
+executables. Darwin doesn't mount the Linux `store_prefix()`: `$out` and the
+sources are temporary host paths, and inputs are this machine's store paths. A
+step's `requires` are assembled into a temporary read-only symlink tree granted
+to Casket and exposed as `$deps`; an output that mentions that temporary
+`$deps` path fails, as does one that mentions its temporary `$out`. The
+cache relocator only recognizes the Linux prefix, and `thorn pack` refuses a
+record that mentions the store. Use relative links and compiler path trimming.
+Prefer `--with-foo="$deps"` and explicit `-I"$deps/include"` / `-L"$deps/lib"`
+flags over host or temporary prefixes, and `stage_install /usr/local ...`
+when an installer needs a staging prefix.
 
 The macOS sandbox is weaker than Linux's:
 
