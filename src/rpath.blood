@@ -1,0 +1,52 @@
+namespace thorn;
+
+// The host loader and C runtime stay on the host: pointing DT_RPATH at the
+// libc sysroot package would mix its glibc with the host's dynamic loader.
+priv fn c_runtime(ref: str) -> bool needs { std.sys.Fs } {
+    exists("$ref/lib/x86_64-linux-gnu/libc.so.6") || exists("$ref/lib/libc.so.6") ||
+    exists("$ref/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2") || exists("$ref/lib/ld-linux-x86-64.so.2") ||
+    exists("$ref/lib64/ld-linux-x86-64.so.2")
+}
+
+priv fn library_dirs(a: Action, refs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+    let dirs: Vec<str> = []
+    for index in a.libraries {
+        if index == 0 || index > refs.len() { fail problem("invalid library input") }
+        let ref = refs[index - 1].clone()
+        if c_runtime(ref) { continue }
+        let base = builder_path(ref)
+        for sub in ["lib/x86_64-linux-gnu", "lib", "lib64"] {
+            if !dir("$ref/$sub") { continue }
+            let path = "$base/$sub"
+            if !dirs.contains(path) { dirs.push(path) }
+        }
+    }
+    dirs
+}
+
+priv fn patch_tree(base: str, value: str) needs { Machine } fails { Problem } {
+    for name in names(base)? {
+        let path = "$base/$name"
+        match kind(path) {
+            std.sys.FileKind.Dir => patch_tree(path, value)?,
+            std.sys.FileKind.Symlink => (),
+            std.sys.FileKind.File => {
+                let rc = Sys.rpath(c(path)?, c(value)?, c("${store_prefix()}/")?)
+                if rc < 0 { fail problem(Sys.error() ?? "cannot rewrite ELF RPATH: $path") }
+            },
+            std.sys.FileKind.Other => (),
+        }
+    }
+}
+
+// Wire every ELF executable and shared library in the step's outputs to the
+// canonical store lib directories of its declared requires inputs.
+priv fn wire_libraries(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
+    if !std.os.linux() || a.libraries.len() == 0 { return }
+    let dirs = library_dirs(a, refs)?
+    for origin in ["$$ORIGIN", "$$ORIGIN/../lib", "$$ORIGIN/../lib/x86_64-linux-gnu", "$$ORIGIN/../lib64"] {
+        if !dirs.contains(origin.clone()) { dirs.push(origin.clone()) }
+    }
+    let value = std.text.join(dirs, ":")
+    for slot in a.outputs { patch_tree("$result/$slot", value.clone())? }
+}

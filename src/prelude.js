@@ -152,6 +152,18 @@ function finish(entry, platform) {
       tools.push({ input: arg(tool.path()).input, sysroot: dep.spec.sysroot ?? false })
     }
     for (const tool of spec.tools ?? []) addTool(tool)
+    const libraries = []
+    if (platform.startsWith("linux")) {
+      const required = new Set()
+      for (const requirement of spec.requires ?? []) {
+        if (required.has(requirement)) continue
+        required.add(requirement)
+        const dep = packages.get(requirement)
+        if (!dep) throw new Error("requires must contain packages only; use thorn.import()")
+        const input = arg(requirement.path()).input
+        if (!libraries.includes(input)) libraries.push(input)
+      }
+    }
     const env = entries(spec.env ?? {})
     const files = entries(spec.files ?? {})
     const argv = (spec.run ?? []).map(arg)
@@ -168,7 +180,7 @@ function finish(entry, platform) {
     steps.push({ module, inputs, checksums, version: def.version ?? spec.version ?? "", action: {
       archives: spec.archives ?? [], links: entries(spec.links ?? {}),
       name: spec.name, platform, runsOn: spec.runsOn ?? platform, outputs, source: material,
-      script: spec.script ?? "", argv, tools, env, files, network: spec.network ? "host" : "",
+      script: spec.script ?? "", argv, tools, libraries, env, files, network: spec.network ? "host" : "",
     } })
     seen.set(pkg, step)
     return step

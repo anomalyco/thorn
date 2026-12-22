@@ -28,6 +28,7 @@ pub extern service Sys {
     fn seal(path: std.ffi.CStr) -> i32 = "thorn_seal";
     fn remove(path: std.ffi.CStr) -> i32 = "thorn_remove";
     fn pack(path: std.ffi.CStr, dst: std.ffi.CStr) -> Option<str> = "thorn_pack";
+    fn rpath(path: std.ffi.CStr, value: std.ffi.CStr, keep: std.ffi.CStr) -> i32 = "thorn_rpath";
 }
 pub layer Runtime = { thorn.Native, std.mem.Arena }
 pub layer Native = { std.sys.Host, thorn.Sys, casket.Native, casket.CopySys, casket.DarwinSys, std.sys.ProcSys }

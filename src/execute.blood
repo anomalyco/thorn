@@ -97,6 +97,7 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
             step_event(.Build, s, "", 0, 0)
             sandbox(cfg, action, work)?
             for slot in a.outputs { move_to("$result/output_$slot", "$result/$slot")? }
+            wire_libraries(a, refs, result)?
             // Darwin's $out is Casket's staging path, removed after the build.
             // Sources and object files may stay mentioned, as in debug maps.
             if !std.os.linux() {
