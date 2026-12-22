@@ -128,6 +128,9 @@ priv fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: s
         for i in 0..roots.len() { roots[i].at = "" }
         // Apple clang fails when it can't stat its stdout or stderr, the build log.
         roots.push(casket.read("log", "$work/build.log"))
+        // A process's own descriptors, as in Bash process substitution. Casket
+        // also grants metadata of /dev, which clang stats before reading /dev/null.
+        roots.push(casket.read("descriptors", "/dev/fd"))
     }
     casket.Action { roots, argv: args, cwd: casket.Value { root: "work" }, env, network: if a.network != "" { "host" } else { "off" } }
 }
