@@ -6,13 +6,19 @@ delegated recipes and direct archive extraction skip lookup; selecting a private
 GitHub repo disables it entirely. `THORN_CACHE=0` skips global lookup,
 `THORN_OFFLINE=1` disables downloads, `THORN_VERBOSE=1` reports misses.
 No client uploads. On Linux, the registry's optional `cache.json` lists output
-digests by build ID. Thorn uses these hints to compute a requested package's
-build key without downloading its tools. It still verifies the signed root and
-rejects the shortcut if the output refers to another package in the store.
-Missing hints and cache misses use the normal dependency-first build. `thorn pack`
-always includes the full build graph. Fetch steps (`network: true`) are ordinary
-records with input-addressed keys: they are predicted, restored, packed and
-published like any other build, and a hit skips the fetch.
+digests by build ID. Thorn uses these hints to compute build keys for a plan
+without downloading its tools. On a hit, Thorn fetches the root output and only
+the runtime records referenced by its canonical output tree (store RPATHs,
+wrappers and links), skipping build-only tools such as gcc, make, rust and
+cmake. Fetched records stay unpublished until the whole runtime closure is
+verified, so a missing runtime dependency falls back to the normal build. The
+signed metadata and archive format are unchanged; references are discovered
+from the portable tree on import. `thorn pack` always includes the full build
+graph, but new indexes record their roots and each record's `runtime` references
+so `thorn restore` materializes only that runtime closure. Missing hints and
+cache misses use the normal dependency-first build. Fetch steps (`network: true`)
+are ordinary records with input-addressed keys: they are predicted, restored,
+packed and published like any other build, and a hit skips the fetch.
 
 The key hashes the local v3 identity, including platform, builder policy, action,
 shell, inputs and their canonical digests. A pinned Ed25519 key authenticates
@@ -105,8 +111,10 @@ node cache/publish.mjs ./pack "$index_sha256" "$record_id" "$key_file"
 Only the selected compressed output and signed hashes leave the signer. The
 Worker verifies signatures and streams to private R2 with a SHA-256 constraint
 and create-only precondition. A repeat must match existing metadata. The 100 MB
-compressed cap keeps uploads within a single Worker request. Bump the namespace
-and client pin for key rotation.
+compressed cap keeps uploads within a single Worker request. Publish every
+record listed in the root's `runtime` array too, or its global hit will fall
+back to building those packages; the pack index records those IDs so a reviewer
+can select them. Bump the namespace and client pin for key rotation.
 Run `node --test tests/global-cache.mjs`; the live smoke test uses
 `bash tests/global-cache.sh` on Linux with the published hello recipe.
 

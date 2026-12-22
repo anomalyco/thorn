@@ -15,6 +15,73 @@ priv fn canonical(path: str) -> str needs { std.sys.Fs } {
     if dir("$path/portable") { "$path/portable" } else { "$path/files" }
 }
 
+priv fn store_id(s: str) -> bool {
+    if s.len < 66 { return false }
+    if !valid_hash(s[0..64]) || s.byte(64) != '-' || !word(s[65..s.len]) { return false }
+    true
+}
+
+priv fn add_ref(mut refs: Vec<str>, id: str) {
+    if !store_id(id) { return }
+    if !refs.contains(id) { refs.push(id.clone()) }
+}
+
+// Collect record IDs from a string containing the canonical builder prefix.
+priv fn prefix_refs(text: str, prefix: str, own: str, mut refs: Vec<str>) {
+    let parts = text.split(prefix)
+    for i in 1..parts.len() {
+        let rest = parts[i]
+        let cut = rest.split("/")
+        let id = cut[0]
+        if id != own { add_ref(mut refs, id.clone()) }
+    }
+}
+
+// Relative escaping links store a sibling record ID without the prefix.
+priv fn relative_refs(rel: str, target: str, own: str, mut refs: Vec<str>) {
+    if target.starts_with("/") { return }
+    let parts = target.split("/")
+    for i in 0..parts.len() {
+        let id = parts[i]
+        if !store_id(id) || id == own { continue }
+        let followed = i + 1 == parts.len()
+        let next = if i + 1 < parts.len() { parts[i + 1] } else { "" }
+        if followed || next == "files" || next == "portable" { add_ref(mut refs, id.clone()) }
+    }
+}
+
+// Scan a file in bounded chunks, collecting every record ID referenced through
+// the canonical store prefix. The overlap keeps an ID and trailing slash whole.
+priv fn file_refs(path: str, prefix: str, own: str, mut refs: Vec<str>) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let buf = std.bytes.Bytes.new()
+    let needle = std.bytes.of_str(prefix)
+    let overlap: u64 = prefix.len + 160
+    let found = false
+    let offset: u64 = 0
+    while true {
+        buf.clear()
+        let n = std.sys.Fs.read_at(fd, offset, 65536, mut buf)?
+        let start: u64 = 0
+        while start < n {
+            let at = std.bytes.find(buf.view_of(), start, n, needle.view_of())
+            if at == n { break }
+            found = true
+            let begin = at + prefix.len
+            let end = std.bytes.find_byte(buf.view_of(), begin, n, 47u8)
+            if end < n && end > begin {
+                let id = std.text.from_utf8_slice(buf.view_of()[begin..end]) ?? ""
+                if id != own { add_ref(mut refs, id) }
+            }
+            start = at + prefix.len
+        }
+        if n < 65536 { break }
+        offset += 65536u64 - overlap
+    }
+    found
+}
+
 // Scan large binaries in bounded chunks. Overlap the reads so a reference
 // crossing a chunk boundary cannot be missed.
 priv fn has_reference(path: str, needle: [u8]) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -47,27 +114,45 @@ priv fn escapes(rel: str, target: str) -> bool {
 
 // Collect paths, not contents: most packages need no second tree. Never follow
 // output links, including when replacing a link to a different package.
-priv fn scan_tree(base: str, rel: str, mut paths: Vec<str>, mut external: bool) needs { Machine } fails { Problem } {
+priv fn scan_tree(base: str, rel: str, own: str, mut paths: Vec<str>, mut refs: Vec<str>, mut external: bool) needs { Machine } fails { Problem } {
     let prefix = "${store_prefix()}/"
-    let needle = std.bytes.of_str(prefix)
     for name in names("$base/$rel")? {
         let child = "$rel/$name"
         let path = "$base/$child"
         match kind(path) {
-            std.sys.FileKind.Dir => scan_tree(base, child, mut paths, mut external)?,
+            std.sys.FileKind.Dir => scan_tree(base, child, own.clone(), mut paths, mut refs, mut external)?,
             std.sys.FileKind.Symlink => {
                 let target = std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")
-                if target.contains(prefix) { paths.push(child.clone()) }
+                if target.contains(prefix) {
+                    paths.push(child.clone())
+                    prefix_refs(target, prefix, own, mut refs)
+                }
+                if !target.starts_with("/") { relative_refs(child, target, own, mut refs) }
                 if escapes(child, target) { external = true }
             },
             std.sys.FileKind.File => {
-                if has_reference(path, needle.view_of()) ?? fail problem("cannot scan $path") {
+                if file_refs(path, prefix, own, mut refs) ?? fail problem("cannot scan $path") {
                     paths.push(child.clone())
                 }
             },
             std.sys.FileKind.Other => fail problem("unsupported output: $path"),
         }
     }
+}
+
+/// Record IDs this record's output references at runtime, excluding itself.
+priv fn tree_references(path: str, outputs: Vec<str>, own: str) -> Vec<str> needs { Machine } fails { Problem } {
+    let refs: Vec<str> = []
+    if !std.os.linux() { return refs }
+    let base = canonical(path)
+    let paths: Vec<str> = []
+    let external = false
+    for slot in outputs {
+        if !dir("$base/$slot") { continue }
+        scan_tree(base, slot, own.clone(), mut paths, mut refs, mut external)?
+    }
+    refs.sort_by_key(|s: str| -> str { s.clone() })
+    refs
 }
 
 // Darwin builds see host paths, which the relocator can't rewrite.
@@ -144,42 +229,45 @@ priv fn relocate_file(path: str, prefix: str, target: str, own: str) -> bool nee
     alone
 }
 
-// Mark the record standalone when it is named and needs no other store package.
-priv fn materialize(record: str, store: str, outputs: Vec<str>, standalone: str) -> str needs { Machine } fails { Problem } {
+// Mark the record standalone when it needs no other store package. Record the
+// runtime references in a manifest so restores and gc can skip build-only inputs.
+priv fn materialize(record: str, store: str, outputs: Vec<str>, own: str) -> str needs { Machine } fails { Problem } {
     let files = "$record/files"
     if !dir(files) || names(files)?.len() != outputs.len() { fail problem("invalid output tree") }
     let paths: Vec<str> = []
+    let refs: Vec<str> = []
     let external = false
     for slot in outputs {
         if !dir("$files/$slot") { fail problem("missing output $slot") }
-        scan_tree(files, slot, mut paths, mut external)?
+        scan_tree(files, slot, own.clone(), mut paths, mut refs, mut external)?
     }
     seal(files)?
     let sum = digest(files)?
     write("$record/digest", "$sum\n")?
-    let alone = standalone != "" && !external
-    if paths.len() == 0 {
-        if alone { write("$record/standalone", sum)? }
-        return sum
+    let alone = !external
+    if paths.len() != 0 {
+        // Keep canonical bytes for downstream builds and packs. Copy before
+        // writing so a restored hardlink cannot modify another file.
+        move_to(files, "$record/portable")?
+        copy("$record/portable", files)?
+        let prefix = "${store_prefix()}/"
+        for rel in paths {
+            let path = "$files/$rel"
+            if kind(path) == std.sys.FileKind.Symlink {
+                let target = std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")
+                if target.replace("$prefix$own/", "").contains(prefix) { alone = false }
+                remove(path)?
+                link_to(target.replace(prefix, "$store/"), path)?
+            } else if !relocate_file(path, prefix, "$store/", own)? { alone = false }
+        }
+        seal(files)?
     }
-
-    // Keep canonical bytes for downstream builds and packs. Copy before
-    // writing so a restored hardlink cannot modify another file.
-    move_to(files, "$record/portable")?
-    copy("$record/portable", files)?
-    let prefix = "${store_prefix()}/"
-    for rel in paths {
-        let path = "$files/$rel"
-        if kind(path) == std.sys.FileKind.Symlink {
-            let target = std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")
-            if target.replace("$prefix$standalone/", "").contains(prefix) { alone = false }
-            remove(path)?
-            link_to(target.replace(prefix, "$store/"), path)?
-        } else if !relocate_file(path, prefix, "$store/", standalone)? { alone = false }
+    if std.os.linux() {
+        refs.sort_by_key(|s: str| -> str { s.clone() })
+        write("$record/references", std.json.encode(refs))?
     }
-    seal(files)?
     if alone { write("$record/standalone", sum)? }
-    write("$record/runtime", runtime_stamp(store, sum, digest(files)?))?
+    if paths.len() != 0 { write("$record/runtime", runtime_stamp(store, sum, digest(files)?))? }
     sum
 }
 

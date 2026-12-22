@@ -72,7 +72,7 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
     if reused {
         step_event(.Reuse, s, key, 0, 0)
     } else if shareable && !cfg.options.offline && cfg.options.cache && cfg.options.github_repo == "" && a.archives.len() == 0 {
-        sum = global_restore(cfg, dest, key, identity, false)?
+        sum = global_restore(cfg, dest, key, identity)?
         if sum != "" {
             reused = true
             step_event(.Restored, s, key, 0, 0)
@@ -115,7 +115,7 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
         mkdir(record)?
         move_to(result, "$record/files")?
         write("$record/identity.json", std.json.encode(identity))?
-        sum = materialize(record, "${cfg.home}/store", a.outputs, "")?
+        sum = materialize(record, "${cfg.home}/store", a.outputs, leaf(dest))?
         publish(record, dest)?
     }
     let fetch = ""
