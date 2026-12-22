@@ -1,3 +1,14 @@
+#ifdef _WIN32
+// Parallel build workers use fork without exec and are Linux-only.
+const char *thorn_spool(void) { return NULL; }
+int thorn_worker(uint64_t step, const char *events) {
+    (void)step;
+    (void)events;
+    return fail("parallel build workers are not supported on Windows");
+}
+int64_t thorn_finished(void) { return fail("no build workers"); }
+void thorn_drain(void) {}
+#else
 // Workers fork without exec, so jobs > 1 is only for single-threaded hosts.
 // Each scheduling thread tracks and reaps only the children it launched.
 #ifdef __linux__
@@ -107,3 +118,5 @@ void thorn_drain(void) {
         usleep(10000);
     }
 }
+
+#endif

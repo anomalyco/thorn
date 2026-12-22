@@ -18,7 +18,11 @@ const char *thorn_head(const char *dir) {
     return ok ? result : NULL;
 }
 static int export_tree(git_repository *repo, git_tree *tree, const char *base) {
+#ifdef _WIN32
+    if (win_mkdir_utf8(base))
+#else
     if (mkdir(base, 0755))
+#endif
         return fail("mkdir %s: %s", base, strerror(errno));
     for (size_t i = 0; i < git_tree_entrycount(tree); i++) {
         const git_tree_entry *e = git_tree_entry_byindex(tree, i);
@@ -49,9 +53,31 @@ static int export_tree(git_repository *repo, git_tree *tree, const char *base) {
                 else {
                     memcpy(link, data, len);
                     link[len] = 0;
+#ifdef _WIN32
+                    err = win_symlink_utf8(link, dst) ? errno : 0;
+#else
                     err = symlink(link, dst) ? errno : 0;
+#endif
                 }
             } else {
+#ifdef _WIN32
+                wchar_t *wdst = win_wide_path(dst);
+                int fd = -1;
+                if (!wdst || _wsopen_s(&fd, wdst, _O_CREAT | _O_WRONLY | _O_EXCL | _O_BINARY, _SH_DENYNO,
+                                       _S_IREAD | _S_IWRITE) != 0)
+                    fd = -1;
+                free(wdst);
+                if (fd < 0)
+                    err = errno;
+                for (size_t off = 0; !err && off < len;) {
+                    int n = _write(fd, (const char *)data + off, (unsigned int)(len - off));
+                    if (n < 0 && errno != EINTR)
+                        err = errno;
+                    off += n > 0 ? (size_t)n : 0;
+                }
+                if (fd >= 0 && _close(fd) && !err)
+                    err = errno;
+#else
                 int fd = open(dst, O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC,
                               git_tree_entry_filemode(e) == GIT_FILEMODE_BLOB_EXECUTABLE ? 0755 : 0644);
                 if (fd < 0)
@@ -64,6 +90,7 @@ static int export_tree(git_repository *repo, git_tree *tree, const char *base) {
                 }
                 if (fd >= 0 && close(fd) && !err)
                     err = errno;
+#endif
             }
             git_blob_free(b);
             if (err)

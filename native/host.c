@@ -1,35 +1,60 @@
 // Native library boundaries. Package selection and execution policy live in Blood.
+#ifdef _WIN32
+#define _CRT_RAND_S
+#define _CRT_SECURE_NO_WARNINGS
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+typedef unsigned int mode_t;
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <winioctl.h>
+#include <wchar.h>
+#include <io.h>
+#include <fcntl.h>
+#include <share.h>
+#include <process.h>
+#include <direct.h>
+#include <sys/stat.h>
+#else
 #define _GNU_SOURCE
-#include <archive.h>
-#include <archive_entry.h>
-#include <curl/curl.h>
-#include <git2.h>
-#include <openssl/evp.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <fts.h>
-#include <errno.h>
 #include <fcntl.h>
-#include <limits.h>
-#include <locale.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #else
 #include <nss.h>
 #endif
 #include <signal.h>
+#include <unistd.h>
+#endif
+#include <archive.h>
+#include <archive_entry.h>
+#include <curl/curl.h>
+#include <git2.h>
+#include <openssl/evp.h>
+#include <errno.h>
+#include <limits.h>
+#include <locale.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 extern const unsigned char runtime_start[], runtime_end[];
 // Every host gets these, not only the CLI. A systemd NSS plugin built for the
 // system's libc crashes the static one on the first download, and libarchive
 // can't convert UTF-8 member names in the default C locale.
+#ifdef _WIN32
+static void thorn_host_init_body(void) { setlocale(LC_CTYPE, ".UTF-8"); }
+#pragma section(".CRT$XCU", read)
+__declspec(allocate(".CRT$XCU")) static void (*thorn_host_init_ctor)(void) = thorn_host_init_body;
+#else
 __attribute__((constructor)) static void thorn_host_init(void) {
 #ifndef __APPLE__
     __nss_configure_lookup("hosts", "files dns");
@@ -42,6 +67,7 @@ __attribute__((constructor)) static void thorn_host_init(void) {
         setlocale(LC_CTYPE, "C.UTF-8");
 #endif
 }
+#endif
 const char *thorn_version(void) { return THORN_VERSION; }
 const char *thorn_assets(void) { return THORN_ASSETS; }
 // Returned strings live in one per-thread buffer, valid until the next call on that thread.
@@ -54,8 +80,51 @@ static int fail(const char *fmt, ...) {
     return -1;
 }
 const char *thorn_error(void) { return error; }
+#ifdef _WIN32
+#include "win32.h"
+#ifndef strdup
+#define strdup _strdup
+#endif
+#define strndup win_strndup
+unsigned int arc4random(void) {
+    unsigned int v = 0;
+    if (rand_s(&v) != 0) {
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        v = (unsigned int)(t.QuadPart ^ (t.QuadPart >> 32) ^ (unsigned long long)GetCurrentProcessId());
+    }
+    return v;
+}
+#endif
 // Flags: 1 takes a shared lock, 2 returns -2 instead of waiting for a holder.
 int thorn_lock(const char *path, int flags) {
+#ifdef _WIN32
+    wchar_t *w = win_wide_path(path);
+    if (!w)
+        return fail("%s: invalid path", path);
+    int fd = -1;
+    if (_wsopen_s(&fd, w, _O_RDWR | _O_CREAT | _O_BINARY, _SH_DENYNO, _S_IREAD | _S_IWRITE) != 0 || fd < 0) {
+        free(w);
+        return fail("locking %s: %s", path, strerror(errno));
+    }
+    free(w);
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    if (h == INVALID_HANDLE_VALUE) {
+        _close(fd);
+        return fail("locking %s: invalid handle", path);
+    }
+    OVERLAPPED ov;
+    memset(&ov, 0, sizeof ov);
+    DWORD mode = (flags & 1 ? 0 : LOCKFILE_EXCLUSIVE_LOCK) | (flags & 2 ? LOCKFILE_FAIL_IMMEDIATELY : 0);
+    if (!LockFileEx(h, mode, 0, 1, 0, &ov)) {
+        DWORD e = GetLastError();
+        _close(fd);
+        if (e == ERROR_LOCK_VIOLATION || e == ERROR_SHARING_VIOLATION)
+            return -2;
+        return fail("locking %s: Win32 %lu", path, (unsigned long)e);
+    }
+    return fd;
+#else
     int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (fd < 0)
         return fail("%s: %s", path, strerror(errno));
@@ -68,10 +137,88 @@ int thorn_lock(const char *path, int flags) {
         return busy ? -2 : fail("locking %s: %s", path, strerror(errno));
     }
     return fd;
+#endif
 }
 // Make a file or tree durable before publishing it by rename. On Linux one
 // syncfs flushes a large tree cheaper than an fsync per file.
 int thorn_sync(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = win_wide_path(path);
+    if (!w)
+        return fail("%s: invalid path", path);
+    DWORD attr = GetFileAttributesW(w);
+    if (attr == INVALID_FILE_ATTRIBUTES) {
+        DWORD e = GetLastError();
+        free(w);
+        win_set_errno(e);
+        return fail("%s: %s", path, strerror(errno));
+    }
+    if ((attr & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+        HANDLE h = CreateFileW(w, GENERIC_READ | GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                               FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h == INVALID_HANDLE_VALUE)
+            h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        free(w);
+        if (h == INVALID_HANDLE_VALUE)
+            return fail("sync %s: Win32 %lu", path, (unsigned long)GetLastError());
+        int ok = FlushFileBuffers(h) != 0;
+        DWORD e = GetLastError();
+        CloseHandle(h);
+        if (!ok)
+            return fail("sync %s: Win32 %lu", path, (unsigned long)e);
+        return 0;
+    }
+    size_t len = wcslen(w);
+    wchar_t *pattern = (wchar_t *)malloc((len + 3) * sizeof *pattern);
+    if (!pattern) {
+        free(w);
+        return fail("out of memory");
+    }
+    wmemcpy(pattern, w, len);
+    wmemcpy(pattern + len, L"\\*", 3);
+    WIN32_FIND_DATAW find;
+    HANDLE it = FindFirstFileW(pattern, &find);
+    if (it == INVALID_HANDLE_VALUE) {
+        DWORD e = GetLastError();
+        free(pattern);
+        free(w);
+        if (e == ERROR_FILE_NOT_FOUND)
+            return 0;
+        return fail("sync %s: Win32 %lu", path, (unsigned long)e);
+    }
+    int rc = 0;
+    do {
+        if (!wcscmp(find.cFileName, L".") || !wcscmp(find.cFileName, L".."))
+            continue;
+        size_t clen = wcslen(find.cFileName);
+        wchar_t *child = (wchar_t *)malloc((len + 1 + clen + 1) * sizeof *child);
+        if (!child) {
+            rc = fail("out of memory");
+            break;
+        }
+        wmemcpy(child, w, len);
+        child[len] = L'\\';
+        wmemcpy(child + len + 1, find.cFileName, clen + 1);
+        char *utf = win_utf8_dup(child);
+        free(child);
+        if (utf) {
+            win_slash_inplace(utf);
+            rc = thorn_sync(utf);
+            free(utf);
+        }
+        if (rc)
+            break;
+    } while (FindNextFileW(it, &find));
+    DWORD e = GetLastError();
+    FindClose(it);
+    free(pattern);
+    free(w);
+    if (!rc && e != ERROR_NO_MORE_FILES)
+        rc = fail("sync %s: Win32 %lu", path, (unsigned long)e);
+    return rc;
+#else
     struct stat st;
     if (lstat(path, &st))
         return fail("%s: %s", path, strerror(errno));
@@ -101,20 +248,99 @@ int thorn_sync(const char *path) {
     fts_close(tree);
     return rc;
 #endif
+#endif
 }
 int thorn_link(const char *src, const char *dst) {
+#ifdef _WIN32
+    return win_symlink_utf8(src, dst) ? fail("%s: %s", dst, strerror(errno)) : 0;
+#else
     return symlink(src, dst) ? fail("%s: %s", dst, strerror(errno)) : 0;
+#endif
 }
 int thorn_exchange(const char *a, const char *b) {
+#ifdef _WIN32
+    wchar_t *wa = win_wide_path(a), *wb = win_wide_path(b);
+    if (!wa || !wb) {
+        free(wa);
+        free(wb);
+        return fail("switching profile: invalid path");
+    }
+    if (GetFileAttributesW(wa) == INVALID_FILE_ATTRIBUTES || GetFileAttributesW(wb) == INVALID_FILE_ATTRIBUTES) {
+        free(wa);
+        free(wb);
+        return fail("switching profile: path does not exist");
+    }
+    size_t alen = wcslen(wa);
+    wchar_t *tmp = (wchar_t *)malloc((alen + 64) * sizeof *tmp);
+    if (!tmp) {
+        free(wa);
+        free(wb);
+        return fail("out of memory");
+    }
+    _snwprintf(tmp, alen + 64, L"%ls.swap-%lu-%llu", wa, (unsigned long)GetCurrentProcessId(),
+               (unsigned long long)GetTickCount64());
+    tmp[alen + 63] = 0;
+    if (!MoveFileExW(wa, tmp, 0)) {
+        DWORD e = GetLastError();
+        free(wa);
+        free(wb);
+        free(tmp);
+        return fail("switching profile: Win32 %lu", (unsigned long)e);
+    }
+    if (!MoveFileExW(wb, wa, 0)) {
+        DWORD e = GetLastError();
+        MoveFileExW(tmp, wa, 0);
+        free(wa);
+        free(wb);
+        free(tmp);
+        return fail("switching profile: Win32 %lu", (unsigned long)e);
+    }
+    if (!MoveFileExW(tmp, wb, 0)) {
+        DWORD e = GetLastError();
+        MoveFileExW(wa, wb, 0);
+        MoveFileExW(tmp, wa, 0);
+        free(wa);
+        free(wb);
+        free(tmp);
+        return fail("switching profile: Win32 %lu", (unsigned long)e);
+    }
+    free(wa);
+    free(wb);
+    free(tmp);
+    return 0;
+#else
 #ifdef __APPLE__
     int rc = renamex_np(a, b, RENAME_SWAP);
 #else
     int rc = renameat2(AT_FDCWD, a, AT_FDCWD, b, RENAME_EXCHANGE);
 #endif
     return rc ? fail("switching profile: %s", strerror(errno)) : 0;
+#endif
 }
 const char *thorn_self(void) {
-#ifdef __APPLE__
+#ifdef _WIN32
+    wchar_t wide[4096];
+    DWORD n = GetModuleFileNameW(NULL, wide, (DWORD)(sizeof wide / sizeof wide[0]));
+    if (n == 0 || n >= sizeof wide / sizeof wide[0]) {
+        fail("cannot locate Thorn executable");
+        return NULL;
+    }
+    char *utf = win_utf8_dup(wide);
+    if (!utf) {
+        fail("cannot locate Thorn executable");
+        return NULL;
+    }
+    win_slash_inplace(utf);
+    size_t len = strlen(utf);
+    if (len + 1 > sizeof result) {
+        free(utf);
+        fail("executable path too long");
+        return NULL;
+    }
+    memcpy(result, utf, len + 1);
+    free(utf);
+    return result;
+#elif defined(__APPLE__)
     char path[PATH_MAX];
     uint32_t size = sizeof path;
     if (_NSGetExecutablePath(path, &size) || !realpath(path, result)) {
@@ -127,14 +353,88 @@ const char *thorn_self(void) {
 #endif
 }
 const char *thorn_resolve(const char *p) {
+#ifdef _WIN32
+    wchar_t *w = win_wide_path(p);
+    if (!w) {
+        fail("%s: invalid path", p);
+        return NULL;
+    }
+    HANDLE h = CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    free(w);
+    if (h == INVALID_HANDLE_VALUE) {
+        DWORD e = GetLastError();
+        fail("%s: Win32 %lu", p, (unsigned long)e);
+        return NULL;
+    }
+    wchar_t wide[32768];
+    DWORD n = GetFinalPathNameByHandleW(h, wide, (DWORD)(sizeof wide / sizeof wide[0]), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    DWORD e = GetLastError();
+    CloseHandle(h);
+    if (n == 0 || n >= sizeof wide / sizeof wide[0]) {
+        fail("%s: Win32 %lu", p, (unsigned long)e);
+        return NULL;
+    }
+    const wchar_t *start = wide;
+    if (wcsncmp(start, L"\\\\?\\UNC\\", 8) == 0) {
+        wchar_t unc[32768];
+        unc[0] = L'\\';
+        unc[1] = L'\\';
+        wcsncpy(unc + 2, start + 8, 32766);
+        unc[32767] = 0;
+        char *utf = win_utf8_dup(unc);
+        if (!utf) {
+            fail("%s: cannot encode path", p);
+            return NULL;
+        }
+        win_slash_inplace(utf);
+        size_t len = strlen(utf);
+        if (len + 1 > sizeof result) {
+            free(utf);
+            fail("%s: path too long", p);
+            return NULL;
+        }
+        memcpy(result, utf, len + 1);
+        free(utf);
+        return result;
+    }
+    if (wcsncmp(start, L"\\\\?\\", 4) == 0)
+        start += 4;
+    char *utf = win_utf8_dup(start);
+    if (!utf) {
+        fail("%s: cannot encode path", p);
+        return NULL;
+    }
+    win_slash_inplace(utf);
+    size_t len = strlen(utf);
+    if (len + 1 > sizeof result) {
+        free(utf);
+        fail("%s: path too long", p);
+        return NULL;
+    }
+    memcpy(result, utf, len + 1);
+    free(utf);
+    return result;
+#else
     if (realpath(p, result))
         return result;
     fail("%s: %s", p, strerror(errno));
     return NULL;
+#endif
 }
 int thorn_executable(const char *p) {
+#ifdef _WIN32
+    DWORD attr = win_attrs_utf8(p);
+    if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
+        return 0;
+    const char *dot = strrchr(p, '.');
+    if (!dot)
+        return 0;
+    return !_stricmp(dot, ".exe") || !_stricmp(dot, ".com") || !_stricmp(dot, ".bat") || !_stricmp(dot, ".cmd");
+#else
     struct stat st;
     return !stat(p, &st) && S_ISREG(st.st_mode) && !access(p, X_OK);
+#endif
 }
 
 static const char *hex(unsigned char *d) {
@@ -143,7 +443,13 @@ static const char *hex(unsigned char *d) {
     return result;
 }
 const char *thorn_sha(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = win_wide_path(path);
+    FILE *f = w ? _wfopen(w, L"rb") : NULL;
+    free(w);
+#else
     FILE *f = fopen(path, "rb");
+#endif
     if (!f) {
         fail("%s: %s", path, strerror(errno));
         return NULL;
@@ -197,8 +503,21 @@ static int get(const char *url, const char *dst, const char *ca, struct curl_blo
     long code = 0;
     for (int i = 0; i < attempts; i++) {
         if (i)
+#ifdef _WIN32
+            Sleep(1000u << i);
+#else
             sleep(1u << i);
+#endif
+#ifdef _WIN32
+        wchar_t *w = win_wide_path(dst);
+        int fd = -1;
+        if (!w || _wsopen_s(&fd, w, _O_CREAT | _O_TRUNC | _O_WRONLY | _O_BINARY, _SH_DENYNO,
+                            _S_IREAD | _S_IWRITE) != 0)
+            fd = -1;
+        free(w);
+#else
         int fd = open(dst, O_CREAT | O_TRUNC | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644);
+#endif
         FILE *f = fd < 0 ? NULL : fdopen(fd, "wb");
         if (!f) {
             int err = errno;
@@ -214,7 +533,11 @@ static int get(const char *url, const char *dst, const char *ca, struct curl_blo
         if (fclose(f)) {
             curl_easy_cleanup(c);
             int rc = fail("writing %s: %s", dst, strerror(errno));
+#ifdef _WIN32
+            win_unlink_utf8(dst);
+#else
             unlink(dst);
+#endif
             return rc;
         }
         if (!transient(status, code))
@@ -226,7 +549,11 @@ static int get(const char *url, const char *dst, const char *ca, struct curl_blo
              : code != 200                       ? fail("%s: HTTP %ld", url, code)
                                                  : 0;
     if (rc)
+#ifdef _WIN32
+        win_unlink_utf8(dst);
+#else
         unlink(dst);
+#endif
     return rc;
 }
 int thorn_download(const char *url, const char *dst, const char *ca, uint64_t limit, uint64_t timeout, int follow,
@@ -243,6 +570,35 @@ int thorn_download(const char *url, const char *dst, const char *ca, uint64_t li
 // helper's file descriptors change; an embedding application's never do.
 int thorn_capture(const char *base) {
     char path[PATH_MAX];
+#ifdef _WIN32
+    const char *mark = strstr(base, "/result.casket-");
+    if (!mark)
+        mark = strstr(base, "\\result.casket-");
+    if (!mark || mark - base > PATH_MAX - 12)
+        return fail("invalid capture path: %s", base);
+    snprintf(path, sizeof path, "%.*s/build.log", (int)(mark - base), base);
+    wchar_t *w = win_wide_path(path);
+    if (!w)
+        return fail("invalid capture path: %s", path);
+    HANDLE h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    free(w);
+    if (h == INVALID_HANDLE_VALUE)
+        return fail("%s: Win32 %lu", path, (unsigned long)GetLastError());
+    if (!SetStdHandle(STD_OUTPUT_HANDLE, h) || !SetStdHandle(STD_ERROR_HANDLE, h)) {
+        DWORD e = GetLastError();
+        CloseHandle(h);
+        return fail("capturing build log: Win32 %lu", (unsigned long)e);
+    }
+    int fd = _open_osfhandle((intptr_t)h, _O_WRONLY | _O_APPEND | _O_TEXT);
+    if (fd >= 0) {
+        (void)_dup2(fd, 1);
+        (void)_dup2(fd, 2);
+        if (fd > 2)
+            _close(fd);
+    }
+    return 0;
+#else
     const char *name = strrchr(base, '/');
     if (!name || strncmp(name, "/result.casket-", 15) || name - base > PATH_MAX - 12)
         return fail("invalid capture path: %s", base);
@@ -257,9 +613,37 @@ int thorn_capture(const char *base) {
     int ok = dup2(fd, 1) >= 0 && dup2(fd, 2) >= 0, err = errno;
     if (fd > 2) close(fd);
     return ok ? 0 : fail("capturing build log: %s", strerror(err));
+#endif
 }
 
 const char *thorn_log_tail(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = win_wide_path(path);
+    int fd = -1;
+    if (!w || _wsopen_s(&fd, w, _O_RDONLY | _O_BINARY, _SH_DENYNO, 0) != 0)
+        fd = -1;
+    free(w);
+    if (fd < 0) {
+        fail("%s: %s", path, strerror(errno));
+        return NULL;
+    }
+    long long end = _lseeki64(fd, 0, SEEK_END);
+    size_t max = sizeof result - 1;
+    long long start = end > (long long)max ? end - (long long)max : 0;
+    if (_lseeki64(fd, start, SEEK_SET) < 0) {
+        _close(fd);
+        fail("reading %s", path);
+        return NULL;
+    }
+    int n = _read(fd, result, (unsigned int)max);
+    _close(fd);
+    if (n <= 0) {
+        fail(n ? "reading %s" : "empty log: %s", path);
+        return NULL;
+    }
+    result[n] = 0;
+    return result;
+#else
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         fail("%s: %s", path, strerror(errno));
@@ -275,6 +659,7 @@ const char *thorn_log_tail(const char *path) {
     }
     result[n] = 0;
     return result;
+#endif
 }
 
 #ifdef THORN_CLI
