@@ -45,7 +45,7 @@ thorn run node --help     # node's own help
 thorn run node -- npx --help
 ```
 
-In a terminal, `thorn plan` shows build order and `thorn versions node` groups releases by major. Use `thorn versions node --all` for every release; pipes get the full list, one release per line. Add `--json` to any command for its full result, or its error, as JSON on stdout. Progress goes to stderr; `thorn run` stays quiet there when stderr is not a terminal, and `-q`/`--quiet` suppresses progress on any command. Set `NO_COLOR=1` for plain text or `THORN_VERBOSE=1` to keep each step in the log.
+In a terminal, `thorn plan` shows build order and `thorn versions node` groups releases by major. Use `thorn versions node --all` for every release; pipes get the full list, one release per line. Add `--json` to any command for its full result, or its error, as JSON on stdout. Progress goes to stderr; a warm `thorn run` stays quiet there when stderr is not a terminal, and `-q`/`--quiet` suppresses progress on any command. Set `NO_COLOR=1` for plain text or `THORN_VERBOSE=1` to keep each step in the log.
 
 Thorn exits with 0 on success, 1 when an operation fails, 2 for a usage error, 3 when a build fails and 130 when it was cancelled. `thorn run` exits with the command's own status.
 
