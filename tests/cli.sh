@@ -32,6 +32,16 @@ env -u THORN_REGISTRY "$cli" versions node | grep -Fx 22.14.0 >/dev/null
 "$cli" run hello -- hello >out 2>err
 [[ $(cat out) == hello ]]
 if grep -q $'\033' out err; then exit 1; fi
+# Warm non-TTY runs stay quiet on stderr; -q and --quiet suppress progress.
+"$cli" run hello -- hello >/dev/null 2>err
+[[ ! -s err ]]
+THORN_VERBOSE=1 "$cli" run hello -- hello >/dev/null 2>err
+grep -q '^reuse hello' err
+THORN_HOME=$tmp/quiet "$cli" run -q hello -- hello >out 2>err
+[[ $(cat out) == hello && ! -s err ]]
+THORN_HOME=$tmp/quiet2 "$cli" run --quiet hello -- hello >out 2>err
+[[ $(cat out) == hello && ! -s err ]]
+"$cli" help run | grep -Fq -- '--quiet'
 
 # Without --, run starts the package's own command and passes every argument.
 [[ $("$cli" run hello) == hello ]]

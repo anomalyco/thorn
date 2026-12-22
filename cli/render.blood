@@ -2,6 +2,9 @@ namespace thorn_cli;
 
 priv extern service Console {
     fn init() -> () = "thorn_cli_init";
+    fn configure(quiet: i32, run: i32) -> () = "thorn_cli_configure";
+    fn quiet() -> i32 = "thorn_cli_quiet_enabled";
+    fn run_mode() -> i32 = "thorn_cli_run_mode";
     fn status(row: [u8]) -> () = "thorn_status";
     fn pulse(enabled: i32) -> () = "thorn_pulse";
     fn exec(path: std.ffi.CStr, prompt: std.ffi.CStr, @ptr args: [u64]) -> i32 = "thorn_exec";
@@ -19,6 +22,7 @@ priv fn cstrings(values: Vec<str>) -> Vec<u64> needs { std.mem.Arena } fails { s
 /// A build start arms the elapsed timer; any later event ends that build.
 priv layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
     fn emit(update: thorn.Progress) {
+        if Console.quiet() != 0 && !(update.phase is .Warning) { return }
         let name = if update.version == "" { update.subject.clone() } else { "${update.subject}@${update.version}" }
         let detail = if update.key == "" { name.clone() } else { "$name ${update.key[0..12]}" }
         let verbose = env("THORN_VERBOSE") == "1"
@@ -39,9 +43,11 @@ priv layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
             .Compose => progress("compose",detail),
             .Pack => if terminal(2) { progress("pack",detail) },
             .Restore => if terminal(2) { progress("restore",detail) },
-            .Restored => if !terminal(2) { log("restored $detail") },
+            .Restored => {
+                if !terminal(2) { if verbose || Console.run_mode() == 0 { log("restored $detail") } }
+            },
             .Reuse => {
-                if !terminal(2) { log("reuse $detail") }
+                if !terminal(2) { if verbose || Console.run_mode() == 0 { log("reuse $detail") } }
                 else if verbose { event(2,"·","2","reuse",detail) }
             },
         }
@@ -49,7 +55,7 @@ priv layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
 }
 
 priv fn show_result(result: thorn.Build, shell: bool) needs { thorn.Runtime, Console } {
-    if !terminal(2) { return }
+    if Console.quiet() != 0 || !terminal(2) { return }
     let reused = result.reused
     let summary = if result.built == 0 { "cached" } else if reused == 0 { "${result.built} built" } else { "${result.built} built · $reused cached" }
     let labels: Vec<str> = []
