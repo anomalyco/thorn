@@ -40,4 +40,28 @@ store=$PWD/restored
 run restore cache "$index"
 [[ $(run run thorn.js -- probe 2>log) == darwin-arm64 ]]
 grep -q 'reuse probe' log
+
+# A script step gets Apple's Command Line Tools offline: C, C++, ar and make.
+mkdir native
+printf '%s\n' 'int answer(void) { return 42; }' > native/answer.c
+printf '%s\n' '#include <iostream>' 'extern "C" int answer(void);' \
+  'int main() { std::cout << "native " << answer() << std::endl; }' > native/main.cc
+printf '%s\n' 'app: main.cc libanswer.a' > native/Makefile
+printf '\t%s\n' '$(CXX) -O2 main.cc libanswer.a -o app' >> native/Makefile
+printf '%s\n' 'libanswer.a: answer.c' >> native/Makefile
+printf '\t%s\n' '$(CC) -O2 -c answer.c' '$(AR) rc libanswer.a answer.o' >> native/Makefile
+cat > native.js <<'JS'
+export default thorn.build({
+  name: "native",
+  source: "./native",
+  script: `
+    test "$(command -v clang)" = /Library/Developer/CommandLineTools/usr/bin/clang
+    test -d "$SDKROOT/usr/include"
+    make CC=cc CXX=c++
+    mkdir -p "$out/bin"
+    cp app "$out/bin/native"
+  `,
+})
+JS
+[[ $(run run native.js -- native) == 'native 42' ]]
 echo 'macOS arm64 passed'

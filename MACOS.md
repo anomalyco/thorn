@@ -38,7 +38,8 @@ The Linux installation and upgrade artifacts are not macOS binaries.
 
 The first test copies the executable into an empty project, checks its
 architecture and libraries, and exercises the embedded registry, a sandboxed
-build, and cache export and restore without network access. The second uses
+build, a C and C++ build with the Command Line Tools and make, and cache
+export and restore without network access. The second uses
 a local registry to exercise installation, replacement and rollback.
 
 For an optional networked check, run `./tests/macos-tools.sh` with an
@@ -65,13 +66,34 @@ The macOS sandbox is weaker than Linux's:
   process that calls `setsid` or daemonizes keeps running and can still
   write files it opened in the output. Verification later reports the change.
 - The build key covers the runtime's links to `/bin` and `/usr/bin`, not the
-  tools behind them, so an OS update doesn't change cache keys.
+  tools behind them, so an OS update alone doesn't change cache keys. A CLT
+  update does (see above).
 - A sandbox profile error is reported as an unsupported Darwin sandbox policy.
 
 A fetch step (`network: true`) gets the network through the sandbox profile:
 sockets, the system resolver (mDNSResponder) and the resolver and trust
 configuration under `/etc` and `/var/run`. `$SSL_CERT_FILE` names Thorn's CA
 bundle; there is no `/etc/ssl/certs` file on macOS. Every other step has no network.
+
+## Apple's toolchain
+
+Every Darwin `script` step (including fetch steps) gets Apple's standalone
+Command Line Tools (CLT) read-only, without the network:
+`/Library/Developer/CommandLineTools/usr/bin` comes after the recipe's tools
+and before the runtime's OS tools on `PATH`, and `DEVELOPER_DIR` and
+`SDKROOT` (`SDKs/MacOSX.sdk`) point into it. That provides `cc`, `c++`,
+`clang`, `ld`, `ar`, `make` and `python3`, so a recipe can list only the tools
+the CLT lacks. Steps that run a program directly (`run`) get neither the
+runtime's tools nor the CLT. Xcode.app, `xcrun` and the `/usr/bin` shims
+aren't available; install the standalone tools with `xcode-select --install`.
+A build that needs them and can't find them fails with that hint.
+
+The build key of such a step includes the CLT's identity: the digest of the
+installer's bill of materials for `com.apple.pkg.CLTools_Executables`, which
+lists every file with its checksum, and the selected SDK's name and
+`SystemVersion.plist`. Updating the CLT or switching its default SDK changes
+those keys, so different toolchain versions never share cache records;
+reinstalling the same version doesn't. Linux keys don't change.
 
 Linux sysroots, GNU-specific options and fixed Linux paths are not portable.
 A successful host build does not imply that every registry recipe supports

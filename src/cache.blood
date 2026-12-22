@@ -6,7 +6,7 @@ priv fn policy() -> str { if std.os.linux() { "thorn:linux-v4" } else { "thorn:d
 @derive(std.Json)
 priv struct Dependency { id: str, slot: str, digest: str }
 @derive(std.Json)
-priv struct Identity { policy: str, action: Action, inputs: Vec<Dependency>, source: str, shell: str }
+priv struct Identity { policy: str, action: Action, inputs: Vec<Dependency>, source: str, shell: str, @std.Json(omit_empty: true) toolchain: str = "" }
 @derive(std.Json)
 priv struct Record { id: str, blob: str, digest: str, identity: Identity }
 @derive(std.Json)

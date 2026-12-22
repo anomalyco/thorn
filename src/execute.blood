@@ -52,7 +52,7 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
         source = digest("$work/src")?
     }
     let shell = if a.script != "" { digest("${cfg.root}/bin")? } else { "" }
-    let identity = Identity { policy: policy(), action: a.clone(), inputs, source, shell }
+    let identity = Identity { policy: policy(), action: a.clone(), inputs, source, shell, toolchain: toolchain(a)? }
     let key = sha(std.json.encode(identity))
     let dest = "${cfg.home}/store/$key-${a.name}"
     let sum = ""
