@@ -200,7 +200,12 @@ priv fn resolve_module(cfg: Config, file: str, address: str) -> Module needs { M
         let tail = address[2..address.len].clone()
         if !relative(tail) { fail problem("invalid module path: $address") }
         let p = "${parent(file)}/$tail"
-        if !p.ends_with(".js") || (std.sys.Fs.resolve(p) ?? "") != p { fail problem("missing or noncanonical module: $p") }
+        let resolved = if std.os.target_os() == 2u8 {
+            if exists(p) { absolute(p)? } else { "" }
+        } else {
+            std.sys.Fs.resolve(p) ?? ""
+        }
+        if !p.ends_with(".js") || resolved != p { fail problem("missing or noncanonical module: $p") }
         return Module { file:p }
     }
     if !address.contains("/") {

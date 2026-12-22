@@ -122,7 +122,7 @@ priv fn scan_tree(base: str, rel: str, own: str, mut paths: Vec<str>, mut refs: 
         match kind(path) {
             std.sys.FileKind.Dir => scan_tree(base, child, own.clone(), mut paths, mut refs, mut external)?,
             std.sys.FileKind.Symlink => {
-                let target = std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")
+                let target = normalize_link(std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path"))
                 if target.contains(prefix) {
                     paths.push(child.clone())
                     prefix_refs(target, prefix, own, mut refs)
@@ -168,7 +168,7 @@ priv fn host_reference(base: str, rel: str, needle: str) -> str needs { Machine 
                 if inner != "" { return inner }
                 false
             },
-            std.sys.FileKind.Symlink => (std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")).contains(needle),
+            std.sys.FileKind.Symlink => normalize_link(std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")).contains(needle),
             std.sys.FileKind.File => has_reference(path, bytes.view_of()) ?? fail problem("cannot scan $path"),
             std.sys.FileKind.Other => fail problem("unsupported output: $path"),
         }
@@ -254,7 +254,7 @@ priv fn materialize(record: str, store: str, outputs: Vec<str>, own: str) -> str
         for rel in paths {
             let path = "$files/$rel"
             if kind(path) == std.sys.FileKind.Symlink {
-                let target = std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path")
+                let target = normalize_link(std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path"))
                 if target.replace("$prefix$own/", "").contains(prefix) { alone = false }
                 remove(path)?
                 link_to(target.replace(prefix, "$store/"), path)?

@@ -64,7 +64,7 @@ priv fn registry_revision(cfg: Config) -> Option<str> needs { Machine } fails { 
 
 priv fn registry_source(cfg: Config) -> str needs { Machine } fails { Problem } {
     let url = mirror(cfg, cfg.options.registry_url)
-    if url.starts_with("/") { return "file://$url" }
+    if is_absolute(url) { return "file://$url" }
     if !url.starts_with("file:///") && !url.starts_with("https://") {
         fail problem("expected an HTTPS URL or absolute Git checkout path for the registry URL")
     }

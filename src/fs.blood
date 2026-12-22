@@ -10,12 +10,35 @@ priv fn mkdir(path: str) needs { std.sys.Fs } fails { Problem } {
     try { std.sys.Fs.make_dir_all(path)? } catch { _ => fail problem("cannot create $path") }
 }
 
+priv fn windows_host() -> bool { std.os.target_os() == 2u8 }
+priv fn is_absolute(path: str) -> bool {
+    if std.os.target_os() == 2u8 {
+        if path.len < 3 || path.byte(1) != ':' { return false }
+        let c = path.byte(0)
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) { return false }
+        return path.byte(2) == '/' || path.byte(2) == '\\'
+    }
+    path.starts_with("/")
+}
+priv fn normalize_path(path: str) -> str {
+    if !(std.os.target_os() == 2u8) { return path.clone() }
+    std.text.join(std.text.split(path, "\\"), "/")
+}
+priv fn path_separator() -> str { if std.os.target_os() == 2u8 { ";" } else { ":" } }
+priv fn normalize_link(target: str) -> str {
+    if std.os.target_os() == 2u8 { normalize_path(target) } else { target.clone() }
+}
+
 priv fn move_to(from: str, to: str) needs { Machine } fails { Problem } {
-    // Moving a sealed directory across parents also changes its '..' entry.
-    let sealed = dir(from) && ((try { std.sys.Fs.stat(from)?.mode } catch { _ => 0u16 }) & 128u16) == 0u16
-    if sealed { let _ = try casket.CopySys.chmod(c(from)?, 493u32) }
-    try { std.sys.Fs.rename(from, to)? } catch { _ => fail problem("rename $from to $to") }
-    if sealed { let _ = try casket.CopySys.chmod(c(to)?, 365u32) }
+    if std.os.target_os() == 2u8 {
+        try { std.sys.Fs.rename(from, to)? } catch { _ => fail problem("rename ${from} to ${to}") }
+    } else {
+        // Moving a sealed directory across parents also changes its '..' entry.
+        let sealed = dir(from) && ((try { std.sys.Fs.stat(from)?.mode } catch { _ => 0u16 }) & 128u16) == 0u16
+        if sealed { let _ = try casket.CopySys.chmod(c(from)?, 493u32) }
+        try { std.sys.Fs.rename(from, to)? } catch { _ => fail problem("rename ${from} to ${to}") }
+        if sealed { let _ = try casket.CopySys.chmod(c(to)?, 365u32) }
+    }
 }
 
 priv fn names(path: str) -> Vec<str> needs { std.sys.Fs } fails { Problem } {

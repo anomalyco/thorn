@@ -103,10 +103,20 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
             if !std.os.linux() {
                 for slot in a.outputs {
                     let leak = host_reference(result, slot, "/outputs/output_")?
-                    if leak != "" { fail problem("$leak embeds its temporary output path; Darwin outputs must not record their install prefix") }
+                    if std.os.target_os() == 2u8 && leak == "" { leak = host_reference(result, slot, "\\roots\\output_")? }
+                    if leak == "" && std.os.target_os() == 2u8 { leak = host_reference(result, slot, "/roots/output_")? }
+                    if leak != "" {
+                        let where = if std.os.target_os() == 2u8 { "Windows" } else { "Darwin" }
+                        fail problem("$leak embeds its temporary output path; $where outputs must not record their install prefix")
+                    }
                     if a.deps.len() != 0 {
                         let dep_leak = host_reference(result, slot, "$work/deps")?
-                        if dep_leak != "" { fail problem("$dep_leak embeds the temporary deps prefix path; Darwin outputs must not record build input paths") }
+                        if std.os.target_os() == 2u8 && dep_leak == "" { dep_leak = host_reference(result, slot, "\\roots\\deps")? }
+                        if dep_leak == "" && std.os.target_os() == 2u8 { dep_leak = host_reference(result, slot, "/roots/deps")? }
+                        if dep_leak != "" {
+                            let where = if std.os.target_os() == 2u8 { "Windows" } else { "Darwin" }
+                            fail problem("$dep_leak embeds the temporary deps prefix path; $where outputs must not record build input paths")
+                        }
                     }
                 }
             }
