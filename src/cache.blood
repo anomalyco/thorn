@@ -8,9 +8,9 @@ priv struct Dependency { id: str, slot: str, digest: str }
 @derive(std.Json)
 priv struct Identity { policy: str, action: Action, inputs: Vec<Dependency>, source: str, shell: str, @std.Json(omit_empty: true) toolchain: str = "" }
 @derive(std.Json)
-priv struct Record { id: str, blob: str, digest: str, identity: Identity }
+priv struct Record { id: str, blob: str, digest: str, identity: Identity, runtime: Vec<str> = [] }
 @derive(std.Json)
-priv struct Cache { version: u64, records: Vec<Record> }
+priv struct Cache { version: u64, records: Vec<Record>, roots: Vec<str> = [] }
 
 priv fn validate_identity(id: str, identity: Identity) fails { Problem } {
     let a = identity.action
@@ -47,6 +47,21 @@ priv fn verify(path: str) -> str needs { Machine } fails { Problem } {
     got
 }
 
+// Read the runtime dependency manifest when this record format has one.
+priv fn read_references(record: str) -> Option<Vec<str>> needs { Machine } fails { Problem } {
+    if !exists("$record/references") { return .None }
+    let body = read("$record/references")?
+    let refs = try { std.json.decode<Vec<str>>(body)? } catch { _ => fail problem("invalid references: $record") }
+    .Some { value: refs }
+}
+
+/// Runtime input records this record's output references, excluding itself.
+priv fn record_references(record: str, outputs: Vec<str>, own: str) -> Vec<str> needs { Machine } fails { Problem } {
+    if !std.os.linux() { return [] }
+    if read_references(record)? is .Some { value } { return value }
+    tree_references(record, outputs, own)?
+}
+
 priv fn add_record(mut cache: Cache, dir: str, path: str, expected: str) needs { Machine } fails { Problem } {
     let id = leaf(path)
     for r in cache.records {
@@ -65,17 +80,28 @@ priv fn add_record(mut cache: Cache, dir: str, path: str, expected: str) needs {
         }
     }
     for d in identity.inputs { add_record(mut cache, dir, "${parent(path)}/${d.id}", d.digest)? }
+    let runtime: Vec<str> = []
+    if std.os.linux() {
+        runtime = tree_references(path, identity.action.outputs.clone(), id.clone())?
+    } else {
+        for d in identity.inputs { runtime.push(d.id.clone()) }
+    }
     let stage = "$dir/.pack-${casket.Native.random()}"
     notify(.Pack, id[65..id.len])
     let blob = Sys.pack(c(canonical(path))?, c(stage)?) ?? fail problem(Sys.error() ?? "pack failed")
     move_to(stage, "$dir/$blob.tar.zst")?
-    cache.records.push(Record { id, blob, digest: sum, identity })
+    cache.records.push(Record { id, blob, digest: sum, identity, runtime })
 }
 
 priv fn pack_records(dir: str, outputs: Vec<str>) -> CacheResult needs { Machine } fails { Problem } {
     mkdir(dir)?
-    let cache = Cache { version: 3, records: [] }
-    for path in outputs { add_record(mut cache, dir, parent(parent(path)), "")? }
+    let cache = Cache { version: 3, records: [], roots: [] }
+    for path in outputs {
+        let record = parent(parent(path))
+        let id = leaf(record)
+        if !cache.roots.contains(id) { cache.roots.push(id.clone()) }
+        add_record(mut cache, dir, record, "")?
+    }
     let body = std.json.encode(cache)
     let sum = sha(body)
     write("$dir/$sum.json", body)?
@@ -114,6 +140,46 @@ priv fn restore_records(cfg: Config, dir: str, hash: str) -> CacheResult needs {
             }
             if !found { fail problem("missing or mismatched dependency: ${dep.id}") }
         }
+        for dep in item.runtime {
+            let found = false
+            for input in item.identity.inputs { if input.id == dep { found = true } }
+            if !found { fail problem("invalid runtime dependency: $dep") }
+        }
+    }
+    for root in cache.roots {
+        let found = false
+        for item in cache.records { if item.id == root { found = true } }
+        if !found { fail problem("missing root record: $root") }
+    }
+    // New indexes record roots and each record's runtime references. Restore
+    // that closure only, skipping build-only inputs. Older indexes keep all.
+    let selected: Vec<str> = []
+    if cache.roots.len() == 0 {
+        for item in cache.records { selected.push(item.id.clone()) }
+    } else {
+        for item in cache.records {
+            if cache.roots.contains(item.id) && !selected.contains(item.id) { selected.push(item.id.clone()) }
+        }
+        let changed = true
+        while changed {
+            changed = false
+            for item in cache.records {
+                if !selected.contains(item.id) { continue }
+                for dep in item.runtime {
+                    if selected.contains(dep) { continue }
+                    let found = false
+                    for other in cache.records { if other.id == dep { found = true } }
+                    if !found { fail problem("missing or mismatched dependency: $dep") }
+                    selected.push(dep.clone())
+                    changed = true
+                }
+            }
+        }
+    }
+    for i in 0..cache.records.len() {
+        let item = cache.records[i]
+        let id = item.id
+        if !selected.contains(id) { continue }
         let path = "${cfg.home}/store/$id"
         if exists(path) {
             let sum = try { verify(path)? } catch {
@@ -129,18 +195,18 @@ priv fn restore_records(cfg: Config, dir: str, hash: str) -> CacheResult needs {
         notify(.Restore, id[65..id.len])
         let blob = cache_file(cfg, dir, item.blob, "tar.zst")?
         let record = "${cfg.tmp}/new"
-        import_record(record, path, blob, item.identity, item.digest, false)?
+        import_record(record, path, blob, item.identity, item.digest)?
         publish(record, path)?
         count += 1
         notify(.Restored, id)
     }
-    CacheResult { digest: hash.clone(), total: cache.records.len(), added: count }
+    CacheResult { digest: hash.clone(), total: selected.len(), added: count }
 }
 
 // Look up each key at most once per session; "" is a miss. A remote entry
-// that fails verification is reported. A standalone lookup that needs other
-// store packages leaves its verified record for the dependency-first build.
-priv fn global_restore(cfg: Config, dest: str, key: str, identity: Identity, standalone: bool) -> str needs { Machine } fails { Problem } {
+// that fails verification is reported. The verified record stays unpublished
+// until the caller publishes it.
+priv fn fetch_global(cfg: Config, dest: str, key: str, identity: Identity) -> str needs { Machine } fails { Problem } {
     let work = "${cfg.tmp}/global-$key"
     let record = "$work/record"
     if exists("$work/miss") { return "" }
@@ -156,7 +222,7 @@ priv fn global_restore(cfg: Config, dest: str, key: str, identity: Identity, sta
             },
         }
         let valid = found && try {
-            fetch_signed(cfg, work, key, dest, identity, standalone)?
+            fetch_signed(cfg, work, key, dest, identity)?
             true
         } catch {
             Problem { message, .. } => {
@@ -169,15 +235,19 @@ priv fn global_restore(cfg: Config, dest: str, key: str, identity: Identity, sta
             return ""
         }
     }
-    if standalone && !exists("$record/standalone") { return "" }
-    let sum = read("$record/digest")?.trim()
-    publish(record, dest)?
+    read("$record/digest")?.trim()
+}
+
+priv fn global_restore(cfg: Config, dest: str, key: str, identity: Identity) -> str needs { Machine } fails { Problem } {
+    let sum = fetch_global(cfg, dest, key, identity)?
+    if sum == "" { return "" }
+    publish("${cfg.tmp}/global-$key/record", dest)?
     sum
 }
 
 // Metadata is exactly blob SHA-256 || canonical tree SHA-256 || Ed25519 signature,
 // all lowercase hex. The build key commits to the complete local identity.
-priv fn fetch_signed(cfg: Config, work: str, key: str, dest: str, identity: Identity, standalone: bool) needs { Machine } fails { Problem } {
+priv fn fetch_signed(cfg: Config, work: str, key: str, dest: str, identity: Identity) needs { Machine } fails { Problem } {
     let body = read("$work/cache.meta")?
     if body.len != 256 || !valid_hash(body[0..64]) || !valid_hash(body[64..128]) ||
         !valid_hash(body[128..192]) || !valid_hash(body[192..256]) { fail problem("invalid cache metadata") }
@@ -191,12 +261,12 @@ priv fn fetch_signed(cfg: Config, work: str, key: str, dest: str, identity: Iden
     let blob = "$work/cache.tar.zst"
     ok(Sys.download(c("${cfg.cache_origin}/$key.tar.zst")?, c(blob)?, c("${cfg.root}/ca.pem")?, 100000000, 0, 0, 3))?
     if file_hash(blob)? != body[0..64] { fail problem("invalid cache blob") }
-    import_record("$work/record", dest, blob, identity, body[64..128], standalone)?
+    import_record("$work/record", dest, blob, identity, body[64..128])?
 }
 
-priv fn import_record(record: str, dest: str, blob: str, identity: Identity, expected: str, standalone: bool) needs { Machine } fails { Problem } {
+priv fn import_record(record: str, dest: str, blob: str, identity: Identity, expected: str) needs { Machine } fails { Problem } {
     unpack(blob, "$record/files", .Plain)?
-    let sum = materialize(record, parent(dest), identity.action.outputs, if standalone { leaf(dest) } else { "" })?
+    let sum = materialize(record, parent(dest), identity.action.outputs, leaf(dest))?
     if sum != expected { fail problem("cache verification failed: ${leaf(dest)}") }
     write("$record/identity.json", std.json.encode(identity))?
 }

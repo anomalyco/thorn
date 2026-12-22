@@ -74,8 +74,9 @@ priv fn collect(cfg: Config, apply: bool) -> Vec<str> needs { Machine } fails { 
         }
     }
 
-    // Only direct restores have been checked for external store references.
-    // All other records keep their full input closure, including build tools.
+    // New records list the runtime inputs they reference, so gc keeps only that
+    // closure and can drop their build-only tools. Older records keep every
+    // input unless they were verified standalone.
     let sources: Vec<str> = []
     let i: u64 = 0
     while i < live.len() {
@@ -86,8 +87,22 @@ priv fn collect(cfg: Config, apply: bool) -> Vec<str> needs { Machine } fails { 
         let record = edges(path)?
         for ar in record.action.archives { sources.push(ar.sha256.clone()) }
         if record.action.source.sha256 != "" { sources.push(record.action.source.sha256.clone()) }
-        if exists("$path/standalone") && read("$path/standalone")? == read("$path/digest")?.trim() { continue }
-        for dep in record.inputs {
+        let standalone = exists("$path/standalone") && read("$path/standalone")? == read("$path/digest")?.trim()
+        let referenced = read_references(path)?
+        if referenced is .None && standalone { continue }
+        let deps: Vec<Dependency> = []
+        if referenced is .Some { value } {
+            for id in value {
+                let found = false
+                for dep in record.inputs {
+                    if dep.id == id { deps.push(dep.clone()); found = true }
+                }
+                if !found { fail problem("invalid dependency for ${leaf(path)}") }
+            }
+        } else {
+            for dep in record.inputs { deps.push(dep.clone()) }
+        }
+        for dep in deps {
             if !record_id(dep.id) { fail problem("invalid dependency for ${leaf(path)}") }
             let input = "$store/${dep.id}"
             gc_dir(input)?

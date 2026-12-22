@@ -1,7 +1,7 @@
 namespace thorn;
 
 // The registry's digests are lookup hints, not proof. Reconstruct every build
-// key locally, including transitive inputs. Only the signed root is installed.
+// key locally, including transitive inputs.
 priv fn predicted(s: Step, prior: Vec<Built>, shell: str) -> Option<Identity> needs { Machine } fails { Problem } {
     let a = s.action
     if a.source.local != "" || a.source.git != "" { return .None }
@@ -57,42 +57,111 @@ priv fn local_launch(cfg: Config, p: Plan, mut built: Vec<Built>) -> bool needs 
     false
 }
 
+priv struct Candidate { identity: Identity, key: str, id: str, hint: str }
+
+priv fn candidate_index(plans: Vec<Option<Candidate>>, id: str) -> Option<u64> {
+    for i in 0..plans.len() {
+        if plans[i] is .Some { value } {
+            if value.id == id { return .Some { value: i } }
+        }
+    }
+    .None
+}
+
+// Make one cached step and its runtime closure present without touching its
+// build-only inputs. Fetched records stay unpublished until the whole root
+// succeeds so a missed runtime dependency can fall back to a normal build.
+priv fn cached_step(
+    cfg: Config, p: Plan, plans: Vec<Option<Candidate>>, i: u64,
+    mut state: Vec<u8>, mut sums: Vec<str>, mut fetched: Vec<bool>, mut order: Vec<u64>,
+) -> bool needs { Machine } fails { Problem } {
+    if state[i] == 2 { return true }
+    if state[i] == 1 { return false }
+    let c = plans[i].clone() ?? { return false }
+    let step = p.steps[i]
+    let dest = "${cfg.home}/store/${c.id}"
+    let record = ""
+    let sum = ""
+    if exists(dest) {
+        let got = try { verify(dest)? } catch { _ => "" }
+        if got == "" || got != c.hint { return false }
+        record = dest.clone()
+        sum = got
+    } else {
+        if cfg.options.offline || !cfg.options.cache { return false }
+        sum = fetch_global(cfg, dest, c.key.clone(), c.identity.clone())?
+        if sum == "" { return false }
+        record = "${cfg.tmp}/global-${c.key}/record"
+        fetched[i] = true
+    }
+    state[i] = 1
+    let refs = record_references(record, step.action.outputs.clone(), c.id.clone())?
+    for dep in refs {
+        let next = candidate_index(plans, dep) ?? { state[i] = 0; return false }
+        if !cached_step(cfg, p, plans, next, mut state, mut sums, mut fetched, mut order)? {
+            state[i] = 0
+            return false
+        }
+    }
+    state[i] = 2
+    sums[i] = sum.clone()
+    order.push(i)
+    true
+}
+
+priv fn restore_root(cfg: Config, p: Plan, plans: Vec<Option<Candidate>>, root: u64, mut built: Vec<Built>) -> bool needs { Machine } fails { Problem } {
+    let state: Vec<u8> = []
+    let sums: Vec<str> = []
+    let fetched: Vec<bool> = []
+    for i in 0..p.steps.len() {
+        state.push(if built[i].dest != "" { 2u8 } else { 0u8 })
+        sums.push(if built[i].dest != "" { built[i].digest.clone() } else { "" })
+        fetched.push(false)
+    }
+    let order: Vec<u64> = []
+    if !cached_step(cfg, p, plans, root, mut state, mut sums, mut fetched, mut order)? { return false }
+    for i in order {
+        let c = plans[i].clone() ?? { continue }
+        let step = p.steps[i]
+        let dest = "${cfg.home}/store/${c.id}"
+        if fetched[i] {
+            publish("${cfg.tmp}/global-${c.key}/record", dest)?
+            step_event(.Restored, step, c.key, 0, 0)
+        } else {
+            step_event(.Reuse, step, c.key, 0, 0)
+        }
+        built[i] = Built {
+            dest: "$dest/files", digest: sums[i].clone(), outputs: step.action.outputs.clone(),
+            reused: true, shareable: true,
+        }
+    }
+    true
+}
+
 priv fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) needs { Machine } fails { Problem } {
     let file = "${cfg.registry}/cache.json"
     if !std.os.linux() || cfg.full || cfg.options.github_repo != "" || !exists(file) { return }
     let hints = json(file) ?? { return }
     let shell = digest("${cfg.root}/bin")?
+    let plans: Vec<Option<Candidate>> = []
     let prior: Vec<Built> = []
     for i in 0..p.steps.len() {
         let s = p.steps[i]
         prior.push(built[i].clone())
-        if !modules[s.module].starts_with("${cfg.home}/recipes/") { continue }
-        let identity = predicted(s, prior, shell)? ?? { continue }
+        if !modules[s.module].starts_with("${cfg.home}/recipes/") { plans.push(.None); continue }
+        let identity = predicted(s, prior, shell)? ?? { plans.push(.None); continue }
         let key = sha(std.json.encode(identity))
         let name = s.action.name
         let id = "$key-$name"
         let sum = prop(hints, id)
-        if !valid_hash(sum) { continue }
-        let dest = "${cfg.home}/store/$id"
-        prior[i] = Built { dest: "$dest/files", digest: sum.clone(), outputs: s.action.outputs.clone(), reused: true, shareable: true }
-        if !p.roots.contains(i) || s.inputs.len() == 0 || s.action.archives.len() != 0 { continue }
-        if exists(dest) {
-            if (try { verify(dest)? } catch { _ => "" }) != sum { continue }
-            if !exists("$dest/standalone") {
-                let present = true
-                for dep in identity.inputs {
-                    if !exists("${cfg.home}/store/${dep.id}") { present = false }
-                }
-                if !present { continue }
-            }
-            step_event(.Reuse, s, key, 0, 0)
-        } else {
-            if cfg.options.offline || !cfg.options.cache { continue }
-            let restored = global_restore(cfg, dest, key, identity, true)?
-            if restored == "" { continue }
-            prior[i].digest = restored
-            step_event(.Restored, s, key, 0, 0)
-        }
-        built[i] = prior[i].clone()
+        if !valid_hash(sum) { plans.push(.None); continue }
+        prior[i] = Built { dest: "${cfg.home}/store/$id/files", digest: sum.clone(), outputs: s.action.outputs.clone(), reused: true, shareable: true }
+        plans.push(.Some { value: Candidate { identity: identity.clone(), key: key.clone(), id, hint: sum } })
+    }
+    for root in p.roots {
+        if root >= p.steps.len() || built[root].dest != "" { continue }
+        let step = p.steps[root]
+        if step.inputs.len() == 0 || step.action.archives.len() != 0 { continue }
+        let _ = restore_root(cfg, p, plans.clone(), root, mut built)?
     }
 }
