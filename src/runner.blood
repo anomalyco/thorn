@@ -126,6 +126,8 @@ priv fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: s
     }
     if !std.os.linux() {
         for i in 0..roots.len() { roots[i].at = "" }
+        // Apple clang fails when it can't stat its stdout or stderr, the build log.
+        roots.push(casket.read("log", "$work/build.log"))
     }
     casket.Action { roots, argv: args, cwd: casket.Value { root: "work" }, env, network: if a.network != "" { "host" } else { "off" } }
 }
@@ -157,6 +159,8 @@ priv fn sandbox(cfg: Config, action: casket.Action, base: str) needs { Machine }
             let _ = std.sys.ProcSys.sigmask(std.sys.SIG_SETMASK, mut prior, mut ignored)
         }
     }
+    // The helper appends to the log created here; see job().
+    if !std.os.linux() { write("$base/build.log", "")? }
     let outcome = try { casket.run(exe, action, "$base/result", cancel)? } catch {
         casket.Problem { message, .. } => fail problem(message),
         std.sys.IoError { kind, path } => fail problem("sandbox: $path: $kind"),
