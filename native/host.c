@@ -234,6 +234,7 @@ int thorn_download(const char *url, const char *dst, const char *ca, uint64_t li
     return get(url, dst, ca, NULL, "thorn/" THORN_VERSION, limit, (long)timeout, follow, attempts);
 }
 #include "archive.c"
+#include "rpath.c"
 #include "git.c"
 #include "scheduler.c"
 #include "upgrade.c"

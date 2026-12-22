@@ -152,8 +152,9 @@ function finish(entry, platform) {
       tools.push({ input: arg(tool.path()).input, sysroot: dep.spec.sysroot ?? false })
     }
     for (const tool of spec.tools ?? []) addTool(tool)
-    // A build step gets its requires as inputs and a merged read-only $deps prefix.
-    // Unpack and compose actions do not run a sandbox job and keep their old shape.
+    // A build step gets its requires as inputs, a merged read-only $deps prefix,
+    // and Linux store RPATH entries. Unpack and compose actions do not run a
+    // sandbox job and keep their old shape.
     const deps = []
     if (spec.script !== undefined || spec.run !== undefined) {
       const seenDeps = new Set()
@@ -168,6 +169,7 @@ function finish(entry, platform) {
       }
       for (const requirement of spec.requires ?? []) addRequirement(requirement)
     }
+    const libraries = platform.startsWith("linux") ? deps : []
     const env = entries(spec.env ?? {})
     const files = entries(spec.files ?? {})
     const argv = (spec.run ?? []).map(arg)
@@ -185,6 +187,7 @@ function finish(entry, platform) {
       archives: spec.archives ?? [], links: entries(spec.links ?? {}),
       name: spec.name, platform, runsOn: spec.runsOn ?? platform, outputs, source: material,
       script: spec.script ?? "", argv, tools, env, files, network: spec.network ? "host" : "",
+      ...(libraries.length ? { libraries } : {}),
       ...(deps.length ? { deps } : {}),
     } })
     seen.set(pkg, step)

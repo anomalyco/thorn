@@ -41,6 +41,8 @@ pub struct Action {
     tools: Vec<Tool>
     env: Vec<Binding>
     files: Vec<Binding>
+    /// One-based input indices of runtime library packages, for Linux RPATHs.
+    @std.Json(omit_empty: true) libraries: Vec<u64> = []
     /// "host" for a fetch step: it runs with network access. Empty otherwise.
     @std.Json(omit_empty: true) network: str = ""
     /// One-based input references merged into the read-only $deps prefix in requires order.
@@ -91,6 +93,10 @@ priv fn check(registry: bool, a: Action) fails { Problem } {
     }
     for tool in a.tools { if tool.input == 0 { fail problem("expected package tool") } }
     for dep in a.deps { if dep == 0 { fail problem("expected package dependency") } }
+    for i in 0..a.libraries.len() {
+        if a.libraries[i] == 0 { fail problem("invalid library input") }
+        for j in 0..i { if a.libraries[j] == a.libraries[i] { fail problem("duplicate library input") } }
+    }
     if count != 1 || a.outputs.len() == 0 { fail problem("${a.name}: expected one nonempty action and at least one output") }
     // Outputs and env entries become variables beside these.
     let reserved: Vec<str> = ["HOME", "TMPDIR", "LC_ALL", "TZ", "SOURCE_DATE_EPOCH", "PATH", "deps"]
