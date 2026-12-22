@@ -147,7 +147,7 @@ priv fn pin(cfg: Config, section: str, key: str) -> std.json.Value needs { std.s
 priv fn record(cfg: Config, section: str, key: str, value: std.json.Value) needs { std.sys.Fs } fails { Problem } {
     let lock = "${cfg.tmp}/next"
     let old = json(lock)?
-    write(lock, std.json.encode(set(old, section, set(field(old, section), key, value))))?
+    write_scratch(lock, std.json.encode(set(old, section, set(field(old, section), key, value))))?
 }
 
 /// Pins are scoped by the module that requested them: the project, a Git tree or a registry bundle.
@@ -162,7 +162,7 @@ priv fn module_scope(cfg: Config, path: str) -> str {
 priv fn updating(cfg: Config, address: str) -> bool needs { std.sys.Fs } fails { Problem } {
     if !(cfg.pins is .Update) { return false }
     if cfg.only != "" && cfg.only != address && cfg.only != address.split("@")[0] { return false }
-    write("${cfg.tmp}/updated", "")?
+    write_scratch("${cfg.tmp}/updated", "")?
     true
 }
 
@@ -172,6 +172,16 @@ priv fn read(path: str) -> str needs { std.sys.Fs } fails { Problem } {
 
 priv fn write(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
     try { std.sys.Fs.write(path, std.bytes.of_str(text))? } catch { _ => fail problem("cannot write $path") }
+}
+
+// Private scratch files under cfg.tmp are rebuilt after a crash, so they need
+// neither an atomic rename nor a full filesystem flush (which is slow on APFS).
+priv fn write_scratch(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Truncate)? } catch { _ => fail problem("cannot write $path") }
+    let failed = false
+    try { std.sys.Fs.write_all(fd, std.bytes.of_str(text))? } catch { _ => failed = true }
+    try { std.sys.Fs.close(move fd)? } catch { _ => () }
+    if failed { fail problem("cannot write $path") }
 }
 
 priv fn parent(path: str) -> str {

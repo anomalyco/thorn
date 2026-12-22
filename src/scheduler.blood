@@ -91,11 +91,11 @@ priv fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { 
                 provide { Spool } {
                     try {
                         let b = run_step(cfg, modules, p, built, i)?
-                        write("${cfg.tmp}/built-$i", std.json.encode(b))?
+                        write_scratch("${cfg.tmp}/built-$i", std.json.encode(b))?
                         casket.Native.end(0)
                     } catch {
                         err => {
-                            try { write("${cfg.tmp}/failed-$i", std.json.encode(err))? } catch { _ => casket.Native.end(1) }
+                            try { write_scratch("${cfg.tmp}/failed-$i", std.json.encode(err))? } catch { _ => casket.Native.end(1) }
                             casket.Native.end(0)
                         },
                     }

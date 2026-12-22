@@ -165,7 +165,7 @@ priv fn global_restore(cfg: Config, dest: str, key: str, identity: Identity, sta
             },
         }
         if !valid {
-            write("$work/miss", "")?
+            write_scratch("$work/miss", "")?
             return ""
         }
     }

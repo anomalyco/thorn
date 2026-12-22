@@ -2,7 +2,7 @@ namespace thorn;
 
 // The registry's digests are lookup hints, not proof. Reconstruct every build
 // key locally, including transitive inputs. Only the signed root is installed.
-priv fn predicted(s: Step, prior: Vec<Built>, shell: str) -> Option<Identity> {
+priv fn predicted(s: Step, prior: Vec<Built>, shell: str) -> Option<Identity> needs { Machine } fails { Problem } {
     let a = s.action
     if a.source.local != "" || a.source.git != "" { return .None }
     let inputs: Vec<Dependency> = []
@@ -14,21 +14,23 @@ priv fn predicted(s: Step, prior: Vec<Built>, shell: str) -> Option<Identity> {
     .Some { value: Identity {
         policy: policy(), action: a.clone(), inputs, source: "",
         shell: if a.script == "" { "" } else { shell.clone() },
+        toolchain: toolchain(a)?,
     } }
 }
 
 // For a warm launch only, reconstruct the root key from local input receipts.
 // Linux materialization creates a portable tree whenever it sees a store
-// reference. Without one, only the root's bytes are needed at runtime.
+// reference; Darwin builds must be checked for one. Without one, only the
+// root's bytes are needed at runtime.
 priv fn local_launch(cfg: Config, p: Plan, mut built: Vec<Built>) -> bool needs { Machine } fails { Problem } {
-    if !std.os.linux() || p.roots.len() != 1 { return false }
+    if p.roots.len() != 1 { return false }
     let root = p.roots[0]
     if root >= p.steps.len() || p.steps[root].inputs.len() == 0 { return false }
     let shell = digest("${cfg.root}/bin")?
     let prior: Vec<Built> = []
     for i in 0..p.steps.len() {
         let step = p.steps[i]
-        let identity = predicted(step, prior, shell) ?? { return false }
+        let identity = predicted(step, prior, shell)? ?? { return false }
         let key = sha(std.json.encode(identity))
         let dest = "${cfg.home}/store/$key-${step.action.name}"
         let sum = read("$dest/digest") ?? { return false }
@@ -40,6 +42,12 @@ priv fn local_launch(cfg: Config, p: Plan, mut built: Vec<Built>) -> bool needs 
         if i == root {
             if exists("$dest/portable") || exists("$dest/runtime") { return false }
             item.digest = try { verify(dest)? } catch { _ => return false }
+            if !std.os.linux() {
+                // Darwin outputs can name store packages directly; verify dependencies by falling back.
+                for slot in step.action.outputs {
+                    if host_reference(canonical(dest), slot, "${cfg.home}/store/")? != "" { return false }
+                }
+            }
             built[i] = item
             step_event(.Reuse, step, key, 0, 0)
             return true
@@ -59,7 +67,7 @@ priv fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Bui
         let s = p.steps[i]
         prior.push(built[i].clone())
         if !modules[s.module].starts_with("${cfg.home}/recipes/") { continue }
-        let identity = predicted(s, prior, shell) ?? { continue }
+        let identity = predicted(s, prior, shell)? ?? { continue }
         let key = sha(std.json.encode(identity))
         let name = s.action.name
         let id = "$key-$name"
