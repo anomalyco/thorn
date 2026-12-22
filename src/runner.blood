@@ -173,8 +173,11 @@ priv fn job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, src: s
             paths.push("/bin")
         } else {
             let bin = "${cfg.root}/bin"
+            let bin_real = absolute(bin)?
             for name in names(bin)? {
-                roots.push(mount("system_$name", absolute("$bin/$name")?, ""))
+                let target = absolute("$bin/$name")?
+                if target == bin_real || target.starts_with("$bin_real/") { continue }
+                roots.push(mount("system_$name", target, ""))
             }
             // Recipe tools win over the CLT, and both over the runtime's OS tools.
             roots.push(casket.read("clt", clt()))
