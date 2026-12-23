@@ -118,8 +118,10 @@ if [[ ${1:-} == --library ]]; then
   sdk=$(cd "$2" && pwd)
   mkdir -p "$sdk/.cache/link" "$sdk/lib"
   cp -R src pkg psychoscript "$sdk/"
-  # Regex's batch hints are relative to its original workspace root.
-  sed '/^    batches: \[/,/^    \]/d' pkg/regex/package.blood > "$sdk/pkg/regex/package.blood"
+  # Staged package batch hints are relative to their original workspace root.
+  for pkgfile in pkg/*/package.blood; do
+    sed '/^    batches: \[/,/^    \]/d' "$pkgfile" > "$sdk/$pkgfile"
+  done
   cp .cache/assets.o "$sdk/.cache/"
   cp "$host_obj" "$sdk/.cache/host.o"
   cp scripts/{link,build-app} "$sdk/"
