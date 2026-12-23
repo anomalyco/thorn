@@ -30,7 +30,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -addext subjectAltName=IP:127.0.0.1 -keyout server.key -out server.crt 2>/dev/null
 openssl genpkey -algorithm ed25519 -out signer.key
 python3 - <<'PY'
-import hashlib, http.server, json, os, re, shutil, ssl, subprocess, threading
+import hashlib, http.server, json, re, shutil, ssl, subprocess, threading
 from pathlib import Path
 
 requests = []
@@ -160,6 +160,6 @@ files[binary["url"]] = payload
 run("upgraded to 9.0.0", "upgrade", ok=True)
 assert exe.read_bytes() == payload and Path("alias").is_symlink()
 assert json.loads((root/"release.json").read_text()) == dict(channel="stable", sequence=7, version="9.0.0")
-assert {agent for _, agent in requests} == {"thorn/stable/" + (os.environ.get("THORN_VERSION") or Path("VERSION").read_text().strip())}
+assert {agent for _, agent in requests} == {"thorn/stable/" + Path("VERSION").read_text().strip()}
 print("thorn upgrade: ok")
 PY
