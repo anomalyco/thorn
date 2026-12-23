@@ -291,7 +291,7 @@ jobs:
 
   sign:
     needs: [linux, check]
-    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref == 'refs/heads/dev' && github.repository == 'anomalyco/thorn'
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && github.ref == 'refs/heads/dev' && github.repository == 'anomalyco/thorn'
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -355,7 +355,7 @@ jobs:
 
   publish:
     needs: [linux, sign]
-    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref == 'refs/heads/dev' && needs.sign.result == 'success'
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && github.ref == 'refs/heads/dev' && github.repository == 'anomalyco/thorn' && needs.sign.result == 'success'
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
