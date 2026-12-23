@@ -1,67 +1,628 @@
 name: Release
 on:
-  pull_request:
   push:
     branches: [dev]
+  pull_request:
   workflow_dispatch:
     inputs:
-      version:
-        description: Existing GitHub release version without v
+      channel:
+        description: Release channel
+        type: choice
+        options: [dev, stable]
         required: true
-        type: string
-      sha256:
-        description: SHA-256 of the locally built npm tarball
+        default: dev
+      bump:
+        description: Stable version bump
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      dry_run:
+        description: Build, test and package without signing or publishing
+        type: boolean
         required: true
-        type: string
+        default: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: thorn-${{ github.event_name == 'workflow_dispatch' && 'release' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CHANNEL: ${{ inputs.channel || 'dev' }}
+  THORN_BOOTSTRAP_VERSION: "0.3.11"
+  THORN_BOOTSTRAP_SHA256: "67148705493e2055ff7b361d729d6f5e7cf98fca8efc8734ee15465ff8e4691c"
+
 jobs:
-  check:
-    runs-on: ubuntu-24.04
+  linux:
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      registry_rev: ${{ steps.registry.outputs.rev }}
+      linux: ${{ steps.hash.outputs.linux }}
+      mac_ir: ${{ steps.hash.outputs.mac_ir }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          path: thorn
+          fetch-depth: 0
           persist-credentials: false
-      - name: Check maintainer scripts and recipe syntax
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: anomalyco/thorn-packages
+          ref: dev
+          fetch-depth: 1
+          path: thorn-packages
+          persist-credentials: false
+
+      - id: plan
+        working-directory: thorn
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: bash .github/release/plan.sh
+
+      - id: registry
+        working-directory: thorn-packages
+        run: echo "rev=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Install host build dependencies
         run: |
-          for file in build.sh scripts/{link,build-app,native,release,install.sh,macos,blood,blood-version} cache/build cache/demand/deploy tests/*.sh smoke.sh; do bash -n "$file"; done
-          for file in project.js examples/*.js examples/*/*.js; do node --input-type=module --check < "$file"; done
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            clang lld cmake ninja-build libarchive-tools binutils
+          # Ubuntu 24.04 restricts unprivileged user namespaces via AppArmor;
+          # Casket's Linux sandbox requires them.
+          [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Check maintainer scripts and recipe syntax
+        working-directory: thorn
+        run: |
+          set -euo pipefail
+          for file in build.sh scripts/{link,build-app,native,release,install.sh,macos,blood,blood-version} .github/release/*.sh cache/build cache/demand/deploy tests/*.sh smoke.sh; do
+            bash -n "$file"
+          done
+          for file in project.js examples/*.js examples/*/*.js; do
+            node --input-type=module --check < "$file"
+          done
           node --check src/prelude.js
+          node --check cache/demand/catalog.mjs
           node --test tests/global-cache.mjs tests/demand.mjs
           jq -e '.packages["root:git"].bundle and .packages["root:node@22"].version' examples/thorn.lock
           scripts/blood-version
-  npm:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.repository == 'anomalyco/thorn'
-    needs: check
-    runs-on: ubuntu-24.04
-    environment: release
-    permissions:
-      contents: read
-      id-token: write
+
+      - name: Install pinned bootstrap Thorn
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL "https://github.com/anomalyco/thorn/releases/download/v${THORN_BOOTSTRAP_VERSION}/thorn-linux-x64" \
+            -o "$RUNNER_TEMP/bin/thorn"
+          echo "${THORN_BOOTSTRAP_SHA256}  $RUNNER_TEMP/bin/thorn" | sha256sum -c -
+          chmod 755 "$RUNNER_TEMP/bin/thorn"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/thorn" --version
+
+      - name: Build and test Thorn (Blood managed by Thorn)
+        working-directory: thorn
+        env:
+          THORN_VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          ./build.sh
+          source scripts/blood
+          "$blood" check
+          ./bin/thorn --version
+          cat bin/thorn.build
+          tests/all.sh
+          ./build.sh --emit-macos-ir .cache/mac-ir
+          ./build.sh --emit-windows-ir .cache/win-ir
+          tar -C .cache -czf .cache/mac-ir.tar.gz mac-ir
+
+      - id: hash
+        working-directory: thorn
+        run: |
+          set -euo pipefail
+          echo "linux=$(sha256sum bin/thorn | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "mac_ir=$(sha256sum .cache/mac-ir.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux
+          path: |
+            thorn/bin/thorn
+            thorn/bin/thorn.build
+          retention-days: 1
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mac-ir
+          path: thorn/.cache/mac-ir.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  macos:
+    needs: linux
+    runs-on: blacksmith-6vcpu-macos-26
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: thorn
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: anomalyco/thorn-packages
+          ref: ${{ needs.linux.outputs.registry_rev }}
+          fetch-depth: 1
+          path: thorn-packages
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: mac-ir
+          path: thorn/.cache
+
+      - name: Verify macOS IR artifact
+        working-directory: thorn
+        env:
+          DIGEST: ${{ needs.linux.outputs.mac_ir }}
+        run: |
+          set -euo pipefail
+          echo "$DIGEST  .cache/mac-ir.tar.gz" | shasum -a 256 -c -
+          tar -C .cache -xzf .cache/mac-ir.tar.gz
+
+      - name: Install Homebrew dependencies
+        run: |
+          set -euo pipefail
+          brew install cmake openssl@3 xz zstd
+          brew list --versions openssl@3 xz zstd
+
+      - name: Link and test Thorn on macOS
+        working-directory: thorn
+        env:
+          THORN_VERSION: ${{ needs.linux.outputs.version }}
+          THORN_ALLOW_BREW_DRIFT: "1"
+        run: |
+          set -euo pipefail
+          THORN_MACOS_IR="$PWD/.cache/mac-ir" ./build.sh
+          ./bin/thorn --version
+          cat bin/thorn.build
+          sw_vers
+          if [[ $(sw_vers -productVersion | cut -d. -f1) -ge 26 ]]; then
+            tests/macos.sh
+            tests/profile.sh
+          fi
+
+      - id: hash
+        working-directory: thorn
+        run: echo "digest=$(shasum -a 256 bin/thorn | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos
+          path: |
+            thorn/bin/thorn
+            thorn/bin/thorn.build
+          retention-days: 1
+          if-no-files-found: error
+
+  package:
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: thorn
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: anomalyco/thorn-packages
+          ref: ${{ needs.linux.outputs.registry_rev }}
+          fetch-depth: 1
+          path: thorn-packages
+          persist-credentials: false
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.24.0
           package-manager-cache: false
-      - name: Verify prebuilt package
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux
+          path: thorn/staging/linux
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: macos
+          path: thorn/staging/macos
+
+      - id: hash
+        working-directory: thorn
         env:
-          VERSION: ${{ inputs.version }}
-          DIGEST: ${{ inputs.sha256 }}
-          GH_TOKEN: ${{ github.token }}
+          LINUX: ${{ needs.linux.outputs.linux }}
+          MAC: ${{ needs.macos.outputs.digest }}
+          VERSION: ${{ needs.linux.outputs.version }}
         run: |
           set -euo pipefail
-          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $DIGEST =~ ^[a-f0-9]{64}$ ]]
-          file="anomaly-thorn-$VERSION.tgz"
-          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "$file"
-          echo "$DIGEST  $file" | sha256sum -c -
-          tar xOf "$file" package/package.json | jq -e --arg v "$VERSION" '.name=="@anomaly/thorn" and .version==$v'
-      # The tarball is built locally with a private compiler, not in this job, so a
-      # provenance attestation would misstate where it came from. Trusted publishing
-      # otherwise adds one by default.
-      - name: Publish
+          mv staging/linux/thorn staging/thorn-linux-x64
+          mv staging/linux/thorn.build staging/thorn-linux-x64.build
+          mv staging/macos/thorn staging/thorn-macos-arm64
+          mv staging/macos/thorn.build staging/thorn-macos-arm64.build
+          chmod 755 staging/thorn-linux-x64 staging/thorn-macos-arm64
+          echo "$LINUX  staging/thorn-linux-x64" | sha256sum -c -
+          echo "$MAC  staging/thorn-macos-arm64" | sha256sum -c -
+          [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bash .github/release/package.sh
+          echo "digest=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: packages
+          path: thorn/dist
+          include-hidden-files: true
+          retention-days: 1
+          if-no-files-found: error
+
+  check:
+    needs: [linux, macos, package]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ needs.package.outputs.digest }}
+    steps:
+      - name: Require all build and packaging checks
         env:
-          VERSION: ${{ inputs.version }}
-          NPM_CONFIG_PROVENANCE: "false"
-        run: npm publish "./anomaly-thorn-$VERSION.tgz" --access public --ignore-scripts
+          LINUX: ${{ needs.linux.result }}
+          MACOS: ${{ needs.macos.result }}
+          PACKAGE: ${{ needs.package.result }}
+        run: '[[ "$LINUX:$MACOS:$PACKAGE" == success:success:success ]]'
+
+  sign:
+    needs: [linux, check]
+    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref == 'refs/heads/dev' && github.repository == 'anomalyco/thorn'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: /.github/release/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: packages
+          path: dist
+
+      - name: Verify package handoff
+        working-directory: dist
+        env:
+          DIGEST: ${{ needs.check.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  SHA256SUMS" | sha256sum -c -
+          sha256sum --strict -c SHA256SUMS
+
+      - id: aws
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd
+        with:
+          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::604439173067:role/github/thorn-release
+          role-duration-seconds: 900
+          output-env-credentials: false
+          output-credentials: true
+
+      - id: hash
+        name: Sign binaries with Ed25519 release key
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
+          VERSION: ${{ needs.linux.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash .github/release/with-secrets.sh THORN_RELEASE_KEY=thorn/release/SIGNING_KEY \
+            -- bash .github/release/sign.sh
+          echo "digest=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed-packages
+          path: dist
+          include-hidden-files: true
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [linux, sign]
+    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref == 'refs/heads/dev' && needs.sign.result == 'success'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.linux.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: /.github/release/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed-packages
+          path: dist
+
+      - name: Verify signed handoff
+        working-directory: dist
+        env:
+          DIGEST: ${{ needs.sign.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  SHA256SUMS" | sha256sum -c -
+          sha256sum --strict -c SHA256SUMS
+
+      - run: bash .github/release/publish.sh publish
+
+  npm:
+    needs: [linux, sign, publish]
+    if: inputs.channel == 'stable' && needs.publish.result == 'success'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.linux.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: /.github/release/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed-packages
+          path: dist
+
+      - name: Verify signed handoff
+        working-directory: dist
+        env:
+          DIGEST: ${{ needs.sign.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  SHA256SUMS" | sha256sum -c -
+          sha256sum --strict -c SHA256SUMS
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+
+      - run: bash .github/release/npm.sh --provenance=${{ github.event.repository.visibility == 'public' }}
+      - run: bash .github/release/publish.sh npm 'npm install -g @anomaly/thorn'
+
+  homebrew-stage:
+    needs: [linux, sign, publish]
+    if: inputs.channel == 'stable' && needs.publish.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed-packages
+          path: dist
+
+      - id: hash
+        name: Verify Homebrew formula without secrets
+        working-directory: dist
+        env:
+          DIGEST: ${{ needs.sign.outputs.digest }}
+          VERSION: ${{ needs.linux.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  SHA256SUMS" | sha256sum -c -
+          sha256sum --strict -c SHA256SUMS
+          ruby -c thorn.rb
+          grep -q "^  version \"$VERSION\"$" thorn.rb
+          echo "digest=$(sha256sum thorn.rb | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: homebrew-formula
+          path: dist/thorn.rb
+          retention-days: 1
+          if-no-files-found: error
+
+  homebrew:
+    needs: [linux, homebrew-stage, github]
+    if: inputs.channel == 'stable' && needs.homebrew-stage.result == 'success' && needs.github.result == 'success'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.linux.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: /.github/release/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: homebrew-formula
+          path: dist
+
+      - name: Verify staged formula
+        working-directory: dist
+        env:
+          DIGEST: ${{ needs.homebrew-stage.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  thorn.rb" | sha256sum -c -
+
+      - id: aws
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd
+        with:
+          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::604439173067:role/github/thorn-release
+          role-duration-seconds: 900
+          output-env-credentials: false
+          output-credentials: true
+
+      - name: Push formula to anomalyco/homebrew-tap
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
+        run: |
+          set -euo pipefail
+          bash .github/release/with-secrets.sh HOMEBREW_TAP_DEPLOY_KEY=shared/HOMEBREW_TAP_DEPLOY_KEY \
+            -- bash .github/release/push-homebrew.sh dist/thorn.rb "$VERSION"
+
+  record-brew:
+    needs: [linux, homebrew]
+    if: inputs.channel == 'stable' && needs.homebrew.result == 'success'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.linux.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: /.github/release/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - run: bash .github/release/publish.sh brew 'brew install anomalyco/tap/thorn'
+
+  aur:
+    needs: [linux, sign, github]
+    if: inputs.channel == 'stable' && needs.github.result == 'success'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.linux.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: /.github/release/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed-packages
+          path: dist
+
+      - name: Verify signed handoff
+        working-directory: dist
+        env:
+          DIGEST: ${{ needs.sign.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  SHA256SUMS" | sha256sum -c -
+          sha256sum --strict -c SHA256SUMS
+
+      - id: aws
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd
+        with:
+          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::604439173067:role/github/thorn-release
+          role-duration-seconds: 900
+          output-env-credentials: false
+          output-credentials: true
+
+      - name: Push to AUR and record distribution
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
+        run: |
+          set -euo pipefail
+          bash .github/release/with-secrets.sh AUR_SSH_PRIVATE_KEY=shared/AUR_SSH_KEY \
+            -- bash .github/release/push-aur.sh dist
+      - run: bash .github/release/publish.sh aur 'yay -S thorn-bin'
+
+  github:
+    needs: [linux, sign, publish, npm]
+    if: inputs.channel == 'stable' && needs.publish.result == 'success' && needs.npm.result == 'success'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed-packages
+          path: dist
+
+      - name: Verify signed handoff
+        working-directory: dist
+        env:
+          DIGEST: ${{ needs.sign.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  SHA256SUMS" | sha256sum -c -
+          sha256sum --strict -c SHA256SUMS
+
+      - name: Create tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.linux.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release create "v$VERSION" dist/* -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Thorn $VERSION" --generate-notes
