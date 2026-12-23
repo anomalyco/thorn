@@ -40,14 +40,47 @@ priv fn patch_tree(base: str, value: str) needs { Machine } fails { Problem } {
 }
 
 // Wire every ELF executable and shared library in the step's outputs to the
-// canonical store lib directories of its declared requires inputs.
+// canonical store lib directories of its declared requires inputs. Without
+// store directories the empty value still lets the native patch strip foreign
+// host RPATH entries; files that need no change are left untouched.
 priv fn wire_libraries(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
-    if !std.os.linux() || a.libraries.len() == 0 { return }
+    if !std.os.linux() { return }
     let dirs = library_dirs(a, refs)?
-    if dirs.len() == 0 { return }
-    for origin in ["$$ORIGIN", "$$ORIGIN/../lib", "$$ORIGIN/../lib/x86_64-linux-gnu", "$$ORIGIN/../lib64"] {
-        if !dirs.contains(origin.clone()) { dirs.push(origin.clone()) }
+    if dirs.len() > 0 {
+        for origin in ["$$ORIGIN", "$$ORIGIN/../lib", "$$ORIGIN/../lib/x86_64-linux-gnu", "$$ORIGIN/../lib64"] {
+            if !dirs.contains(origin.clone()) { dirs.push(origin.clone()) }
+        }
     }
     let value = std.text.join(dirs, ":")
     for slot in a.outputs { patch_tree("$result/$slot", value.clone())? }
+}
+
+// Real host paths of non-c_runtime required library packages, for the audit.
+priv fn audit_dirs(a: Action, refs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+    let dirs: Vec<str> = []
+    if !std.os.linux() { return dirs }
+    for index in a.libraries {
+        if index == 0 || index > refs.len() { fail problem("invalid library input") }
+        let ref = refs[index - 1].clone()
+        if c_runtime(ref) { continue }
+        for sub in ["lib/x86_64-linux-gnu", "lib", "lib64"] {
+            let path = "$ref/$sub"
+            if !dir(path) { continue }
+            if !dirs.contains(path) { dirs.push(path) }
+        }
+    }
+    dirs
+}
+
+// Refuse outputs that link host userland libraries or non-system system libs.
+priv fn audit_libraries(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
+    if !std.os.linux() && !std.os.macos() { return }
+    let search = std.text.join(audit_dirs(a, refs)?, ":")
+    let host = std.text.join(a.hostLibs, ":")
+    for slot in a.outputs {
+        let path = "$result/$slot"
+        if !dir(path) { continue }
+        let rc = Sys.audit_libs(c(path)?, c(result)?, c(search)?, c(host)?)
+        if rc < 0 { fail problem(Sys.error() ?? "cannot audit library dependencies: $path") }
+    }
 }

@@ -5,6 +5,7 @@ export default thorn.build({
   name: "hello-linked",
   source: "./app",
   tools: [cc],
+  requires: [greeting],
   env: {
     HEADERS: greeting.dev.path("include"),
     LIBS: greeting.path("lib"),
