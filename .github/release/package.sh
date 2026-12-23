@@ -72,7 +72,7 @@ pkgver=${v//-/.}
 
 cat > "$dest/PKGBUILD" <<PKG
 # Maintainer: Anomaly <releases@anoma.ly>
-pkgname=thorn-bin
+pkgname=thorn-cli-bin
 pkgver=$pkgver
 pkgrel=1
 pkgdesc='Package manager and build system with JavaScript recipes'
@@ -87,11 +87,11 @@ sha256sums=('$sha')
 
 package() {
     install -Dm755 "$name/thorn" "\$pkgdir/usr/bin/thorn"
-    install -Dm644 "$name/THIRD_PARTY.md" "\$pkgdir/usr/share/licenses/thorn-bin/THIRD_PARTY.md"
+    install -Dm644 "$name/THIRD_PARTY.md" "\$pkgdir/usr/share/licenses/thorn-cli-bin/THIRD_PARTY.md"
 }
 PKG
-cat > "$dest/thorn-bin.SRCINFO" <<SRCINFO
-pkgbase = thorn-bin
+cat > "$dest/thorn-cli-bin.SRCINFO" <<SRCINFO
+pkgbase = thorn-cli-bin
 	pkgdesc = Package manager and build system with JavaScript recipes
 	pkgver = $pkgver
 	pkgrel = 1
@@ -105,7 +105,7 @@ pkgbase = thorn-bin
 	source = $url
 	sha256sums = $sha
 
-pkgname = thorn-bin
+pkgname = thorn-cli-bin
 SRCINFO
 
 mac=thorn-$v-macos-arm64

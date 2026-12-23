@@ -591,7 +591,7 @@ jobs:
           set -euo pipefail
           bash .github/release/with-secrets.sh AUR_SSH_PRIVATE_KEY=shared/AUR_SSH_KEY \
             -- bash .github/release/push-aur.sh dist
-      - run: bash .github/release/publish.sh aur 'yay -S thorn-bin'
+      - run: bash .github/release/publish.sh aur 'yay -S thorn-cli-bin'
 
   github:
     needs: [linux, sign, publish, npm]
