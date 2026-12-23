@@ -62,6 +62,7 @@ let child = env.run(["hello"])?
   snapshot works before the first refresh. `mirrors`, `github_repo`, `offline`
   and `cache` are explicit options. Only the CLI interprets `THORN_*`.
 - `thorn.open` is the only way to make an `Engine`; it checks every option.
+- Each build step's outputs are audited before the record is sealed or cached. Linux ELF outputs may link only the standard C runtime ABI, libraries from the step's `requires` outputs, or the hardware, display and audio driver SONAMEs in the recipe's `hostLibs`; macOS outputs may link only Apple system libraries and files inside their own output. An offending build fails with a `BuildFailed` problem.
 - `Target` accepts package names or a recipe path. `platform` is empty for
   `thorn.host_platform()` or one of `thorn.platforms()`; `environment` only
   accepts the host platform. `directory` defaults to the current directory; it selects the lockfile location for named requests

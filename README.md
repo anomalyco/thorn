@@ -248,6 +248,7 @@ export default thorn.build({
   name: "hello",
   source: "./app",
   tools: [gcc],
+  requires: [greeting],
   env: {
     HEADERS: greeting.dev.path("include"),
     LIBS: greeting.path("lib"),
@@ -380,6 +381,8 @@ cc -I"$deps/include" -L"$deps/lib" -o app app.c
 
 Thorn never injects compiler or package-discovery variables. Scripts opt in from `$deps`; set `CPPFLAGS`, `LDFLAGS`, `PKG_CONFIG_PATH` or `CMAKE_PREFIX_PATH` in the recipe when a build needs them. `deps` is reserved and `$deps` is set only when the step has `requires`.
 
+Every build step is audited before its output can be sealed or cached. On Linux, ELF executables and shared libraries must use Thorn's dynamic loader, require glibc 2.36 or older, and link only the standard C runtime libraries, libraries present in the step's `requires` outputs, or host hardware, display and audio driver SONAMEs listed in `hostLibs` (for example `libvulkan.so.1`, `libGL.so.1`, `libX11.so.6`, `libasound.so.2` or `libpulse.so.0`). `hostLibs` rejects anything outside that fixed driver allowlist; package every other dependency in Thorn and add it to `requires`. On macOS, Mach-O outputs may only link Apple system libraries and frameworks, or dylibs resolved inside the package output; host package manager install names such as `/usr/local/lib`, `/opt/homebrew/lib` and `/opt/local/lib` are rejected.
+
 Script steps also get a POSIX `stage_install` helper:
 
 ```sh
@@ -458,6 +461,6 @@ tests/all.sh            # offline tests
 tests/all.sh --network  # also download packages and use the production cache
 ```
 
-Offline on Linux: `tests/cli.sh`, `catalog.sh`, `discover.sh`, `registry.sh`, `releases.sh`, `private.sh`, `profile.sh`, `sysroot.sh`, `deps.sh`, `stage-install.sh`, `relocation.sh`, `scheduler.sh`, `cores.sh`, `gc.sh`, `rpath.sh`, `launch.sh`, `lock.sh`, `fetch.sh` (network steps against a loopback server, lock and machine pins), `import-version.sh`, `imports.sh`, `archive.sh`, `library.sh` (also builds the [embedding example](LIBRARY.md)), `upgrade.sh` and `cache-trust.sh` (both relink an isolated copy against a loopback HTTPS origin and disposable keys), and `node --test tests/global-cache.mjs tests/demand.mjs` for the cache Workers. Networked: `./smoke.sh`, `tests/portable.sh`, `bun.sh` and `go.sh` (fetch steps against the npm registry and the Go module proxy), `acceptance.sh` (fast cross-compilation and package checks) and `global-cache.sh`, which needs live production records and skips when they haven't been published for the current build keys. `tests/slow-acceptance.sh` is an opt-in full source-build acceptance test that runs `environment.sh`, the Node source builds and source-built Go cross-compilation; `tests/all.sh --network` does not run it. On macOS, `tests/all.sh` runs `macos.sh`, `profile.sh`, `deps.sh` and `stage-install.sh`, plus `macos-tools.sh` with `--network`. Tests ignore inherited `THORN_*` settings ([tests/lib.sh](tests/lib.sh)); a platform-specific test exits 77 when skipped.
+Offline on Linux: `tests/cli.sh`, `catalog.sh`, `discover.sh`, `registry.sh`, `releases.sh`, `private.sh`, `profile.sh`, `sysroot.sh`, `deps.sh`, `stage-install.sh`, `relocation.sh`, `scheduler.sh`, `cores.sh`, `gc.sh`, `rpath.sh`, `audit-libs.sh`, `launch.sh`, `lock.sh`, `fetch.sh` (network steps against a loopback server, lock and machine pins), `import-version.sh`, `imports.sh`, `archive.sh`, `library.sh` (also builds the [embedding example](LIBRARY.md)), `upgrade.sh` and `cache-trust.sh` (both relink an isolated copy against a loopback HTTPS origin and disposable keys), and `node --test tests/global-cache.mjs tests/demand.mjs` for the cache Workers. Networked: `./smoke.sh`, `tests/portable.sh`, `bun.sh` and `go.sh` (fetch steps against the npm registry and the Go module proxy), `acceptance.sh` (fast cross-compilation and package checks) and `global-cache.sh`, which needs live production records and skips when they haven't been published for the current build keys. `tests/slow-acceptance.sh` is an opt-in full source-build acceptance test that runs `environment.sh`, the Node source builds and source-built Go cross-compilation; `tests/all.sh --network` does not run it. On macOS, `tests/all.sh` runs `macos.sh`, `profile.sh`, `deps.sh`, `stage-install.sh` and `audit-libs.sh`, plus `macos-tools.sh` with `--network`. Tests ignore inherited `THORN_*` settings ([tests/lib.sh](tests/lib.sh)); a platform-specific test exits 77 when skipped.
 
 The [five-tool environment](examples/project.js) exercises Git, Python, Node, PostgreSQL and ripgrep, and `tests/slow-acceptance.sh` verifies it. The routine tests cover scoped overrides, Git locking, using a cached build offline, real shared libraries and cross-compilation. See [Releasing](RELEASING.md) for the local build and publication process.
