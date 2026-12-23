@@ -92,6 +92,7 @@ let child = env.run(["hello"])?
 | `plan(target)`, `plan.why(name)` | Typed steps and roots, paths to a dependency; fetches the plan's Git sources into the store |
 | `build(target)` | All named outputs, one primary output per root, built and reused counts |
 | `environment(target)` | Build and ordered executable directories, including runtime tools |
+| `launch(target, command)` | Prepare a run command for a host to spawn or replace itself with; named registry requests reuse a revision-keyed warm launch cache |
 | `env.default_command(package)` | The command named like the package, or its only command |
 | `install(names)`, `sync(target)`, `uninstall(names)` | Profile changes with previous and current selections |
 | `list()` | Installed names, versions and output paths |
@@ -105,7 +106,10 @@ let child = env.run(["hello"])?
 `Environment.run(args)` returns captured `std.sys.Output` including the
 child's exit status, with only the prepared `PATH` in its environment.
 Use `Environment.command(args)` to customize a `std.sys.Command` instead.
-Interactive shell and process replacement are CLI decisions.
+`Launch` carries the build result, directories and resolved command name for
+hosts that spawn or replace themselves; pass an empty command to select the
+default command of the first package. Interactive shell and process replacement
+are CLI decisions.
 
 A `thorn.Problem` contains a message, a `kind` (`Usage`, `NotFound`,
 `NotInstalled`, `Offline`, `Unlocked`, `BuildFailed`, `Cancelled`,

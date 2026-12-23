@@ -1,0 +1,194 @@
+namespace thorn;
+
+/// A prepared launch command. Warm named package runs return from the launch
+/// cache without resolving the recipe.
+pub struct Launch {
+    build: Build
+    directories: Vec<str>
+    command: str
+}
+
+@derive(std.Json)
+priv struct LaunchCache {
+    version: u64
+    command: str
+    executable: str
+    stamp: str
+    directories: Vec<str>
+    records: Vec<str>
+    build: Build
+}
+
+/// Identify the selected registry snapshot by revision, without digesting
+/// the whole tree on every warm launch.
+priv fn launch_registry(home: str, root: str, opts: Options) -> Option<str> needs { Machine } {
+    if opts.registry != "" {
+        let reg = opts.registry
+        if !exists("$reg/.revision") { return .None }
+        let rev = try { read("$reg/.revision")?.trim() } catch { _ => return .None }
+        if !commit_id(rev) { return .None }
+        return .Some { value: "local:$reg:$rev" }
+    }
+    let base = "$home/registry"
+    let embedded = "$root/registry"
+    if !exists(base) {
+        if !exists("$embedded/.revision") { return .None }
+        let rev = try { read("$embedded/.revision")?.trim() } catch { _ => return .None }
+        if !commit_id(rev) { return .None }
+        return .Some { value: "embedded:$rev" }
+    }
+    let tree = "$base/tree"
+    let embedded_rev = if exists("$embedded/.revision") {
+        try { read("$embedded/.revision")?.trim() } catch { _ => "" }
+    } else { "" }
+    let embedded_time = try { revision_time("$embedded/.revision-time")? } catch { _ => 0 }
+    let stored_rev = if exists("$tree/.revision") {
+        try { read("$tree/.revision")?.trim() } catch { _ => "" }
+    } else { "" }
+    if commit_id(embedded_rev) && embedded_rev != stored_rev && embedded_time > 0 {
+        let recorded = try { revision_time("$tree/.revision-time")? } catch { _ => 0 }
+        if recorded == 0 { return .None }
+        if embedded_time > recorded { return .Some { value: "embedded:$embedded_rev" } }
+    }
+    if !commit_id(stored_rev) || !exists("$base/sha256") { return .None }
+    let hash = try { read("$base/sha256")?.trim() } catch { _ => return .None }
+    if !valid_hash(hash) { return .None }
+    .Some { value: "stored:$stored_rev" }
+}
+
+priv fn launch_key(engine: Engine, target: Target, program: str, home: str) -> Option<str> needs { Machine } {
+    let opts = engine.options
+    if target.packages.len() == 0 || target.recipe != "" || target.platform != "" { return .None }
+    let assets = Sys.assets() ?? ""
+    let root = "$home/runtime/$assets"
+    let registry = launch_registry(home, root, opts.clone()) ?? { return .None }
+    let platform = try { host_platform()? } catch { _ => return .None }
+    let directory = try { absolute(target.directory)? } catch { _ => return .None }
+    let lock = "$directory/thorn.lock"
+    let lock_sum = if exists(lock) {
+        let body = try { read(lock)? } catch { _ => return .None }
+        sha(body)
+    } else { "" }
+    let mirror_key = ""
+    for mirror in opts.mirrors {
+        mirror_key = "$mirror_key${std.json.encode(mirror.prefix)}:${std.json.encode(mirror.replacement)};"
+    }
+    let request = std.text.join(target.packages, "\n")
+    let key = sha("thorn-launch-v1\n$registry\n$platform\n$request\n$program\n$lock_sum\n$assets\n${opts.github_repo}\n$mirror_key")
+    .Some { value: key }
+}
+
+priv fn launch_stamp(path: str) -> Option<str> needs { Machine } {
+    let st = try { std.sys.Fs.stat(path)? } catch { _ => return .None }
+    if st.kind != std.sys.FileKind.File { return .None }
+    .Some { value: "${st.len}:${st.modified.ns}:${st.mode}" }
+}
+
+priv fn launch_executable(dirs: Vec<str>, command: str) -> Option<str> needs { Machine } {
+    if command == "" || command.contains("/") { return .None }
+    for dir in dirs {
+        let file = "$dir/$command"
+        let path = try { c(file)? } catch { _ => continue }
+        if Sys.executable(path) != 0 { return .Some { value: file } }
+        if std.os.target_os() == 2u8 && !command.ends_with(".exe") {
+            let with_ext = "$dir/${command}.exe"
+            let ext = try { c(with_ext)? } catch { _ => continue }
+            if Sys.executable(ext) != 0 { return .Some { value: with_ext } }
+        }
+    }
+    .None
+}
+
+priv fn launch_records(home: str, id: str, mut out: Vec<str>) needs { Machine } {
+    if out.contains(id) { return }
+    out.push(id.clone())
+    let path = "$home/store/$id/references"
+    if !exists(path) { return }
+    let body = try { read(path)? } catch { _ => return }
+    let refs = try { std.json.decode<Vec<str>>(body)? } catch { _ => return }
+    for dep in refs { launch_records(home, dep, mut out) }
+}
+
+priv fn read_launch(home: str, key: str) -> Option<LaunchCache> needs { Machine } {
+    let file = "$home/launch/$key.json"
+    if !exists(file) { return .None }
+    let body = try { read(file)? } catch { _ => return .None }
+    let entry = try { std.json.decode<LaunchCache>(body)? } catch { _ => return .None }
+    if entry.version != 1 || entry.command == "" { return .None }
+    let stamp = launch_stamp(entry.executable.clone()) ?? { return .None }
+    if stamp != entry.stamp { return .None }
+    let path = try { c(entry.executable.clone())? } catch { _ => return .None }
+    if Sys.executable(path) == 0 { return .None }
+    for folder in entry.directories {
+        if !dir(folder) { return .None }
+    }
+    for id in entry.records {
+        if !dir("$home/store/$id") { return .None }
+    }
+    .Some { value: entry }
+}
+
+priv fn store_launch(path: str, body: str) needs { Machine } fails { Problem } {
+    let parent = parent(path)
+    mkdir(parent)?
+    let tmp = "$parent/.tmp-${casket.Native.random()}-${casket.Native.random()}"
+    write(tmp, body)?
+    move_to(tmp, path)?
+}
+
+priv fn remember_launch(home: str, key: str, build: Build, directories: Vec<str>, command: str) needs { Machine } {
+    let executable = launch_executable(directories.clone(), command.clone()) ?? { return }
+    let stamp = launch_stamp(executable.clone()) ?? { return }
+    let records: Vec<str> = []
+    for root in build.roots {
+        let id = leaf(parent(parent(root.path)))
+        launch_records(home, id, mut records)
+    }
+    if records.len() == 0 { return }
+    let cached = Build {
+        outputs: build.outputs.clone(), roots: build.roots.clone(),
+        built: 0, reused: records.len(),
+    }
+    let entry = LaunchCache {
+        version: 1, command: command.clone(), executable, stamp,
+        directories: directories.clone(), records, build: cached,
+    }
+    let body = std.json.encode(entry)
+    try { store_launch("$home/launch/$key.json", body)? } catch { _ => () }
+}
+
+/// Resolve, build and prepare a run command. Named registry packages with
+/// default options check the launch cache first and skip PsychoScript,
+/// resolution scratch files, and record hashing when the cached launch is
+/// still valid.
+pub fn Engine.launch(engine: Engine, target: Target, command: str) -> Launch needs { Machine } fails { Problem } {
+    check_target(target)?
+    let home = engine.options.home
+    let key = launch_key(engine, target, command.clone(), home)
+    if key is .Some { value } {
+        if read_launch(home, value) is .Some { value } {
+            let entry = value
+            return Launch { build: entry.build, directories: entry.directories, command: entry.command }
+        }
+    }
+    if target.platform != "" && target.platform != host_platform()? {
+        fail usage("cannot run ${target.platform} commands on this host")
+    }
+    let run = begin(engine)?
+    defer { finish(run) }
+    let cfg = run.cfg.clone()
+    cfg.launch = true
+    let build = build_resolved(resolve(cfg, target.clone(), false)?)?
+    let dirs = command_dirs(build.clone())?
+    dirs.push("${run.cfg.root}/bin")
+    let resolved = if command == "" {
+        if target.packages.len() == 0 { fail usage("expected a package or -- command") }
+        let env = Environment { build: build.clone(), directories: dirs.clone() }
+        env.default_command(target.packages[0])?
+    } else { command.clone() }
+    let saved = launch_key(engine, target, command, home)
+    if saved is .Some { value } {
+        remember_launch(home, value, build.clone(), dirs.clone(), resolved.clone())
+    }
+    Launch { build, directories: dirs, command: resolved }
+}

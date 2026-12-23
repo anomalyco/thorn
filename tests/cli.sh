@@ -4,7 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source tests/lib.sh
 cli=$PWD/bin/thorn
+export THORN_TEST_CLI=$cli
 tmp=$(mktemp -d "$PWD/.cache/output.XXXXXXXX")
+export tmp
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 export HOME=$tmp THORN_HOME=$tmp/data THORN_OFFLINE=1 TERM=xterm-256color
 unset NO_COLOR THORN_REGISTRY THORN_VERBOSE
@@ -32,11 +34,18 @@ env -u THORN_REGISTRY "$cli" versions node | grep -Fx 22.14.0 >/dev/null
 "$cli" run hello -- hello >out 2>err
 [[ $(cat out) == hello ]]
 if grep -q $'\033' out err; then exit 1; fi
-# Warm non-TTY runs stay quiet on stderr; -q and --quiet suppress progress.
+# Warm runs stay quiet on stderr on pipes and terminals; -q and --quiet suppress builds.
 "$cli" run hello -- hello >/dev/null 2>err
 [[ ! -s err ]]
+[[ $("$cli" run hello 2>err) == hello && ! -s err ]]
+script -qec '"$THORN_TEST_CLI" run hello -- hello 2>"$tmp/tty.err"' /dev/null >"$tmp/tty.out"
+[[ $(tr -d '\r' < "$tmp/tty.out") == hello && ! -s "$tmp/tty.err" ]]
+script -qec '"$THORN_TEST_CLI" run hello -- hello' /dev/null >"$tmp/tty.all"
+[[ $(tr -d '\r' < "$tmp/tty.all") == hello ]]
 THORN_VERBOSE=1 "$cli" run hello -- hello >/dev/null 2>err
 grep -q '^reuse hello' err
+THORN_VERBOSE=1 script -qec '"$THORN_TEST_CLI" run hello -- hello 2>"$tmp/tty.verbose"' /dev/null >/dev/null
+grep -q '^reuse hello' "$tmp/tty.verbose"
 THORN_HOME=$tmp/quiet "$cli" run -q hello -- hello >out 2>err
 [[ $(cat out) == hello && ! -s err ]]
 THORN_HOME=$tmp/quiet2 "$cli" run --quiet hello -- hello >out 2>err
@@ -70,7 +79,6 @@ if command -v flock >/dev/null; then
 fi
 
 # Exercise the real TTY branch, including the no-color and explicit JSON modes.
-export THORN_TEST_CLI=$cli
 script -qec '"$THORN_TEST_CLI" help build' /dev/null >help
 grep -Fq $'\033[36m' help
 NO_COLOR=1 script -qec '"$THORN_TEST_CLI" help build' /dev/null >plain

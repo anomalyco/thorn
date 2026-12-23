@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 cli=${THORN_BIN:-"$PWD/bin/thorn"}
 tmp=$(mktemp -d "$PWD/.cache/launch.XXXXXXXX")
+export tmp
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 export HOME=$tmp THORN_HOME=$tmp/home THORN_OFFLINE=1 THORN_VERBOSE=1
 export THORN_REGISTRY=$tmp/reg
@@ -50,4 +51,40 @@ mv away repo
 "$cli" plan app 2>log
 grep -q 'exporting again: damaged module tree' log
 [[ $(cat "$recipe") != *changed ]]
+
+# A named registry request caches its resolved launch by registry revision.
+printf '0123456789abcdef0123456789abcdef01234567\n' >"$tmp/reg/.revision"
+unset THORN_VERBOSE
+export THORN_TEST_CLI=$cli
+"$cli" run app -- app >out 2>err
+[[ $(cat out) == ok && ! -s err ]]
+[[ $(find "$THORN_HOME/launch" -name '*.json' | wc -l) == 1 ]]
+"$cli" run app -- app >out 2>err
+[[ $(cat out) == ok && ! -s err ]]
+script -qec '"$THORN_TEST_CLI" run app -- app 2>"$tmp/tty.err"' /dev/null >"$tmp/tty.out"
+[[ $(tr -d '\r' < "$tmp/tty.out") == ok && ! -s "$tmp/tty.err" ]]
+script -qec '"$THORN_TEST_CLI" run app -- app' /dev/null >"$tmp/tty.all"
+[[ $(tr -d '\r' < "$tmp/tty.all") == ok ]]
+# A new registry revision misses the old entry and records the new launch.
+printf 'abcdef0123456789abcdef0123456789abcdef01\n' >"$tmp/reg/.revision"
+"$cli" run app -- app >out 2>err
+[[ $(cat out) == ok && ! -s err ]]
+[[ $(find "$THORN_HOME/launch" -name '*.json' | wc -l) == 2 ]]
+# A damaged binary misses by stamp and falls back to the verifying build.
+app=$(echo "$THORN_HOME"/store/*-app/files/out/bin/app)
+chmod u+w "$app"
+echo changed >> "$app"
+"$cli" run app -- app >out 2>err
+[[ $(cat out) == ok ]]
+grep -q 'rebuilding: cache verification failed' err
+"$cli" run app -- app >out 2>err
+[[ $(cat out) == ok && ! -s err ]]
+# A record removed by gc misses the cache and rebuilds through the normal path.
+record=$(echo "$THORN_HOME"/store/*-app)
+chmod -R u+w "$record"
+rm -rf "$record"
+"$cli" run app -- app >out 2>err
+[[ $(cat out) == ok ]]
+"$cli" run app -- app >out 2>err
+[[ $(cat out) == ok && ! -s err ]]
 echo 'warm launch passed'

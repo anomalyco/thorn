@@ -26,13 +26,14 @@ priv layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
         let name = if update.version == "" { update.subject.clone() } else { "${update.subject}@${update.version}" }
         let detail = if update.key == "" { name.clone() } else { "$name ${update.key[0..12]}" }
         let verbose = env("THORN_VERBOSE") == "1"
+        let run = Console.run_mode() != 0
         Console.pulse(0)
         match update.phase {
             .Warning => log("thorn: ${update.message}"),
             .Miss => if verbose { log("cache miss: $detail: ${update.message}") },
             .Waiting => progress("waiting","for another Thorn process to release the store lock"),
-            .Check => if color(2) && !verbose { progress("check","$detail  ${update.position}/${update.total}") },
-            .Resolve => if terminal(2) { progress("resolve",detail) },
+            .Check => if color(2) && !verbose && !run { progress("check","$detail  ${update.position}/${update.total}") },
+            .Resolve => if terminal(2) && (!run || verbose) { progress("resolve",detail) },
             .Fetch => progress("fetch",detail),
             .Download => progress("download",detail),
             .Build => {
@@ -43,11 +44,9 @@ priv layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
             .Compose => progress("compose",detail),
             .Pack => if terminal(2) { progress("pack",detail) },
             .Restore => if terminal(2) { progress("restore",detail) },
-            .Restored => {
-                if !terminal(2) { if verbose || Console.run_mode() == 0 { log("restored $detail") } }
-            },
+            .Restored => if !terminal(2) { log("restored $detail") },
             .Reuse => {
-                if !terminal(2) { if verbose || Console.run_mode() == 0 { log("reuse $detail") } }
+                if !terminal(2) { if verbose || !run { log("reuse $detail") } }
                 else if verbose { event(2,"·","2","reuse",detail) }
             },
         }
@@ -56,6 +55,7 @@ priv layer Renderer: thorn.Events needs { thorn.Runtime, Console } {
 
 priv fn show_result(result: thorn.Build, shell: bool) needs { thorn.Runtime, Console } {
     if Console.quiet() != 0 || !terminal(2) { return }
+    if !shell && Console.run_mode() != 0 && env("THORN_VERBOSE") != "1" { return }
     let reused = result.reused
     let summary = if result.built == 0 { "cached" } else if reused == 0 { "${result.built} built" } else { "${result.built} built · $reused cached" }
     let labels: Vec<str> = []
