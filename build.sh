@@ -31,7 +31,7 @@ checkout() {
   git -C "$local_repo" archive "$pin" "$@"
 }
 deps() {
-  checkout psychoscript c8abfcd3acd494ee40ac77e81cf98fff0bdf241e "${PSYCHOSCRIPT_REPO:-../psychoscript}" blood/psychoscript | tar xf - --strip-components=1
+  checkout psychoscript 430022e57b26604c9ea329e3c05abd0f8b3e83ba "${PSYCHOSCRIPT_REPO:-../psychoscript}" blood/psychoscript | tar xf - --strip-components=1
   ./psychoscript/deps.sh
   mkdir -p pkg/casket
   checkout casket ab444a57ded3265a553c52e5222f91f27db15c7e ../casket lib | tar xf - -C pkg/casket --strip-components=1
