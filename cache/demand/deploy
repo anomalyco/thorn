@@ -1,36 +1,25 @@
 #!/usr/bin/env bash
-# Internal Worker + VM. The public cache binding and routes are managed by Thermite.
-# --image builds from the release and registry pinned by catalog.mjs in image/release.json.
+# Coordinator + Verifier + Signer Worker. Builds execute out-of-band on the
+# Inferno bare-metal builder pool; this Worker holds the signing key and R2 bucket.
+# The public cache binding and routes are managed by Thermite.
 set -euo pipefail
 cd "$(dirname "$0")"
 export CLOUDFLARE_ACCOUNT_ID=15d29c8639fd3733b1b5486a2acfd968
-export CLOUDFLARE_CONTAINER_REGISTRY=registry.cloudchamber.cfdata.org
 export WRANGLER_SEND_METRICS=false
 cf auth whoami >/dev/null
 export CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN:-$(jq -er .oauth_token ~/.config/cloudflare/config/default.json)}"
 
-if [[ ${1:-} == --image ]]; then
-  echo "$(jq -er .sha256 image/release.json)  image/thorn" | sha256sum -c -
-  rev=$(jq -er '.registry | select(test("^[0-9a-f]{40}$"))' image/release.json)
-  rm -rf image/registry && mkdir image/registry
-  git -C ../../../thorn-packages archive "$rev" | tar xf - -C image/registry
-  # Use the same static BusyBox bundled in the verified CLI.
-  home=$(mktemp -d)
-  trap 'chmod -R u+w "$home"; rm -rf "$home"' EXIT
-  THORN_HOME="$home" THORN_OFFLINE=1 image/thorn info hello >/dev/null
-  install -m755 "$home"/runtime/*/bin/busybox image/busybox
-  tag=$( (cat image/{busybox,thorn,job,Dockerfile}; echo "$rev") | sha256sum | cut -c1-16)
-  docker build --provenance=false --platform linux/amd64 -t "thorn-demand:$tag" image
-  cf containers push --tag "thorn-demand:$tag"
-  sed -i -E "s/thorn-demand:[a-z0-9]+/thorn-demand:$tag/" wrangler.jsonc
-fi
-
-# Keep the private signing key off disk and out of argv, logs and the Docker build.
+# Keep the private signing key off disk and out of argv and logs.
 secret() {
   aws --profile anomaly-secrets --region us-east-1 secretsmanager get-secret-value \
-    --secret-id thorn/production/CACHE_BUILD_SIGNING_KEY --query SecretString --output text
+    --secret-id "$1" --query SecretString --output text
 }
-pin=$(secret | base64 -d | openssl pkey -inform DER -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+pin=$(secret thorn/production/CACHE_BUILD_SIGNING_KEY | base64 -d | openssl pkey -inform DER -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
 [[ ${#pin} == 64 ]] && grep -Fq "\"$pin\"," ../../src/session.blood || exit 1
 wrangler deploy
-secret | wrangler secret put CACHE_BUILD_SIGNING_KEY
+secret thorn/production/CACHE_BUILD_SIGNING_KEY | wrangler secret put CACHE_BUILD_SIGNING_KEY
+if builder_token=$(secret thorn/production/BUILDER_TOKEN 2>/dev/null); then
+  printf '%s' "$builder_token" | wrangler secret put BUILDER_TOKEN
+else
+  echo "note: thorn/production/BUILDER_TOKEN not found in Secrets Manager; set BUILDER_TOKEN manually with wrangler secret put BUILDER_TOKEN" >&2
+fi

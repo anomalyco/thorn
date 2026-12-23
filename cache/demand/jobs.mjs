@@ -1,135 +1,632 @@
 const hash = /^[a-f0-9]{64}$/
 export const approved = (catalog, key) => hash.test(key) && Object.hasOwn(catalog, key)
 
-export const poll = 5 * 60_000
-export const idle = 20 * 60_000
+export const leaseTtl = 10 * 60_000
 export const limit = 6 * 60 * 60_000
 export const cooldown = 7 * 24 * 60 * 60_000
-export const retry = 60_000
-export const queue = 3 * 24 * 60 * 60_000
-const restarts = 3
+export const maxAttempts = 3
+export const maxArchiveSize = 100_000_000
+export const maxHeaderSize = 8 * 1024 * 1024
+export const SUBMIT_CONTENT_TYPE = "application/vnd.thorn.submit-v1"
 
-// Keep duplicate misses out even while getAlarm() is null during execution.
-// A later miss can restart a job that exhausted Cloudflare's retries; a final
-// failure holds the key for a week.
-export function schedule(db, key) {
-  return db.transaction(async tx => {
-    const now = Date.now()
-    if (await tx.get("until") > now || await tx.getAlarm()) return false
-    await tx.put({ key, until: now + 30 * 60_000 })
-    await tx.setAlarm(now)
-    return true
-  })
-}
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
 
 const hex = data => Array.from(data, b => b.toString(16).padStart(2, "0")).join("")
-const sha = async data => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", data)))
-const text = data => new TextDecoder().decode(data).trim()
-// Deterministic for this build key and image: recorded, never retried.
+const sha = async data => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", typeof data === "string" ? encoder.encode(data) : data)))
 const final = message => Object.assign(Error(message), { final: true })
 
-// The image entrypoint (/job) runs plan and pack once and records the outcome
-// under /tmp/job. The Worker never trusts it beyond the checks in collect.
-export function launch(container, { spec, plan }) {
-  container.start({ enableInternet: true, env: { SPEC: spec, PLAN: plan } })
+// Pure-JS incremental SHA-256 (FIPS 180-4) so archive digests are verified
+// while streaming in O(1) memory across both Cloudflare Workers and Node.js.
+const K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+])
+
+export function createSha256() {
+  const h = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ])
+  const buf = new Uint8Array(64)
+  const w = new Uint32Array(64)
+  let bufLen = 0
+  let totalBytes = 0
+
+  function compress(block, offset) {
+    for (let i = 0; i < 16; i++) {
+      const j = offset + i * 4
+      w[i] = ((block[j] << 24) | (block[j + 1] << 16) | (block[j + 2] << 8) | block[j + 3]) >>> 0
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3)
+      const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10)
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0
+    }
+    let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7]
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))
+      const ch = (e & f) ^ (~e & g)
+      const temp1 = (hh + S1 + ch + K[i] + w[i]) >>> 0
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))
+      const maj = (a & b) ^ (a & c) ^ (b & c)
+      const temp2 = (S0 + maj) >>> 0
+      hh = g; g = f; f = e; e = (d + temp1) >>> 0
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0
+    }
+    h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0
+    h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0
+    h[4] = (h[4] + e) >>> 0; h[5] = (h[5] + f) >>> 0
+    h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + hh) >>> 0
+  }
+
+  return {
+    update(chunk) {
+      const data = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
+      totalBytes += data.length
+      let pos = 0
+      if (bufLen > 0) {
+        const take = Math.min(64 - bufLen, data.length)
+        buf.set(data.subarray(0, take), bufLen)
+        bufLen += take
+        pos += take
+        if (bufLen === 64) {
+          compress(buf, 0)
+          bufLen = 0
+        }
+      }
+      while (pos + 64 <= data.length) {
+        compress(data, pos)
+        pos += 64
+      }
+      if (pos < data.length) {
+        buf.set(data.subarray(pos), 0)
+        bufLen = data.length - pos
+      }
+    },
+    digestHex() {
+      const bitLen = totalBytes * 8
+      buf[bufLen++] = 0x80
+      if (bufLen > 56) {
+        buf.fill(0, bufLen, 64)
+        compress(buf, 0)
+        bufLen = 0
+      }
+      buf.fill(0, bufLen, 56)
+      const hi = Math.floor(bitLen / 0x100000000)
+      const lo = bitLen >>> 0
+      buf[56] = (hi >>> 24) & 0xff; buf[57] = (hi >>> 16) & 0xff
+      buf[58] = (hi >>> 8) & 0xff; buf[59] = hi & 0xff
+      buf[60] = (lo >>> 24) & 0xff; buf[61] = (lo >>> 16) & 0xff
+      buf[62] = (lo >>> 8) & 0xff; buf[63] = lo & 0xff
+      compress(buf, 0)
+      let out = ""
+      for (let i = 0; i < 8; i++) out += h[i].toString(16).padStart(8, "0")
+      return out
+    },
+  }
 }
 
-async function run(container, ...args) {
-  const process = await container.exec(args, { stderr: "ignore" })
-  const result = await process.output()
-  if (result.exitCode !== 0) throw Error(`${args.slice(1).join(" ")} exited ${result.exitCode}`)
-  return result.stdout
+// Constant-time Bearer token verification (hashes both values to 32 bytes so
+// neither value nor length leaks via timing).
+export async function verifyToken(authHeader, expectedToken) {
+  if (!expectedToken || typeof expectedToken !== "string" || !authHeader || !authHeader.startsWith("Bearer ")) {
+    return false
+  }
+  const provided = authHeader.slice(7)
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(provided)),
+    crypto.subtle.digest("SHA-256", encoder.encode(expectedToken)),
+  ])
+  const va = new Uint8Array(a)
+  const vb = new Uint8Array(b)
+  let diff = 0
+  for (let i = 0; i < 32; i++) diff |= va[i] ^ vb[i]
+  return diff === 0
 }
 
-async function result(container) {
-  const process = await container.exec(["/busybox", "cat", "/tmp/job/result"], { stderr: "ignore" })
-  const output = await process.output()
-  return output.exitCode === 0 ? text(output.stdout) : null
-}
+// Build a framed submit body: [4-byte BE headerLen][UTF-8 JSON header][archive stream].
+export function encodeSubmitFrame(headerObj, archiveStream) {
+  const headerBytes = encoder.encode(JSON.stringify(headerObj))
+  if (headerBytes.length > maxHeaderSize) throw Error(`submit header exceeds ${maxHeaderSize} bytes`)
+  const prefix = new Uint8Array(4 + headerBytes.length)
+  new DataView(prefix.buffer).setUint32(0, headerBytes.length, false)
+  prefix.set(headerBytes, 4)
 
-const tail = async container => text(await run(container, "/busybox", "tail", "-c", "2000", "/tmp/job/log")).slice(-2000)
+  const reader = archiveStream instanceof ReadableStream
+    ? archiveStream.getReader()
+    : null
+  const rawBytes = reader ? null : (archiveStream instanceof Uint8Array ? archiveStream : new Uint8Array(archiveStream))
+  let sentPrefix = false
 
-export async function collect(container, { spec, plan }, key) {
-  if (await sha(await run(container, "/busybox", "cat", "/tmp/job/plan")) !== plan) throw final("plan mismatch")
-  const index = text(await run(container, "/busybox", "cat", "/tmp/job/index"))
-  if (!hash.test(index)) throw final("bad pack ID")
-  const raw = await run(container, "/busybox", "cat", `/tmp/pack/${index}.json`)
-  if (await sha(raw) !== index) throw final("index mismatch")
-  const pack = JSON.parse(text(raw))
-  const id = `${key}-${spec.split("@")[0]}`
-  const record = pack.records.find(r => r.id === id)
-  if (pack.version !== 3 || !record || !hash.test(record.blob)) throw final("wrong build")
-  const path = `/tmp/pack/${record.blob}.tar.zst`
-  const size = Number(text(await run(container, "/busybox", "stat", "-c", "%s", path)))
-  if (!Number.isSafeInteger(size) || size < 1 || size > 100000000) throw final(`invalid archive size ${size}`)
-  const file = await container.exec(["/busybox", "cat", path], { stderr: "ignore" })
-  const { readable, writable } = new FixedLengthStream(size)
-  const transfer = Promise.all([file.stdout.pipeTo(writable), file.exitCode]).then(([, code]) => {
-    if (code !== 0) throw Error(`cat exited ${code}`)
+  return new ReadableStream({
+    async pull(controller) {
+      if (!sentPrefix) {
+        sentPrefix = true
+        controller.enqueue(prefix)
+        if (rawBytes) {
+          if (rawBytes.length > 0) controller.enqueue(rawBytes)
+          controller.close()
+        }
+        return
+      }
+      const { value, done } = await reader.read()
+      if (done) {
+        controller.close()
+        return
+      }
+      controller.enqueue(value)
+    },
+    cancel(reason) {
+      return reader?.cancel(reason)
+    },
   })
-  return { ...record, body: readable, transfer }
 }
 
+// Parse a framed submit body without buffering the archive payload.
+export async function parseSubmitFrame(bodyStream) {
+  if (!bodyStream) throw final("missing request body")
+  const reader = bodyStream.getReader()
+  const chunks = []
+  let buffered = 0
+
+  async function readAtLeast(n) {
+    while (buffered < n) {
+      const { value, done } = await reader.read()
+      if (done) throw final("truncated submit frame")
+      const bytes = value instanceof Uint8Array ? value : new Uint8Array(value)
+      if (bytes.length > 0) {
+        chunks.push(bytes)
+        buffered += bytes.length
+      }
+    }
+  }
+
+  function consume(n) {
+    const out = new Uint8Array(n)
+    let offset = 0
+    while (offset < n) {
+      const head = chunks[0]
+      const need = n - offset
+      if (head.length <= need) {
+        out.set(head, offset)
+        offset += head.length
+        chunks.shift()
+      } else {
+        out.set(head.subarray(0, need), offset)
+        chunks[0] = head.subarray(need)
+        offset += need
+      }
+    }
+    buffered -= n
+    return out
+  }
+
+  await readAtLeast(4)
+  const lenBytes = consume(4)
+  const headerLen = new DataView(lenBytes.buffer, lenBytes.byteOffset, 4).getUint32(0, false)
+  if (headerLen < 2 || headerLen > maxHeaderSize) throw final(`invalid submit header length ${headerLen}`)
+  await readAtLeast(headerLen)
+  const headerBytes = consume(headerLen)
+  let header
+  try {
+    header = JSON.parse(decoder.decode(headerBytes))
+  } catch {
+    throw final("invalid submit header JSON")
+  }
+  if (!header || typeof header !== "object") throw final("invalid submit header")
+
+  const archiveStream = new ReadableStream({
+    async pull(controller) {
+      if (chunks.length > 0) {
+        controller.enqueue(chunks.shift())
+        return
+      }
+      const { value, done } = await reader.read()
+      if (done) {
+        controller.close()
+        return
+      }
+      controller.enqueue(value instanceof Uint8Array ? value : new Uint8Array(value))
+    },
+    cancel(reason) {
+      return reader.cancel(reason)
+    },
+  })
+
+  return { header, archiveStream }
+}
+
+// Stream archive bytes through an incremental SHA-256 + exact-size verifier.
+// Errors BEFORE emitting EOF if the size or SHA-256 does not match, so R2 never commits.
+export function verifyAndStreamArchive(archiveStream, expectedBlob, expectedSize) {
+  if (!Number.isSafeInteger(expectedSize) || expectedSize < 1 || expectedSize > maxArchiveSize) {
+    throw final(`invalid archive size ${expectedSize}`)
+  }
+  const hasher = createSha256()
+  let total = 0
+  const verifier = new TransformStream({
+    transform(chunk, controller) {
+      const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
+      total += bytes.length
+      if (total > expectedSize || total > maxArchiveSize) {
+        controller.error(final(`archive size mismatch: exceeded ${expectedSize}`))
+        return
+      }
+      hasher.update(bytes)
+      controller.enqueue(bytes)
+    },
+    flush(controller) {
+      if (total !== expectedSize) {
+        controller.error(final(`archive size mismatch: got ${total}, expected ${expectedSize}`))
+        return
+      }
+      const actual = hasher.digestHex()
+      if (actual !== expectedBlob) {
+        controller.error(final(`blob digest mismatch: got ${actual}, expected ${expectedBlob}`))
+        return
+      }
+    },
+  })
+
+  if (typeof FixedLengthStream === "function") {
+    const fixed = new FixedLengthStream(expectedSize)
+    const transfer = archiveStream.pipeThrough(verifier).pipeTo(fixed.writable)
+    return { body: fixed.readable, transfer }
+  }
+  const transfer = archiveStream.pipeTo(verifier.writable)
+  return { body: verifier.readable, transfer }
+}
+
+// Verify submitted metadata against the Worker's pinned approved.json entry.
+export async function verifySubmission(header, entry, key) {
+  const { recordId, plan, index, indexHash } = header
+  if (typeof plan !== "string") throw final("missing plan")
+  if (await sha(plan) !== entry.plan) throw final("plan mismatch")
+  if (typeof index !== "string") throw final("missing index")
+  const computedIndex = await sha(index)
+  if (indexHash !== undefined && indexHash !== computedIndex) throw final("index mismatch")
+  let pack
+  try {
+    pack = JSON.parse(index)
+  } catch {
+    throw final("invalid index JSON")
+  }
+  const name = entry.spec.split("@")[0]
+  const expectedId = `${key}-${name}`
+  if (recordId !== expectedId) throw final("wrong build")
+  const record = Array.isArray(pack?.records) ? pack.records.find(r => r.id === expectedId) : null
+  if (pack?.version !== 3 || !record || !hash.test(record.blob) || !hash.test(record.digest)) {
+    throw final("wrong build")
+  }
+  if (record.identity !== undefined) {
+    if (record.identity?.action?.name !== name || await sha(JSON.stringify(record.identity)) !== key) {
+      throw final("identity mismatch")
+    }
+  }
+  return record
+}
+
+// Sign anomaly.thorn.cache.v1\n<key>\n<blob><tree>\n and write v1/<key> to R2.
 // Returns "published", or "exists" when another publisher wrote the key first.
 export async function publish(bucket, secret, key, { blob, digest: tree, body, transfer }) {
   if (!hash.test(key) || !hash.test(blob) || !hash.test(tree) || !body) throw Error("invalid build result")
-  const signer = await crypto.subtle.importKey("pkcs8", Uint8Array.from(atob(secret), c => c.charCodeAt(0)), "Ed25519", false, ["sign"])
-  const message = new TextEncoder().encode(`anomaly.thorn.cache.v1\n${key}\n${blob}${tree}\n`)
+  const signer = await crypto.subtle.importKey(
+    "pkcs8",
+    Uint8Array.from(atob(secret), c => c.charCodeAt(0)),
+    "Ed25519",
+    false,
+    ["sign"],
+  )
+  const message = encoder.encode(`anomaly.thorn.cache.v1\n${key}\n${blob}${tree}\n`)
   const sig = new Uint8Array(await crypto.subtle.sign("Ed25519", signer, message))
   const meta = blob + tree + hex(sig)
-  // R2 validates the stream against sha256 before committing the signature.
-  const [, object] = await Promise.all([transfer, bucket.put(`v1/${key}`, body, {
-    sha256: blob, onlyIf: { etagDoesNotMatch: "*" }, customMetadata: { meta },
-  })])
+  // Both our verifying TransformStream and R2's sha256 check enforce the exact blob digest.
+  const [, object] = await Promise.all([
+    transfer,
+    bucket.put(`v1/${key}`, body, {
+      sha256: blob,
+      onlyIf: { etagDoesNotMatch: "*" },
+      customMetadata: { meta },
+    }),
+  ])
   return object ? "published" : "exists"
 }
 
-// One alarm delivery: start the container, poll it, or publish its result.
-// Returns the next alarm time, or null when the job is over. Transient errors,
-// including a full container pool, reschedule the same job with jitter:
-// Cloudflare's own alarm retries give up after a few quick attempts.
-export async function advance({ storage, container, bucket, secret, key, entry, now = Date.now(), random = Math.random }) {
-  const job = await storage.get("job") ?? { attempt: 0, queued: now }
-  job.queued ??= now
-  const status = (state, extra) => bucket.put(`jobs/${key}`, JSON.stringify({ state, at: now, attempt: job.attempt, ...extra }))
-  async function finish(state, extra) {
-    if (container.running) await container.destroy()
-    await storage.delete("job")
-    await status(state, extra)
-    return null
+const jobKey = key => `job:${key}`
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+})
+const statusResp = status => new Response(null, { status, headers: { "Cache-Control": "no-store" } })
+
+async function writeStatus(bucket, key, state, now, attempt, extra) {
+  await bucket.put(`jobs/${key}`, JSON.stringify({ state, at: now, attempt, ...extra }))
+}
+
+export async function enqueue({ storage, bucket, catalog, key, now = Date.now() }) {
+  if (!approved(catalog, key)) return false
+  if (await bucket.head(`v1/${key}`)) return false
+  let enqueued = false
+  await storage.transaction(async tx => {
+    const existing = await tx.get(jobKey(key))
+    if (existing) {
+      if (existing.state === "queued" || existing.state === "published") return
+      if (existing.state === "leased" && existing.leaseExpiresAt > now) return
+      if (existing.state === "failed" && existing.cooldownUntil > now) return
+    }
+    await tx.put(jobKey(key), {
+      key,
+      state: "queued",
+      queuedAt: now,
+      attempt: 0,
+    })
+    enqueued = true
+  })
+  if (enqueued) await writeStatus(bucket, key, "queued", now, 0)
+  return enqueued
+}
+
+export async function claim({ storage, bucket, catalog, release = null, now = Date.now() }) {
+  const entries = await storage.list({ prefix: "job:" })
+  const queued = []
+  const expired = []
+
+  for (const [, job] of entries) {
+    if (!approved(catalog, job.key)) continue
+    if (job.state === "leased" && job.leaseExpiresAt <= now) {
+      expired.push(job)
+    } else if (job.state === "queued") {
+      queued.push(job)
+    }
   }
-  async function fail(error, log = "") {
-    console.error(JSON.stringify({ key, spec: entry.spec, error, log }))
-    await storage.put("until", now + cooldown)
-    return finish("failed", { error, log })
+
+  for (const job of expired) {
+    if ((job.attempt ?? 0) >= maxAttempts) {
+      const failed = {
+        ...job,
+        state: "failed",
+        error: "lease expired",
+        log: "",
+        at: now,
+        cooldownUntil: now + cooldown,
+      }
+      delete failed.leaseId
+      delete failed.leaseExpiresAt
+      await storage.put(jobKey(job.key), failed)
+      await writeStatus(bucket, job.key, "failed", now, failed.attempt, { error: "lease expired", log: "" })
+    } else {
+      const requeued = {
+        key: job.key,
+        state: "queued",
+        queuedAt: job.queuedAt ?? now,
+        attempt: job.attempt ?? 0,
+      }
+      await storage.put(jobKey(job.key), requeued)
+      queued.push(requeued)
+    }
   }
+
+  queued.sort((a, b) => (a.queuedAt ?? 0) - (b.queuedAt ?? 0))
+
+  for (const candidate of queued) {
+    if (await bucket.head(`v1/${candidate.key}`)) {
+      await storage.put(jobKey(candidate.key), {
+        key: candidate.key,
+        state: "published",
+        at: now,
+        attempt: candidate.attempt ?? 0,
+      })
+      await writeStatus(bucket, candidate.key, "exists", now, candidate.attempt ?? 0)
+      continue
+    }
+    const leaseId = crypto.randomUUID()
+    let claimed = null
+    await storage.transaction(async tx => {
+      const fresh = await tx.get(jobKey(candidate.key))
+      if (!fresh || fresh.state !== "queued") return
+      claimed = {
+        key: fresh.key,
+        state: "leased",
+        queuedAt: fresh.queuedAt,
+        leaseId,
+        leasedAt: now,
+        leaseExpiresAt: now + leaseTtl,
+        attempt: (fresh.attempt ?? 0) + 1,
+      }
+      await tx.put(jobKey(candidate.key), claimed)
+    })
+    if (claimed) {
+      await writeStatus(bucket, claimed.key, "building", now, claimed.attempt, { leaseId })
+      return {
+        key: claimed.key,
+        entry: catalog[claimed.key],
+        leaseId,
+        leaseExpiresAt: claimed.leaseExpiresAt,
+        ...(release ? { release } : {}),
+      }
+    }
+  }
+  return null
+}
+
+export async function heartbeat({ storage, bucket, catalog, key, leaseId, now = Date.now() }) {
+  if (!approved(catalog, key)) return { status: 404 }
+  let result = { status: 409 }
+  let timedOutAttempt = null
+  await storage.transaction(async tx => {
+    const job = await tx.get(jobKey(key))
+    if (!job || job.state !== "leased" || !leaseId || job.leaseId !== leaseId) {
+      result = { status: 409 }
+      return
+    }
+    if (now - job.leasedAt > limit) {
+      timedOutAttempt = job.attempt
+      await tx.put(jobKey(key), {
+        key,
+        state: "failed",
+        error: "timed out",
+        log: "",
+        at: now,
+        attempt: job.attempt,
+        cooldownUntil: now + cooldown,
+      })
+      result = { status: 410 }
+      return
+    }
+    const leaseExpiresAt = now + leaseTtl
+    await tx.put(jobKey(key), { ...job, leaseExpiresAt })
+    result = { status: 200, leaseExpiresAt }
+  })
+  if (timedOutAttempt !== null) {
+    await writeStatus(bucket, key, "failed", now, timedOutAttempt, { error: "timed out", log: "" })
+  }
+  return result
+}
+
+export async function fail({ storage, bucket, catalog, key, leaseId, error = "build failed", log = "", now = Date.now() }) {
+  if (!approved(catalog, key)) return { status: 404 }
+  const cleanError = String(error ?? "build failed").slice(0, 500)
+  const cleanLog = String(log ?? "").slice(-2000)
+  let status = 200
+  let attempt = 1
+  await storage.transaction(async tx => {
+    const job = await tx.get(jobKey(key))
+    if (job && job.state === "leased" && job.leaseExpiresAt > now && leaseId !== job.leaseId) {
+      status = 409
+      return
+    }
+    attempt = job?.attempt ?? 1
+    await tx.put(jobKey(key), {
+      key,
+      state: "failed",
+      error: cleanError,
+      log: cleanLog,
+      at: now,
+      attempt,
+      cooldownUntil: now + cooldown,
+    })
+  })
+  if (status !== 200) return { status }
+  console.error(JSON.stringify({ key, spec: catalog[key].spec, error: cleanError, log: cleanLog }))
+  await writeStatus(bucket, key, "failed", now, attempt, { error: cleanError, log: cleanLog })
+  return { status: 200 }
+}
+
+export async function submit({ storage, bucket, catalog, secret, key, archiveSize, bodyStream, now = Date.now() }) {
+  if (!approved(catalog, key)) return { status: 404 }
+  if (!Number.isSafeInteger(archiveSize) || archiveSize < 1 || archiveSize > maxArchiveSize) {
+    return { status: 400, body: { error: `invalid archive size ${archiveSize}` } }
+  }
+
+  let parsed
   try {
-    if (await bucket.head(`v1/${key}`)) return await finish("exists")
-    if (container.running && job.started === undefined) await container.destroy()
-    if (!container.running) {
-      if (job.attempt >= restarts) return await fail("container stopped")
-      launch(container, entry)
-      await container.setInactivityTimeout(idle)
-      job.attempt++
-      job.started = now
-      await storage.put("job", job)
-      await status("building")
-      return now + poll
-    }
-    const outcome = await result(container)
-    if (outcome === null) {
-      if (now - job.started > limit) return await fail("timed out", await tail(container).catch(() => ""))
-      return now + poll
-    }
-    if (outcome !== "ok") return await fail(outcome, await tail(container))
-    const state = await publish(bucket, secret, key, await collect(container, entry, key))
-    return await finish(state)
-  } catch (error) {
-    if (error.final) return fail(error.message)
-    if (now - job.queued > queue) return fail(`gave up: ${error.message}`)
-    console.error(JSON.stringify({ key, spec: entry.spec, retry: error.message }))
-    await storage.put("job", job)
-    await status("retrying", { error: error.message.slice(0, 200) }).catch(() => {})
-    return now + retry + Math.floor(random() * 4 * retry)
+    parsed = await parseSubmitFrame(bodyStream)
+  } catch (err) {
+    return { status: 422, body: { error: err.message } }
   }
+  const { header, archiveStream } = parsed
+  const cancelBody = () => archiveStream.cancel().catch(() => {})
+
+  const existing = await storage.get(jobKey(key))
+  if (existing && existing.state === "leased" && existing.leaseExpiresAt > now && header.leaseId !== existing.leaseId) {
+    await cancelBody()
+    return { status: 409, body: { error: "lease mismatch" } }
+  }
+
+  if (await bucket.head(`v1/${key}`)) {
+    await cancelBody()
+    const attempt = existing?.attempt ?? 0
+    await storage.put(jobKey(key), { key, state: "published", at: now, attempt })
+    await writeStatus(bucket, key, "exists", now, attempt)
+    return { status: 200, body: { state: "exists", key } }
+  }
+
+  let record
+  try {
+    record = await verifySubmission(header, catalog[key], key)
+  } catch (err) {
+    await cancelBody()
+    return { status: 422, body: { error: err.message } }
+  }
+
+  try {
+    const { body, transfer } = verifyAndStreamArchive(archiveStream, record.blob, archiveSize)
+    const state = await publish(bucket, secret, key, {
+      blob: record.blob,
+      digest: record.digest,
+      body,
+      transfer,
+    })
+    const attempt = existing?.attempt ?? 1
+    await storage.put(jobKey(key), { key, state: "published", at: now, attempt })
+    await writeStatus(bucket, key, state, now, attempt)
+    return { status: 200, body: { state, key, blob: record.blob, digest: record.digest } }
+  } catch (err) {
+    return { status: err.final ? 422 : 500, body: { error: err.message } }
+  }
+}
+
+export async function handleRequest(req, { storage, bucket, catalog, secret, token, release = null, now = Date.now() }) {
+  if (req.method !== "POST") return statusResp(404)
+  const { pathname } = new URL(req.url)
+
+  if (pathname.startsWith("/internal/")) {
+    if (!token) return statusResp(503)
+    if (!await verifyToken(req.headers.get("Authorization"), token)) return statusResp(401)
+
+    if (pathname === "/internal/claim") {
+      const claimed = await claim({ storage, bucket, catalog, release, now })
+      return claimed ? json(claimed, 200) : statusResp(204)
+    }
+
+    const hb = /^\/internal\/heartbeat\/([a-f0-9]{64})$/.exec(pathname)
+    if (hb) {
+      let leaseId = req.headers.get("X-Lease-Id")
+      if (!leaseId) {
+        const payload = await req.json().catch(() => null)
+        leaseId = payload?.leaseId
+      }
+      const res = await heartbeat({ storage, bucket, catalog, key: hb[1], leaseId, now })
+      return res.status === 200 ? json({ ok: true, leaseExpiresAt: res.leaseExpiresAt }, 200) : statusResp(res.status)
+    }
+
+    const sub = /^\/internal\/submit\/([a-f0-9]{64})$/.exec(pathname)
+    if (sub) {
+      const archiveSize = Number(req.headers.get("X-Archive-Size"))
+      const res = await submit({
+        storage, bucket, catalog, secret, key: sub[1], archiveSize, bodyStream: req.body, now,
+      })
+      return res.body ? json(res.body, res.status) : statusResp(res.status)
+    }
+
+    const fl = /^\/internal\/fail\/([a-f0-9]{64})$/.exec(pathname)
+    if (fl) {
+      const payload = await req.json().catch(() => ({}))
+      const res = await fail({
+        storage,
+        bucket,
+        catalog,
+        key: fl[1],
+        leaseId: payload?.leaseId ?? req.headers.get("X-Lease-Id"),
+        error: payload?.error,
+        log: payload?.log,
+        now,
+      })
+      return res.status === 200 ? json({ ok: true }, 200) : statusResp(res.status)
+    }
+
+    return statusResp(404)
+  }
+
+  const key = pathname.slice(1)
+  if (!approved(catalog, key)) return statusResp(404)
+  await enqueue({ storage, bucket, catalog, key, now })
+  return statusResp(202)
 }

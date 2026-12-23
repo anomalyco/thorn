@@ -1,35 +1,32 @@
 import { DurableObject } from "cloudflare:workers"
 import catalog from "./image/approved.json"
-import { advance, approved, idle, schedule } from "./jobs.mjs"
+import release from "./image/release.json"
+import { approved, handleRequest } from "./jobs.mjs"
 
 export default {
   fetch(req, env) {
-    const key = new URL(req.url).pathname.slice(1)
-    if (req.method !== "POST" || !approved(catalog, key)) return new Response(null, { status: 404 })
-    return env.BUILDER.getByName(key).fetch(req)
+    if (req.method !== "POST") return new Response(null, { status: 404 })
+    const { pathname } = new URL(req.url)
+    if (pathname.startsWith("/internal/")) {
+      return env.BUILDER.getByName("queue").fetch(req)
+    }
+    const key = pathname.slice(1)
+    if (!approved(catalog, key)) return new Response(null, { status: 404 })
+    return env.BUILDER.getByName("queue").fetch(req)
   },
 }
 
-// One object, container and alarm per build key. The container runs the build
-// as its entrypoint; alarms only poll it and publish the result.
+// Single coordinator Durable Object managing the build queue, leases,
+// independent verification, Ed25519 signing, and R2 publication.
 export class Builder extends DurableObject {
-  constructor(ctx, env) {
-    super(ctx, env)
-    if (ctx.container?.running) ctx.blockConcurrencyWhile(() => ctx.container.setInactivityTimeout(idle))
-  }
-
-  async fetch(req) {
-    await schedule(this.ctx.storage, new URL(req.url).pathname.slice(1))
-    return new Response(null, { status: 202 })
-  }
-
-  async alarm() {
-    const { storage, container } = this.ctx
-    const key = await storage.get("key")
-    if (!approved(catalog, key)) return
-    const next = await advance({
-      storage, container, bucket: this.env.CACHE, secret: this.env.CACHE_BUILD_SIGNING_KEY, key, entry: catalog[key],
+  fetch(req) {
+    return handleRequest(req, {
+      storage: this.ctx.storage,
+      bucket: this.env.CACHE,
+      catalog,
+      release,
+      secret: this.env.CACHE_BUILD_SIGNING_KEY,
+      token: this.env.BUILDER_TOKEN,
     })
-    if (next) await storage.setAlarm(next)
   }
 }

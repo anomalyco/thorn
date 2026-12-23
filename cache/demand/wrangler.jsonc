@@ -6,12 +6,6 @@
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": true },
-  "containers": [{
-    "class_name": "Builder",
-    "image": "registry.cloudchamber.cfdata.org/15d29c8639fd3733b1b5486a2acfd968/thorn-demand:44c704c86f56f784",
-    "instance_type": "standard-4",
-    "max_instances": 2
-  }],
   "durable_objects": { "bindings": [{ "class_name": "Builder", "name": "BUILDER" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Builder"] }],
   "r2_buckets": [{ "binding": "CACHE", "bucket_name": "thorn-global-cache-v1" }]

@@ -45,33 +45,34 @@ allowlist maps exact build hashes to reviewed public Linux package selections
 and plan hashes. A request cannot supply a URL, recipe or version. Thorn
 continues locally; a later install can use the signed result.
 
-The build hash names a Cloudflare Durable Object and its container. Concurrent
-misses for the same hash arm one alarm. The alarm checks R2, then starts a
-standard-4 VM (4 vCPU, 12 GiB, 20 GB disk) whose entrypoint (`image/job`) runs
-`thorn plan` and `thorn pack` once with the pinned CLI and registry. No HTTP
-server or central queue runs in the VM. The build is not bound to an alarm's
-time limit: every five minutes an alarm reads `/tmp/job/result` with the
-Container exec API and keeps the VM alive. A build may run for six hours. A
-lost VM restarts at most three times. The app runs at most two VMs.
+A single Coordinator Durable Object (`Builder`, named `queue`) deduplicates
+misses per build key and exposes a pull-based work queue authenticated with a
+constant-time `BUILDER_TOKEN` check (`/internal/claim`, `/internal/heartbeat/<key>`,
+`/internal/submit/<key>`, `/internal/fail/<key>`). Outbound-polling bare-metal
+builders (`cache/builder/builder.mjs` on Inferno's `builder` pool) claim queued
+jobs, heartbeat while building with the pinned CLI and registry, and stream the
+resulting `.tar.zst` archive back to the Coordinator.
 
-The Worker verifies the approved plan, the pack index and the record ID, signs
-the matching result and streams its archive to R2 with an enforced SHA-256. It
-never passes the signing key or Cloudflare credentials into the VM. A changed
-plan, wrong record, oversize archive (over 100 MB), failed build, timeout or
-lost VM is final: the job records it with the tail of the build log, logs it to
-Workers Logs and holds the key for a week. Only transient errors, such as a
-failed exec or R2 write, are retried, against the same VM. Job status is
-private under `jobs/<key>` in the cache bucket: `building`, `retrying`,
+The builder holds zero signing keys, zero R2 credentials, and opens zero inbound
+ports. On submission, the Worker independently verifies the submitted `plan`
+against `approved.json`, checks the v3 pack index, record ID and identity hash,
+computes SHA-256 while streaming the archive directly to R2 (enforcing the exact
+size and digest before EOF), signs `anomaly.thorn.cache.v1\n<key>\n<blob><tree>\n`
+with `CACHE_BUILD_SIGNING_KEY`, and commits `v1/<key>` atomically. A crashed
+builder's lease expires and is automatically re-queued up to three attempts; a
+permanent build failure holds the key for a week with the build log tail. Job
+status is private under `jobs/<key>` in the cache bucket: `queued`, `building`,
 `published`, `exists` (another publisher won) or `failed`.
 
-### Deploy the internal builder
+### Deploy the coordinator and bare-metal builder
 
 Run `cache/demand/deploy` from an authorized maintainer machine with `cf`,
-Wrangler, Docker, the `anomaly-secrets` AWS profile and the container signing public key pin in
+Wrangler, the `anomaly-secrets` AWS profile and the signing public key pin in
 `src/session.blood` (`cache_keys`). The dedicated Ed25519 PKCS#8 key, base64 encoded, lives in
 AWS Secrets Manager at `thorn/production/CACHE_BUILD_SIGNING_KEY`. Only the
-internal builder Worker receives it as a secret. The public upload key and
-release signing key are independent. Thorn 0.3.2+ accepts both cache signers.
+coordinator Worker receives `CACHE_BUILD_SIGNING_KEY` and `BUILDER_TOKEN`.
+The public upload key and release signing key are independent. Thorn 0.3.2+
+accepts both cache signers.
 
 The builder must run the current release with the registry clients resolve,
 or its keys never match a request. After every Thorn release and every
@@ -79,16 +80,16 @@ or its keys never match a request. After every Thorn release and every
 
 ```sh
 node catalog.mjs "$(cat ../../VERSION)" "$(git -C ../../../thorn-packages rev-parse origin/dev)"
-./deploy --image
+./deploy
 ```
 
 `catalog.mjs` downloads the release, verifies its release signature, exports
 the registry commit (which must be on `origin/dev`) and recomputes every
 approved key and plan. Pass package selections to change the allowlist.
-`image/release.json` records the pins that `deploy --image` builds into the
-image. Review the selection and plan changes and commit the catalog, pins and
-new image tag. Deploy the internal service before binding the public Worker.
-Run `node --test tests/{global-cache,demand}.mjs` from the root.
+`image/release.json` records the exact CLI and registry pins to install on
+the bare-metal builder host (see `cache/builder/README.md`). Deploy the
+coordinator before binding the public Worker.
+Run `node --test tests/{global-cache,demand,builder-e2e}.mjs` from the root.
 
 The catalog derives each key the way `src/execute.blood` does. Dependency keys
 are checked against the registry's `cache.json`. A key that drifts from
