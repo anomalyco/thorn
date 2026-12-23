@@ -8,8 +8,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 
 const sha = data => createHash("sha256").update(data).digest("hex")
 const releaseKey = "283b72400871191a76edd2680d03ce48df5969ae4259ab4494481694532f9441"
-// Tree digest of the CLI's bundled shell runtime, part of every script build key.
-const shell = "696378745bbb1ea847bf197b58b86cd383b05fdf88425d5365390ed0fa8023cf"
+// Compute the tree digest of the CLI's bundled shell runtime from a local probe build.
+const shellDigest = home => {
+  writeFileSync(`${home}/probe.js`, 'export default thorn.build({ name: "probe", script: "true" })\n')
+  const out = execFileSync("image/thorn", ["build", `${home}/probe.js`], {
+    env: { HOME: `${process.cwd()}/${home}`, THORN_OFFLINE: "1" },
+    encoding: "utf8",
+  }).trim()
+  const { shell } = JSON.parse(readFileSync(`${out}/../../identity.json`, "utf8"))
+  if (!/^[a-f0-9]{64}$/.test(shell ?? "")) throw Error("missing shell runtime digest")
+  return shell
+}
 const packages = "../../../thorn-packages"
 const [version, revision, ...given] = process.argv.slice(2)
 if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version ?? "") || !/^[0-9a-f]{40}$/.test(revision ?? ""))
@@ -40,6 +49,7 @@ const hints = JSON.parse(readFileSync("image/registry/cache.json"))
 const approved = {}
 const home = mkdtempSync("./.catalog-")
 try {
+  const shell = shellDigest(home)
   for (const spec of specs) {
     if (!/^[a-z][a-z0-9-]*(?:@[0-9]+\.[0-9]+\.[0-9]+)?$/.test(spec)) throw Error(spec)
     const [name] = spec.split("@")
