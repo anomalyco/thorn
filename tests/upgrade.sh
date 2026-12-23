@@ -16,7 +16,7 @@ done
 cat > "$work/link.sh" <<'SH'
 host=$(uname -sm)
 sha=(sha256sum)
-commit=test registry_revision=test blood_version=test
+commit=test registry_revision=test blood_version=test THORN_VERSION=
 prepare() { "$blood" load .; }
 SH
 sed -n '/^export THORN_BUILD=/,$p' build.sh >> "$work/link.sh"
