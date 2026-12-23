@@ -139,6 +139,7 @@ if ./bin/thorn restore "$THORN_HOME/dist" "$(printf '0%.0s' {1..64})" 2>"$THORN_
 THORN_OFFLINE=1 ./bin/thorn run "$THORN_HOME/link/package.js" -- hello >"$THORN_HOME/restored" 2>"$THORN_HOME/reuse"
 [[ $(cat "$THORN_HOME/restored") == second ]]
 if grep -q '^build ' "$THORN_HOME/reuse"; then fail cache-miss;fi
+[[ ! -s "$THORN_HOME/reuse" ]]
 
 # An output has no implicit command priority.
 cat > "$THORN_HOME/collision.js" <<'JS'

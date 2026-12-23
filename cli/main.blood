@@ -284,20 +284,37 @@ priv fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.P
         }
         say(result.digest)
     } else {
-        let prepared = engine.environment(target)?
-        show_result(prepared.build, mode == "shell")
         let prompt = ""
+        let directories: Vec<str> = []
         if mode == "shell" {
+            let prepared = engine.environment(target)?
+            show_result(prepared.build, true)
             if !terminal(2) && Console.quiet() == 0 { log("thorn: shell ready · type exit to leave") }
             prompt = if color(2) { "\\[\x1b[36m\\](thorn)\\[\x1b[0m\\] \\w \\$ " } else { "(thorn) \\w \\$ " }
             command = if windows_host() { ["cmd.exe"] } else { ["bash", "--noprofile", "--norc", "-i"] }
-        } else if direct {
-            let program: Vec<str> = [prepared.default_command(packages[0])?]
-            for arg in command { program.push(arg.clone()) }
-            command = program
+            directories = prepared.directories
+        } else if env("THORN_VERBOSE") == "1" {
+            let prepared = engine.environment(target)?
+            show_result(prepared.build, false)
+            if direct {
+                let program: Vec<str> = [prepared.default_command(packages[0])?]
+                for arg in command { program.push(arg.clone()) }
+                command = program
+            }
+            directories = prepared.directories
+        } else {
+            let program = if direct { "" } else { command[0].clone() }
+            let launch = engine.launch(target, program)?
+            show_result(launch.build, false)
+            if direct {
+                let argv: Vec<str> = [launch.command]
+                for arg in command { argv.push(arg.clone()) }
+                command = argv
+            }
+            directories = launch.directories
         }
         settle()
-        let path = std.ffi.CStr.from_str(std.text.join(prepared.directories, path_separator())) ?? fail usage("invalid PATH")
+        let path = std.ffi.CStr.from_str(std.text.join(directories, path_separator())) ?? fail usage("invalid PATH")
         let ps1 = std.ffi.CStr.from_str(prompt) ?? fail usage("invalid prompt")
         let argv = cstrings(command) ?? fail usage("invalid argument")
         if Console.exec(path, ps1, argv.view_of()) < 0 { fail thorn.fault(.Io, Console.error() ?? "cannot run ${command[0]}", "") }
