@@ -1,44 +1,4 @@
 {
-  "a9d254715410ff6fe74b3a92e8e3385076da97c86ef85dcbdbef18145a834037": {
-    "spec": "jq-bin",
-    "plan": "a1054984a40647e42a71470cc964ee4e870fcf32a89e8adbed72dcd2a4956794"
-  },
-  "1b1992086419abd536b69a45367c76ae5f6860eaf67826d5ac12fb1631bf0856": {
-    "spec": "bat-bin",
-    "plan": "633484c407cb75077129310425f7c49f18feafb6cf793b37a4004a8ce9d320e7"
-  },
-  "ee7fbed783a82163274c940452edf3847bbc101e1723b761ad67f07e4048ba9a": {
-    "spec": "fd-bin",
-    "plan": "9ce67d15b2e015cafa5550443a347dbae2affcb2047927f7d15ec3592daba0e1"
-  },
-  "54ca63ac94a3d6cb8e2e06c4080c4f73eb32bb15a8fdc20c7d292318499bd4e0": {
-    "spec": "just-bin",
-    "plan": "17d18f519dc74b250f1f449bcee298c72043945539d3210a989c4b9b4fa61e88"
-  },
-  "b8954c58620fe967212c2ce9876598357daadf02988d876db05f47efb4935ea0": {
-    "spec": "zoxide-bin",
-    "plan": "e64e7782ed3a054c965c3256aac932bd3a0a700696b80d4c4e86476b3b7b4510"
-  },
-  "4fb2a790532c5d3b1395fa75d17a0fdda0c598f6181ce6ac9188be3f345e0265": {
-    "spec": "delta-bin",
-    "plan": "bd0b1a4b4ee835c908d098a45eb6b46e03550ddd6fa4baaa8a1a9dbb40b84fbf"
-  },
-  "1731cade2e31ca80fe6211ff64f1ce5bfaec571ee8b32af61087f0e6f20f5eef": {
-    "spec": "dust-bin",
-    "plan": "0386c3f8aa0eb82eb3e1d17bc9642666c609ef1eebecd787b154e1e755a4f78a"
-  },
-  "f59df371a1c5142d2da6827e620756139f6f6e7600b4d457b975328bb43b78fb": {
-    "spec": "hyperfine-bin",
-    "plan": "51758d97d216b91543324a5a14da4d09728f9e3fa107b01fe73b255b72083954"
-  },
-  "8008fc098b4bdf2ea09ef5c7d1bde04ff634ccba50f8fa1a5729c6632f729e64": {
-    "spec": "tealdeer-bin",
-    "plan": "76a346f812500700b0706fd8c2c1a70ce3875ee7ddba9a9786135abff690cbef"
-  },
-  "6e3ba780143847825d490faa4bfc94eeb73c4e194bf0612d9d9dbe479ee3349e": {
-    "spec": "bottom-bin",
-    "plan": "c1e598ffa5953953630c07999f53b38a6110f359e55e9666dbf9d0927ba9f0bb"
-  },
   "901f49fcd2f607147ac29f1559b4ef26aed22523dda40e67f9500a4de1591650": {
     "spec": "fzf",
     "plan": "2d40c79df6365b98340cec7da3074b6cbbc5eb05e5fcbf54c4b8b535970c0323"
@@ -50,10 +10,6 @@
   "7e0f746c9a3b58f10d90082a3a837207b14a39a6c81f23dc32233e3c0bb2dab0": {
     "spec": "yq",
     "plan": "0e2fde8609f75d31c1e8cb3463f9c7f87a8cc4b08823bd08ff0d60a095d565db"
-  },
-  "07cc5e35931745152bca40b8e947da71279ca6e91195f79ff0cc84fb76fd7993": {
-    "spec": "shellcheck",
-    "plan": "e3626f7178ee6c461c6b4247b9c85387501e170c6322ddc2872cca9e0911b7ab"
   },
   "4217e781f6d47e6b4757df29585b95c50db00fe007bab03d0d80fd2d3716ae4c": {
     "spec": "starship",
@@ -242,18 +198,6 @@
   "737077a2a59ba497428b39de3056e9272e84b676f38ececb202c8a026a16cd71": {
     "spec": "gh",
     "plan": "be7f8be496bd4f358bc3a011a0e8e765a0acfc0894da540c2c2c67e169f1546c"
-  },
-  "db3b0f03e0a2e68fb9a2bc1715f6b14d15cc4b351b5d3b725a919e7835173d34": {
-    "spec": "lazygit-bin",
-    "plan": "9b2ce313b7028fedf8500d209897856f89f6f3de431e3d314041361e3db04d12"
-  },
-  "55347679fc582dd1a138c4a16d150daf578169b1a82c512616f587c2e73cd5b5": {
-    "spec": "scc-bin",
-    "plan": "d81fdd06b23cb7902ded12bc4bcc7d4bfbc95e5b3ab5c1a1c2edd9ce5e1a38b5"
-  },
-  "57a8553ec112cc4d04d85ef637d91182d301bee6477f1a4022cbc26d2d740120": {
-    "spec": "eza-bin",
-    "plan": "00f83b2060a418f607078900d28ace1688cf5b38659c461a013eda9d9ff242af"
   },
   "3d8a1588cb1ac9e2bec02603fbda656e57042346266067a3d596c2ee89a6b637": {
     "spec": "shfmt",
