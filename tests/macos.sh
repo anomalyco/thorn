@@ -51,7 +51,7 @@ echo '{"versions":["1.0.0"]}' >"$tmp/registry/.index/probe.json"
 printf '0123456789abcdef0123456789abcdef01234567\n' >"$tmp/registry/.revision"
 regrun() { env -i HOME="$PWD/home" THORN_HOME="$store" PATH=/empty THORN_OFFLINE=1 THORN_REGISTRY="$tmp/registry" "$PWD/thorn" "$@"; }
 [[ $(regrun run probe -- probe) == darwin-arm64 ]]
-[[ $(find "$store/launch" -name '*.json' | wc -l) == 1 ]]
+[[ $(find "$store/launch" -name '*.json' | wc -l | tr -d ' ') == 1 ]]
 [[ $(regrun run probe -- probe 2>reg.log) == darwin-arm64 && ! -s reg.log ]]
 
 # A script step gets Apple's Command Line Tools offline: C, C++, ar and make.
