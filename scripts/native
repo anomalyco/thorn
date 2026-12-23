@@ -28,11 +28,13 @@ if [[ $host == Darwin ]]; then
   crypto=$openssl/lib
   options=(-DCMAKE_PREFIX_PATH="$openssl;$brew_prefix/opt/xz;$brew_prefix/opt/zstd")
   # Homebrew can't install an old version, so a pin only records what is linked and fails on drift.
-  while read -r kind name version; do
-    [[ $kind == brew ]] || continue
-    [[ $(brew list --versions "$name" 2>/dev/null) == "$name $version" ]] ||
-      { echo "expected Homebrew $name $version; install it or update scripts/native.lock" >&2; exit 1; }
-  done < ../scripts/native.lock
+  if [[ ${THORN_ALLOW_BREW_DRIFT:-0} != 1 ]]; then
+    while read -r kind name version; do
+      [[ $kind == brew ]] || continue
+      [[ $(brew list --versions "$name" 2>/dev/null) == "$name $version" ]] ||
+        { echo "expected Homebrew $name $version; install it or update scripts/native.lock" >&2; exit 1; }
+    done < ../scripts/native.lock
+  fi
 fi
 fetch() {
   if ! echo "$1  $2" | "${sha[@]}" -c --status; then

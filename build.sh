@@ -108,7 +108,7 @@ if [[ $host == 'Darwin arm64' ]]; then
 fi
 host_obj=.cache/host.o
 if [[ ${1:-} == --library ]]; then host_obj=.cache/library.o; else cflags+=(-DTHORN_CLI);fi
-"$THORN_CC" "${cflags[@]}" -DTHORN_VERSION=\"$(<VERSION)\" -DTHORN_COMMIT=\"$commit\" -DTHORN_ASSETS=\"$("${sha[@]}" .cache/runtime.tgz |cut -d' ' -f1)\" -c native/host.c -o "$host_obj"
+"$THORN_CC" "${cflags[@]}" -DTHORN_VERSION=\"${THORN_VERSION:-$(<VERSION)}\" -DTHORN_COMMIT=\"$commit\" -DTHORN_ASSETS=\"$("${sha[@]}" .cache/runtime.tgz |cut -d' ' -f1)\" -c native/host.c -o "$host_obj"
 "$THORN_CC" -c native/assets.S -o .cache/assets.o
 # A local SDK for other Blood workspaces. Do not ship the compiler inputs.
 if [[ ${1:-} == --library ]]; then
