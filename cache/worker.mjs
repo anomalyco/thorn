@@ -50,7 +50,7 @@ export default {
     if (hit) return hit
     const ip = request.headers.get("CF-Connecting-IP") ?? ""
     if (env.LIMIT && !(await env.LIMIT.limit({ key: ip })).success) return reply(429)
-    const response = await serve(request, env.CACHE, publicKey, id => {
+    const response = await serve(request, env.CACHE, env.PUBLIC_KEY || publicKey, id => {
       ctx.waitUntil(env.BUILDS.fetch(`https://builder/${id}`, { method: "POST" }).catch(() => {}))
     })
     if (key && response.status === 200) ctx.waitUntil(cache.put(key, response.clone()))

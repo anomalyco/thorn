@@ -22,12 +22,12 @@ ExecStart=/usr/bin/node /var/lib/thorn-builder/builder/cache/builder/builder.mjs
 Restart=always
 RestartSec=10
 Nice=5
-# Unprivileged user namespaces are required by Casket for isolated builds, so
-# RestrictNamespaces is intentionally left off.
+# Unprivileged user namespaces and mounting a fresh /proc inside them are required
+# by Casket for isolated builds, so RestrictNamespaces and ProtectKernelTunables
+# (which overmounts /proc/sys read-only and blocks unprivileged proc mounts) are left off.
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 ReadWritePaths=/var/lib/thorn-builder

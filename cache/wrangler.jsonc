@@ -1,0 +1,14 @@
+{
+  "name": "thorn-cache-dev",
+  "account_id": "d8e944f537ceef3f06a5bd3aec1d7a53",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "vars": {
+    "PUBLIC_KEY": "de8cff1f57ab9c98c41f912ab2e7724ec7954c573b6d8f48feebab78d5c2f3c4"
+  },
+  "r2_buckets": [{ "binding": "CACHE", "bucket_name": "thorn-global-cache-dev" }],
+  "services": [{ "binding": "BUILDS", "service": "thorn-cache-builder-dev" }]
+}
