@@ -43,6 +43,8 @@ pub struct Action {
     files: Vec<Binding>
     /// One-based input indices of runtime library packages, for Linux RPATHs.
     @std.Json(omit_empty: true) libraries: Vec<u64> = []
+    /// Host driver library SONAMEs permitted by the Linux build audit.
+    @std.Json(omit_empty: true) hostLibs: Vec<str> = []
     /// "host" for a fetch step: it runs with network access. Empty otherwise.
     @std.Json(omit_empty: true) network: str = ""
     /// One-based input references merged into the read-only $deps prefix in requires order.
@@ -75,6 +77,18 @@ priv fn valid_hash(s: str) -> bool {
     true
 }
 
+priv fn permitted_host_lib(name: str) -> bool {
+    let listed: Vec<str> = [
+        "libvulkan.so.1", "libGL.so.1", "libEGL.so.1", "libGLX.so.0", "libGLdispatch.so.0",
+        "libOpenGL.so.0", "libdrm.so.2", "libgbm.so.1", "libwayland-client.so.0",
+        "libwayland-egl.so.1", "libX11.so.6", "libX11-xcb.so.1", "libxcb.so.1",
+        "libXext.so.6", "libXrandr.so.2", "libXi.so.6", "libXcursor.so.1", "libXfixes.so.3",
+        "libXrender.so.1", "libXtst.so.6", "libxkbcommon.so.0", "libasound.so.2",
+        "libpulse.so.0", "libpipewire-0.3.so.0",
+    ]
+    listed.contains(name)
+}
+
 priv fn check(registry: bool, a: Action) fails { Problem } {
     if !word(a.name) || !word(a.platform) || !word(a.runsOn) { fail problem("invalid package name or platform: ${a.name}") }
     let count: u64 = 0
@@ -96,6 +110,11 @@ priv fn check(registry: bool, a: Action) fails { Problem } {
     for i in 0..a.libraries.len() {
         if a.libraries[i] == 0 { fail problem("invalid library input") }
         for j in 0..i { if a.libraries[j] == a.libraries[i] { fail problem("duplicate library input") } }
+    }
+    for lib in a.hostLibs {
+        if !permitted_host_lib(lib) {
+            fail problem("${a.name}: '${lib}' is not a permitted host driver library; package it in Thorn and add it to requires")
+        }
     }
     if count != 1 || a.outputs.len() == 0 { fail problem("${a.name}: expected one nonempty action and at least one output") }
     // Outputs and env entries become variables beside these.

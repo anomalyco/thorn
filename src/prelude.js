@@ -78,8 +78,11 @@ function evaluate(id, platform, redirects, config) {
     },
     build(spec) {
       if (spec.vendor !== undefined) throw new Error("vendor was removed; fetch dependencies in a network: true step" + (mod.registry ? "; run `thorn registry update` to get current recipes" : ""))
-      checkKeys(spec, ["version","name","outputs","source","tools","env","script","run","network","runsOn","sysroot","requires"])
+      checkKeys(spec, ["version","name","outputs","source","tools","env","script","run","network","runsOn","sysroot","requires","hostLibs"])
       if ((spec.script !== undefined) === (spec.run !== undefined)) throw new Error("expected exactly one of script or run")
+      if (spec.hostLibs !== undefined && (!Array.isArray(spec.hostLibs) || spec.hostLibs.some(lib => typeof lib !== "string"))) {
+        throw new Error("hostLibs must be an array of library names")
+      }
       if (spec.network !== undefined && typeof spec.network !== "boolean") throw new Error("expected network: true or false")
       return declare(id, platform, spec)
     },
@@ -169,7 +172,29 @@ function finish(entry, platform) {
       }
       for (const requirement of spec.requires ?? []) addRequirement(requirement)
     }
+    // A composed layout copies files from packages that may themselves need
+    // runtime libraries. Keep those libraries as direct inputs of the layout
+    // so cache manifests can resolve the store references inside copied files.
+    if (spec.files !== undefined) {
+      const seenRuntime = new Set()
+      function addRuntime(requirement) {
+        const dep = packages.get(requirement)
+        if (!dep) throw new Error("requires must contain packages only; use thorn.import()")
+        if (seenRuntime.has(requirement)) return
+        seenRuntime.add(requirement)
+        arg(requirement.path())
+        for (const child of dep.spec.requires ?? []) addRuntime(child)
+      }
+      for (const value of Object.values(spec.files)) {
+        const ref = paths.get(value)
+        if (!ref) continue
+        const dep = packages.get(ref.pkg)
+        if (!dep) continue
+        for (const requirement of dep.spec.requires ?? []) addRuntime(requirement)
+      }
+    }
     const libraries = platform.startsWith("linux") ? deps : []
+    const hostLibs = spec.hostLibs ?? []
     const env = entries(spec.env ?? {})
     const files = entries(spec.files ?? {})
     const argv = (spec.run ?? []).map(arg)
@@ -188,6 +213,7 @@ function finish(entry, platform) {
       name: spec.name, platform, runsOn: spec.runsOn ?? platform, outputs, source: material,
       script: spec.script ?? "", argv, tools, env, files, network: spec.network ? "host" : "",
       ...(libraries.length ? { libraries } : {}),
+      ...(hostLibs.length ? { hostLibs } : {}),
       ...(deps.length ? { deps } : {}),
     } })
     seen.set(pkg, step)
