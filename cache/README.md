@@ -5,9 +5,10 @@ Only registry builds with registry-only dependencies qualify. Local/Git sources,
 delegated recipes and direct archive extraction skip lookup; selecting a private
 GitHub repo disables it entirely. `THORN_CACHE=0` skips global lookup,
 `THORN_OFFLINE=1` disables downloads, `THORN_VERBOSE=1` reports misses.
-No client uploads. On Linux, the registry's optional `cache.json` lists output
-digests by build ID. Thorn uses these hints to compute build keys for a plan
-without downloading its tools. On a hit, Thorn fetches the root output and only
+No client uploads. Every step's build key is input-addressed (hashing builder
+policy, action, source, shell, toolchain, and its direct inputs' build IDs), so
+Thorn computes every key in a plan upfront without building or downloading tools
+and without any hint file. On a hit, Thorn fetches the root output and only
 the runtime records referenced by its canonical output tree (store RPATHs,
 wrappers and links), skipping build-only tools such as gcc, make, rust and
 cmake. Fetched records stay unpublished until the whole runtime closure is
@@ -15,13 +16,13 @@ verified, so a missing runtime dependency falls back to the normal build. The
 signed metadata and archive format are unchanged; references are discovered
 from the portable tree on import. `thorn pack` always includes the full build
 graph, but new indexes record their roots and each record's `runtime` references
-so `thorn restore` materializes only that runtime closure. Missing hints and
-cache misses use the normal dependency-first build. Fetch steps (`network: true`)
-are ordinary records with input-addressed keys: they are predicted, restored,
-packed and published like any other build, and a hit skips the fetch.
+so `thorn restore` materializes only that runtime closure. Cache misses use the
+normal dependency-first build. Fetch steps (`network: true`) are ordinary
+records with input-addressed keys: they are predicted, restored, packed and
+published like any other build, and a hit skips the fetch.
 
-The key hashes the local v3 identity, including platform, builder policy, action,
-shell, inputs and their canonical digests. A pinned Ed25519 key authenticates
+The key hashes the local identity, including platform, builder policy, action,
+shell, toolchain and direct input build IDs. A pinned Ed25519 key authenticates
 `anomaly.thorn.cache.v1\n<build-key>\n<blob-sha256><tree-sha256>\n`.
 The client checks the `.tar.zst` hash before extraction and the tree digest before
 atomic installation, using portable restore's relocation path. Each key is looked
@@ -91,9 +92,9 @@ the bare-metal builder host (see `cache/builder/README.md`). Deploy the
 coordinator before binding the public Worker.
 Run `node --test tests/{global-cache,demand,builder-e2e}.mjs` from the root.
 
-The catalog derives each key the way `src/execute.blood` does. Dependency keys
-are checked against the registry's `cache.json`. A key that drifts from
-Thorn's yields a `wrong build` failure on the first miss.
+The catalog derives each key the way `src/execute.blood` does, purely from
+`thorn plan --json`. A key that drifts from Thorn's yields a `wrong build`
+failure on the first miss.
 
 ## Publish one reviewed public build
 
@@ -185,7 +186,6 @@ mv ~/.config/thorn/approved.{new,json}
 journalctl --user -u thorn-builder.service
 ```
 
-After success, review `~/.cache/thorn-builder/cache.json` and commit the
-updated hints in `thorn-packages`. A cache entry is immutable. A changed
+A cache entry is immutable. A changed
 recipe or build input creates a new key. For a separate signer or one-off
 publication use the reviewed-pack procedure above.

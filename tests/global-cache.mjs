@@ -59,7 +59,7 @@ test("the publisher signs only public registry recipes with pinned sources", t =
   writeFileSync(`${dir}/registry/private/default.js`, 'const seed = thorn.build({ name: "private-seed" })')
   writeFileSync(`${dir}/key.pem`, generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }))
   const publish = (name, source) => {
-    const identity = { policy: "thorn:linux-v4", action: { name, archives: [], source }, inputs: [], source: "", shell: "" }
+    const identity = { policy: "thorn:linux-v5", action: { name, archives: [], source }, inputs: [], source: "", shell: "" }
     const id = `${sha(JSON.stringify(identity))}-${name}`
     const body = JSON.stringify({ version: 3, records: [{ id, blob: "b".repeat(64), digest: "c".repeat(64), identity }] })
     writeFileSync(`${dir}/${sha(body)}.json`, body)

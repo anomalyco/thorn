@@ -107,7 +107,7 @@ priv fn collect(cfg: Config, apply: bool) -> Vec<str> needs { Machine } fails { 
             let input = "$store/${dep.id}"
             gc_dir(input)?
             gc_dir("$input/files/${dep.slot}")?
-            if kind("$input/digest") != std.sys.FileKind.File || read("$input/digest")?.trim() != dep.digest {
+            if kind("$input/digest") != std.sys.FileKind.File || !valid_hash(read("$input/digest")?.trim()) {
                 fail problem("dependency mismatch: ${dep.id}")
             }
             if !live.contains(dep.id) { live.push(dep.id.clone()) }

@@ -55,7 +55,7 @@ THORN_OFFLINE=1 "$thorn" gc --apply
 [[ $("$thorn" run tree -- tree --version 2>"$tmp/log") == tree* ]]
 grep -q '^restored tree@' "$tmp/log"
 
-# A transitive recipe change invalidates the lookup even with old hints.
+# A transitive recipe change invalidates the lookup.
 cp ../thorn-packages/hello/default.js "$tmp/registry/hello/"
 sed -i 's/sh build.sh/true; sh build.sh/' "$tmp/registry/make/default.js"
 if THORN_REGISTRY="$tmp/registry" THORN_OFFLINE=1 "$thorn" run jq -- jq --version 2>"$tmp/log"; then exit 1; fi

@@ -40,7 +40,7 @@ index=$("$2" pack "$stage/pack" "${packages[@]}")
 [[ $index =~ ^[0-9a-f]{64}$ ]]
 file=$stage/pack/$index.json
 jq -e 'all(.records[];
-  .identity.policy == "thorn:linux-v4" and .identity.source == "" and
+  .identity.policy == "thorn:linux-v5" and .identity.source == "" and
   .identity.action.platform == "linux-amd64" and
   (.identity.action.source | .local == "" and (.git // "") == "" and
     (.url == "" or ((.url | startswith("https://")) and (.sha256 | test("^[a-f0-9]{64}$"))))))' "$file" >/dev/null
@@ -49,8 +49,5 @@ for name in "${packages[@]}"; do
   id=$(jq -er --arg name "$name" '[.records[] | select(.identity.action.name == $name)] | select(length == 1) | .[0].id' "$file")
   node "$base/publish.mjs" "$stage/pack" "$index" "$id" "$config/cache-v1.pem" "$THORN_REGISTRY"
 done
-jq -s '.[0] + (.[1].records | map({key:.id,value:.digest}) | from_entries)' \
-  "$THORN_REGISTRY/cache.json" "$file" | jq -S . > "$stage/hints"
-mv "$stage/hints" "$work/cache.json"
 cp "$stage/request.json" "$work/published.json"
-echo "Published $rev. Review $work/cache.json for the registry."
+echo "Published $rev."

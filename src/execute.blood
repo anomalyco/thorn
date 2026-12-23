@@ -34,7 +34,7 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
         if !b.shareable { shareable = false }
         let path = parent(parent(reference(b, input.slot)?))
         refs.push("${canonical(path)}/${input.slot}")
-        inputs.push(Dependency { id: leaf(path), slot: input.slot.clone(), digest: b.digest.clone() })
+        inputs.push(Dependency { id: leaf(path), slot: input.slot.clone() })
     }
     let src = a.source
     let path = ""

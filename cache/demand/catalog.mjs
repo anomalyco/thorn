@@ -44,7 +44,6 @@ execFileSync("git", ["-C", packages, "merge-base", "--is-ancestor", revision, "o
 rmSync("image/registry", { recursive: true, force: true })
 mkdirSync("image/registry")
 execFileSync("sh", ["-c", `git -C "$0" archive "$1" | tar xf - -C image/registry`, packages, revision])
-const hints = JSON.parse(readFileSync("image/registry/cache.json"))
 
 const approved = {}
 const home = mkdtempSync("./.catalog-")
@@ -63,12 +62,8 @@ try {
       if (action.platform !== "linux-amd64" || source.local || source.git || delegated(action.name) ||
           (source.url && !(source.url.startsWith("https://") && /^[a-f0-9]{64}$/.test(source.sha256)))) throw Error(`${spec}: ${action.name} is not a pinned public build`)
       const identity = {
-        policy: "thorn:linux-v4", action,
-        inputs: inputs.map(({ step, slot }) => {
-          const id = ids[step]
-          if (!hints[id]) throw Error(`missing input digest: ${id}`)
-          return { id, slot, digest: hints[id] }
-        }),
+        policy: "thorn:linux-v5", action,
+        inputs: inputs.map(({ step, slot }) => ({ id: ids[step], slot })),
         source: "", shell: action.script ? shell : "",
       }
       ids.push(`${sha(JSON.stringify(identity))}-${action.name}`)

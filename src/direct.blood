@@ -1,24 +1,25 @@
 namespace thorn;
 
-// The registry's digests are lookup hints, not proof. Reconstruct every build
-// key locally, including transitive inputs.
-priv fn predicted(s: Step, prior: Vec<Built>, shell: str) -> Option<Identity> needs { Machine } fails { Problem } {
+// Compute a step's exact build identity from its action, source digest, shell,
+// toolchain, and direct inputs' build IDs. Every build key in a plan is known
+// upfront without building or consulting hint files.
+priv fn predicted(s: Step, p: Plan, ids: Vec<str>, source: str, shell: str) -> Option<Identity> needs { Machine } fails { Problem } {
     let a = s.action
-    if a.source.local != "" || a.source.git != "" { return .None }
     let inputs: Vec<Dependency> = []
     for input in s.inputs {
-        let b = prior[input.step]
-        if b.digest == "" || !b.outputs.contains(input.slot) { return .None }
-        inputs.push(Dependency { id: leaf(parent(b.dest)), slot: input.slot.clone(), digest: b.digest.clone() })
+        if input.step >= ids.len() { return .None }
+        let dep_id = ids[input.step]
+        if dep_id == "" || !p.steps[input.step].action.outputs.contains(input.slot) { return .None }
+        inputs.push(Dependency { id: dep_id.clone(), slot: input.slot.clone() })
     }
     .Some { value: Identity {
-        policy: policy(), action: a.clone(), inputs, source: "",
+        policy: policy(), action: a.clone(), inputs, source: source.clone(),
         shell: if a.script == "" { "" } else { shell.clone() },
         toolchain: toolchain(a)?,
     } }
 }
 
-// For a warm launch only, reconstruct the root key from local input receipts.
+// For a warm launch only, compute the root key from the plan.
 // Linux materialization creates a portable tree whenever it sees a store
 // reference; Darwin builds must be checked for one. Without one, only the
 // root's bytes are needed at runtime.
@@ -27,37 +28,36 @@ priv fn local_launch(cfg: Config, p: Plan, mut built: Vec<Built>) -> bool needs 
     let root = p.roots[0]
     if root >= p.steps.len() || p.steps[root].inputs.len() == 0 { return false }
     let shell = digest("${cfg.root}/bin")?
-    let prior: Vec<Built> = []
+    let ids: Vec<str> = []
     for i in 0..p.steps.len() {
         let step = p.steps[i]
-        let identity = predicted(step, prior, shell)? ?? { return false }
+        if step.action.source.local != "" || step.action.source.git != "" { return false }
+        let identity = predicted(step, p, ids, "", shell)? ?? { return false }
         let key = sha(std.json.encode(identity))
-        let dest = "${cfg.home}/store/$key-${step.action.name}"
-        let sum = read("$dest/digest") ?? { return false }
-        if !valid_hash(sum.trim()) { return false }
-        let item = Built {
-            dest: "$dest/files", digest: sum.trim(), outputs: step.action.outputs.clone(),
-            reused: true, shareable: false,
-        }
+        let id = "$key-${step.action.name}"
         if i == root {
-            if exists("$dest/portable") || exists("$dest/runtime") { return false }
-            item.digest = try { verify(dest)? } catch { _ => return false }
+            let dest = "${cfg.home}/store/$id"
+            if !exists(dest) || exists("$dest/portable") || exists("$dest/runtime") { return false }
+            let sum = try { verify(dest)? } catch { _ => return false }
             if !std.os.linux() {
                 // Darwin outputs can name store packages directly; verify dependencies by falling back.
                 for slot in step.action.outputs {
                     if host_reference(canonical(dest), slot, "${cfg.home}/store/")? != "" { return false }
                 }
             }
-            built[i] = item
+            built[i] = Built {
+                dest: "$dest/files", digest: sum, outputs: step.action.outputs.clone(),
+                reused: true, shareable: false,
+            }
             step_event(.Reuse, step, key, 0, 0)
             return true
         }
-        prior.push(item)
+        ids.push(id)
     }
     false
 }
 
-priv struct Candidate { identity: Identity, key: str, id: str, hint: str }
+priv struct Candidate { identity: Identity, key: str, id: str }
 
 priv fn candidate_index(plans: Vec<Option<Candidate>>, id: str) -> Option<u64> {
     for i in 0..plans.len() {
@@ -84,7 +84,7 @@ priv fn cached_step(
     let sum = ""
     if exists(dest) {
         let got = try { verify(dest)? } catch { _ => "" }
-        if got == "" || got != c.hint { return false }
+        if got == "" { return false }
         record = dest.clone()
         sum = got
     } else {
@@ -161,36 +161,12 @@ priv fn record_present(store: str, path: str, id: str, depth: u64) -> Option<str
     let identity = try { load_identity(path)? } catch { _ => return .None }
     let refs = try { record_references(path, identity.action.outputs.clone(), id)? } catch { _ => return .None }
     for dep in refs {
-        let expected = ""
-        for input in identity.inputs { if input.id == dep { expected = input.digest.clone() } }
-        if expected == "" { return .None }
-        let dep_sum = record_present(store, "$store/$dep", dep.clone(), depth + 1) ?? { return .None }
-        if dep_sum != expected { return .None }
+        let found = false
+        for input in identity.inputs { if input.id == dep { found = true } }
+        if !found { return .None }
+        let _ = record_present(store, "$store/$dep", dep.clone(), depth + 1) ?? { return .None }
     }
     .Some { value: sum }
-}
-
-// Check that a local record still matches this plan and the available input
-// records. Missing inputs are allowed when they were build-only and skipped.
-priv fn matches_plan(cfg: Config, modules: Vec<str>, p: Plan, step_index: u64, identity: Identity, store: str, shell: str, depth: u64) -> bool needs { Machine } fails { Problem } {
-    if depth > 64 || step_index >= p.steps.len() { return false }
-    let step = p.steps[step_index]
-    let source = source_snapshot(cfg, modules, step) ?? { return false }
-    if identity.policy != policy() || identity.source != source { return false }
-    let wanted_shell = if step.action.script == "" { "" } else { shell.clone() }
-    if identity.shell != wanted_shell { return false }
-    if std.json.encode(identity.action) != std.json.encode(step.action) { return false }
-    if identity.inputs.len() != step.inputs.len() { return false }
-    for i in 0..identity.inputs.len() {
-        let dep = identity.inputs[i]
-        let input = step.inputs[i]
-        if dep.slot != input.slot { return false }
-        let dep_path = "$store/${dep.id}"
-        if !exists(dep_path) { continue }
-        let dep_identity = try { load_identity(dep_path)? } catch { _ => return false }
-        if !matches_plan(cfg, modules, p, input.step, dep_identity, store, shell, depth + 1)? { return false }
-    }
-    true
 }
 
 priv fn mark_local(cfg: Config, modules: Vec<str>, p: Plan, store: str, step_index: u64, record_id: str, sum: str, mut built: Vec<Built>, depth: u64) needs { Machine } fails { Problem } {
@@ -218,54 +194,59 @@ priv fn mark_local(cfg: Config, modules: Vec<str>, p: Plan, store: str, step_ind
 }
 
 // Restore a root already present in the local store, cutting its build-only
-// edges even without registry hints. Match the plan and require one record.
+// edges. Every step key (without a git source) is known directly from the plan.
 priv fn local_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) needs { Machine } fails { Problem } {
     if !std.os.linux() || cfg.full { return }
     let store = "${cfg.home}/store"
     let shell = digest("${cfg.root}/bin")?
+    let ids: Vec<str> = []
+    for i in 0..p.steps.len() {
+        let step = p.steps[i]
+        let source = source_snapshot(cfg, modules, step) ?? { ids.push(""); continue }
+        let identity = predicted(step, p, ids, source, shell)? ?? { ids.push(""); continue }
+        ids.push("${sha(std.json.encode(identity))}-${step.action.name}")
+    }
     for root in p.roots {
         if root >= p.steps.len() || built[root].dest != "" { continue }
         let step = p.steps[root]
         if step.inputs.len() == 0 || step.action.archives.len() != 0 { continue }
-        let found_id = ""
-        let found_sum = ""
-        let count: u64 = 0
-        for name in names(store)? {
-            if !name.ends_with("-${step.action.name}") { continue }
-            let dest = "$store/$name"
-            if !dir(dest) { continue }
-            let identity = try { load_identity(dest)? } catch { _ => continue }
-            if !matches_plan(cfg, modules, p, root, identity, store, shell, 0)? { continue }
-            let sum = record_present(store, dest, name.clone(), 0) ?? { continue }
-            count += 1
-            found_id = name.clone()
-            found_sum = sum
-            if count > 1 { break }
-        }
-        if count != 1 { continue }
-        mark_local(cfg, modules, p, store, root, found_id, found_sum, mut built, 0)?
+        let id = ids[root]
+        if id == "" { continue }
+        let dest = "$store/$id"
+        if !dir(dest) { continue }
+        let sum = record_present(store, dest, id.clone(), 0) ?? { continue }
+        mark_local(cfg, modules, p, store, root, id, sum, mut built, 0)?
     }
 }
 
 priv fn cached_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Built>) needs { Machine } fails { Problem } {
-    let file = "${cfg.registry}/cache.json"
-    if !std.os.linux() || cfg.full || cfg.options.github_repo != "" || !exists(file) { return }
-    let hints = json(file) ?? { return }
+    if cfg.full || cfg.options.github_repo != "" || cfg.options.offline || !cfg.options.cache { return }
     let shell = digest("${cfg.root}/bin")?
     let plans: Vec<Option<Candidate>> = []
-    let prior: Vec<Built> = []
+    let ids: Vec<str> = []
+    let shareable: Vec<bool> = []
     for i in 0..p.steps.len() {
         let s = p.steps[i]
-        prior.push(built[i].clone())
-        if !modules[s.module].starts_with("${cfg.home}/recipes/") { plans.push(.None); continue }
-        let identity = predicted(s, prior, shell)? ?? { plans.push(.None); continue }
+        let a = s.action
+        let ok = modules[s.module].starts_with("${cfg.home}/recipes/") && a.source.local == "" && a.source.git == ""
+        for input in s.inputs {
+            if input.step >= i || !shareable[input.step] { ok = false }
+        }
+        shareable.push(ok)
+        if !ok {
+            ids.push("")
+            plans.push(.None)
+            continue
+        }
+        let identity = predicted(s, p, ids, "", shell)? ?? {
+            ids.push("")
+            plans.push(.None)
+            continue
+        }
         let key = sha(std.json.encode(identity))
-        let name = s.action.name
-        let id = "$key-$name"
-        let sum = prop(hints, id)
-        if !valid_hash(sum) { plans.push(.None); continue }
-        prior[i] = Built { dest: "${cfg.home}/store/$id/files", digest: sum.clone(), outputs: s.action.outputs.clone(), reused: true, shareable: true }
-        plans.push(.Some { value: Candidate { identity: identity.clone(), key: key.clone(), id, hint: sum } })
+        let id = "$key-${a.name}"
+        ids.push(id.clone())
+        plans.push(.Some { value: Candidate { identity, key, id } })
     }
     for root in p.roots {
         if root >= p.steps.len() || built[root].dest != "" { continue }

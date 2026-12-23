@@ -109,7 +109,7 @@ test("end-to-end: real bin/thorn + builder.mjs --once -> local coordinator -> ve
     const plan = JSON.parse(planRaw.toString("utf8"))
     const rootStep = plan.steps[plan.roots[0]]
     const identity = {
-      policy: "thorn:linux-v4",
+      policy: "thorn:linux-v5",
       action: rootStep.action,
       inputs: [],
       source: "",

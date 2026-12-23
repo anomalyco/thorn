@@ -121,7 +121,6 @@ for f in Path("pack").glob("*.json"):
         index[r["identity"]["action"]["name"]] = r
 assert set(index) == {"solo", "base", "probe", "relative", "compiler", "libfoo", "app"}
 pack_index = next(Path("pack").glob("*.json")).stem
-(reg/"cache.json").write_text(json.dumps({r["id"]: r["digest"] for r in index.values()}))
 
 def sign(key, record_key, hashes):
     Path("message").write_text(f"anomaly.thorn.cache.v1\n{record_key}\n{hashes}\n")
@@ -176,7 +175,7 @@ store, log = expect("relative", serve("relative"), "restored")
 assert "build base" in log and not (record/"standalone").exists(), log
 assert (record/"files"/"out"/"link").read_text() == "base\n"
 # A global cache hit restores the cached output and its runtime reference,
-# never the build-only compiler even though cache.json knows its digest.
+# never the build-only compiler, with zero cache.json.
 compiler_key = index["compiler"]["id"][:64]
 files.clear()
 requests.clear()

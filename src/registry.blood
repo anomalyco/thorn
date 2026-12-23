@@ -88,7 +88,6 @@ priv fn registry_file(src: str, dst: str) needs { Machine } fails { Problem } {
 
 priv fn registry_snapshot(src: str, tree: str) needs { Machine } fails { Problem } {
     mkdir("$tree/.index")?
-    if exists("$src/cache.json") { registry_file("$src/cache.json", "$tree/cache.json")? }
     if !dir("$src/.index") || absolute("$src/.index")? != "$src/.index" {
         fail problem("missing generated registry index")
     }
