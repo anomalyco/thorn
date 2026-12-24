@@ -6,7 +6,8 @@ import { approved, handleRequest } from "./jobs.mjs"
 export default {
   fetch(req, env) {
     if (req.method !== "POST") return new Response(null, { status: 404 })
-    const { pathname } = new URL(req.url)
+    const raw = new URL(req.url).pathname
+    const pathname = raw.startsWith("/thorn/builder/") ? raw.slice("/thorn/builder".length) : raw
     if (pathname.startsWith("/internal/")) {
       return env.BUILDER.getByName("queue").fetch(req)
     }

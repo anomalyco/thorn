@@ -141,6 +141,14 @@ if [[ -r "$CA_BUNDLE" ]]; then
   install -m 0644 "$CA_BUNDLE" "$STAGE/etc/ssl/certs/ca-certificates.crt"
 fi
 
+# Include C.utf8 locale so statically-linked glibc setlocale(LC_CTYPE, "C.UTF-8")
+# succeeds and libarchive can extract archives with UTF-8 pathnames (e.g. gcc, go).
+if [[ -d /usr/lib/locale/C.utf8 ]]; then
+  mkdir -p "$STAGE/usr/lib/locale"
+  cp -a /usr/lib/locale/C.utf8 "$STAGE/usr/lib/locale/C.utf8"
+  chmod -R a+rX "$STAGE/usr/lib/locale"
+fi
+
 cat > "$STAGE/etc/passwd" <<'EOF'
 root:x:0:0:root:/root:/bin/sh
 builder:x:1000:1000:builder:/mnt/home:/bin/sh
@@ -416,6 +424,8 @@ run_thorn() {
         PATH=/bin:/usr/bin \
         HOME=/mnt/home \
         TMPDIR=/mnt/scratch/tmp \
+        LC_ALL=C.UTF-8 \
+        LOCPATH=/usr/lib/locale \
         SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
         THORN_HOME=/mnt/home \
         THORN_REGISTRY=/mnt/ro/registry \
@@ -430,6 +440,8 @@ run_thorn() {
         PATH=/bin:/usr/bin \
         HOME=/mnt/home \
         TMPDIR=/mnt/scratch/tmp \
+        LC_ALL=C.UTF-8 \
+        LOCPATH=/usr/lib/locale \
         SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
         THORN_HOME=/mnt/home \
         THORN_REGISTRY=/mnt/ro/registry \
@@ -444,6 +456,8 @@ run_thorn() {
         PATH=/bin:/usr/bin \
         HOME=/mnt/home \
         TMPDIR=/mnt/scratch/tmp \
+        LC_ALL=C.UTF-8 \
+        LOCPATH=/usr/lib/locale \
         SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
         THORN_HOME=/mnt/home \
         THORN_REGISTRY=/mnt/ro/registry \

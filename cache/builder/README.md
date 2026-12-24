@@ -96,7 +96,7 @@ and signature-verifies the pinned `thorn` binary and `thorn-packages` commit fro
 On a brand-new host, write `/etc/thorn-builder/env` (`0600 thorn-builder:thorn-builder`):
 
 ```sh
-COORDINATOR_URL=https://thorn-builder.anoma.ly
+COORDINATOR_URL=https://anoma.ly/thorn/builder
 BUILDER_TOKEN=<shared-secret-matching-worker-BUILDER_TOKEN>
 THORN_CORES=8
 THORN_CACHE=1

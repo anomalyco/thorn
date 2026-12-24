@@ -575,7 +575,8 @@ export async function submit({ storage, bucket, catalog, secret, key, archiveSiz
 
 export async function handleRequest(req, { storage, bucket, catalog, secret, token, release = null, now = Date.now() }) {
   if (req.method !== "POST") return statusResp(404)
-  const { pathname } = new URL(req.url)
+  const raw = new URL(req.url).pathname
+  const pathname = raw.startsWith("/thorn/builder/") ? raw.slice("/thorn/builder".length) : raw
 
   if (pathname.startsWith("/internal/")) {
     if (!token) return statusResp(503)
@@ -620,6 +621,19 @@ export async function handleRequest(req, { storage, bucket, catalog, secret, tok
         now,
       })
       return res.status === 200 ? json({ ok: true }, 200) : statusResp(res.status)
+    }
+
+    if (pathname === "/internal/requeue-failed") {
+      const entries = await storage.list({ prefix: "job:" })
+      const requeued = []
+      for (const [k, job] of entries) {
+        if (job?.state !== "failed" || !approved(catalog, job.key)) continue
+        if (await bucket.head(`v1/${job.key}`)) continue
+        await storage.put(k, { key: job.key, state: "queued", queuedAt: now, attempt: 0 })
+        await writeStatus(bucket, job.key, "queued", now, 0)
+        requeued.push(job.key)
+      }
+      return json({ requeued }, 200)
     }
 
     return statusResp(404)
