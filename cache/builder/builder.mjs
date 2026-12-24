@@ -2,6 +2,8 @@
 // Outbound-polling bare-metal builder daemon for Thorn's global binary cache.
 // Security boundary: holds ZERO signing keys, ZERO R2 credentials, and opens
 // ZERO inbound ports. Only talks outbound HTTPS to the Coordinator Worker.
+// By default (THORN_BUILDER_VM=1), every build runs in a fresh ephemeral KVM
+// microVM that never receives BUILDER_TOKEN and cannot mutate the host store.
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
@@ -9,9 +11,23 @@ import { cpus } from "node:os"
 import { join } from "node:path"
 import { Readable } from "node:stream"
 import { encodeSubmitFrame, SUBMIT_CONTENT_TYPE } from "../demand/jobs.mjs"
+import {
+  DEFAULT_OUT_SIZE,
+  DEFAULT_SCRATCH_SIZE,
+  DEFAULT_VM_TIMEOUT_MS,
+  defaultVmMemoryMb,
+  runVmBuild,
+  sanitizedEnv,
+} from "./vm.mjs"
 
 const hash = /^[a-f0-9]{64}$/
 const sha256 = data => createHash("sha256").update(data).digest("hex")
+
+function parseVmFlag(raw) {
+  if (raw === undefined || raw === "" || raw === "1") return true
+  if (raw === "0") return false
+  throw Error(`invalid THORN_BUILDER_VM value: ${JSON.stringify(raw)} (expected 0 or 1)`)
+}
 
 export function loadConfig(env = process.env, argv = process.argv.slice(2)) {
   const coordinatorUrl = (env.COORDINATOR_URL ?? "").replace(/\/+$/, "")
@@ -32,6 +48,16 @@ export function loadConfig(env = process.env, argv = process.argv.slice(2)) {
     approvedPath: env.APPROVED_JSON || "",
     pollIntervalMs: Number(env.POLL_INTERVAL_MS || 5000),
     heartbeatIntervalMs: Number(env.HEARTBEAT_INTERVAL_MS || 60000),
+    vm: parseVmFlag(env.THORN_BUILDER_VM),
+    vmQemuBin: env.THORN_VM_QEMU || "qemu-system-x86_64",
+    vmKernel: env.THORN_VM_KERNEL || "/var/lib/thorn-builder/vm/vmlinuz",
+    vmInitrd: env.THORN_VM_INITRD || "/var/lib/thorn-builder/vm/initrd.img",
+    vmRoImage: env.THORN_VM_RO_IMAGE || "",
+    vmStoreImage: env.THORN_VM_STORE_IMAGE || "",
+    vmMemoryMb: Number(env.THORN_VM_MEMORY_MB || defaultVmMemoryMb()),
+    vmScratchSize: env.THORN_VM_SCRATCH_SIZE || DEFAULT_SCRATCH_SIZE,
+    vmOutSize: env.THORN_VM_OUT_SIZE || DEFAULT_OUT_SIZE,
+    vmTimeoutMs: Number(env.THORN_VM_TIMEOUT_MS || DEFAULT_VM_TIMEOUT_MS),
   }
 }
 
@@ -77,7 +103,7 @@ function runCommand(bin, args, env, { captureStdout = true, logLimit = 8192 } = 
 
 async function cleanupDir(dir) {
   if (!existsSync(dir)) return
-  await runCommand("chmod", ["-R", "u+w", dir], process.env, { captureStdout: false }).catch(() => {})
+  await runCommand("chmod", ["-R", "u+w", dir], sanitizedEnv(), { captureStdout: false }).catch(() => {})
   rmSync(dir, { recursive: true, force: true })
 }
 
@@ -119,7 +145,7 @@ async function reportFail(cfg, key, leaseId, error, log) {
   }).catch(err => console.error(`failed to report failure for ${key}: ${err.message}`))
 }
 
-export async function processOnce(cfg) {
+export async function processOnce(cfg, { signal } = {}) {
   const claimRes = await apiPost(cfg, "/internal/claim")
   if (claimRes.status === 204) return { claimed: false }
   if (!claimRes.ok) throw Error(`claim HTTP ${claimRes.status}: ${await claimRes.text()}`)
@@ -129,11 +155,16 @@ export async function processOnce(cfg) {
     throw Error("malformed claim response")
   }
 
-  mkdirSync(cfg.thornHome, { recursive: true })
+  if (!cfg.vm) mkdirSync(cfg.thornHome, { recursive: true })
   mkdirSync(cfg.workDir, { recursive: true })
   const jobDir = mkdtempSync(join(cfg.workDir, `job-${key.slice(0, 12)}-`))
   const packDir = join(jobDir, "pack")
   mkdirSync(packDir, { recursive: true })
+
+  const jobAbort = new AbortController()
+  const onParentAbort = () => jobAbort.abort()
+  if (signal?.aborted) jobAbort.abort()
+  else signal?.addEventListener("abort", onParentAbort, { once: true })
 
   let leaseLost = false
   const hbTimer = setInterval(async () => {
@@ -142,7 +173,10 @@ export async function processOnce(cfg) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ leaseId }),
       })
-      if (res.status === 409 || res.status === 410) leaseLost = true
+      if (res.status === 409 || res.status === 410) {
+        leaseLost = true
+        jobAbort.abort()
+      }
     } catch (err) {
       console.error(`heartbeat error for ${key}: ${err.message}`)
     }
@@ -152,30 +186,59 @@ export async function processOnce(cfg) {
   let logTail = ""
   const env = buildEnv(cfg)
   try {
-    const planRun = await runCommand(cfg.thornBin, ["plan", entry.spec, "--json"], env)
-    logTail += planRun.log
-    if (planRun.code !== 0) {
-      const msg = `plan exited ${planRun.code}`
-      await reportFail(cfg, key, leaseId, msg, logTail)
-      return { claimed: true, key, state: "failed", error: msg }
-    }
-    const planText = planRun.stdout.toString("utf8")
-    if (sha256(planRun.stdout) !== entry.plan) {
-      const msg = "plan mismatch"
-      await reportFail(cfg, key, leaseId, msg, logTail)
-      return { claimed: true, key, state: "failed", error: msg }
+    let planText
+    let indexHash
+
+    if (cfg.vm) {
+      const vmRes = await runVmBuild(cfg, {
+        spec: entry.spec,
+        expectedPlan: entry.plan,
+        jobDir,
+        packDir,
+        signal: jobAbort.signal,
+      })
+      logTail = vmRes.log
+      if (leaseLost) return { claimed: true, key, state: "lease_lost" }
+      // On daemon shutdown, leave the lease to expire instead of triggering a 7-day cooldown.
+      if (signal?.aborted) return { claimed: true, key, state: "aborted" }
+      if (vmRes.status !== "ok") {
+        await reportFail(cfg, key, leaseId, vmRes.status, logTail)
+        return { claimed: true, key, state: "failed", error: vmRes.status }
+      }
+      // Independently re-verify the guest's plan digest on the host.
+      if (!vmRes.planBytes || sha256(vmRes.planBytes) !== entry.plan) {
+        const msg = "plan mismatch"
+        await reportFail(cfg, key, leaseId, msg, logTail)
+        return { claimed: true, key, state: "failed", error: msg }
+      }
+      planText = vmRes.planBytes.toString("utf8")
+      indexHash = vmRes.indexHash
+    } else {
+      const planRun = await runCommand(cfg.thornBin, ["plan", entry.spec, "--json"], env)
+      logTail += planRun.log
+      if (planRun.code !== 0) {
+        const msg = `plan exited ${planRun.code}`
+        await reportFail(cfg, key, leaseId, msg, logTail)
+        return { claimed: true, key, state: "failed", error: msg }
+      }
+      planText = planRun.stdout.toString("utf8")
+      if (sha256(planRun.stdout) !== entry.plan) {
+        const msg = "plan mismatch"
+        await reportFail(cfg, key, leaseId, msg, logTail)
+        return { claimed: true, key, state: "failed", error: msg }
+      }
+
+      const packRun = await runCommand(cfg.thornBin, ["pack", packDir, entry.spec], env)
+      logTail += packRun.log
+      if (leaseLost) return { claimed: true, key, state: "lease_lost" }
+      if (packRun.code !== 0) {
+        const msg = `pack exited ${packRun.code}`
+        await reportFail(cfg, key, leaseId, msg, logTail)
+        return { claimed: true, key, state: "failed", error: msg }
+      }
+      indexHash = packRun.stdout.toString("utf8").trim()
     }
 
-    const packRun = await runCommand(cfg.thornBin, ["pack", packDir, entry.spec], env)
-    logTail += packRun.log
-    if (leaseLost) return { claimed: true, key, state: "lease_lost" }
-    if (packRun.code !== 0) {
-      const msg = `pack exited ${packRun.code}`
-      await reportFail(cfg, key, leaseId, msg, logTail)
-      return { claimed: true, key, state: "failed", error: msg }
-    }
-
-    const indexHash = packRun.stdout.toString("utf8").trim()
     if (!hash.test(indexHash)) {
       const msg = "bad pack ID"
       await reportFail(cfg, key, leaseId, msg, logTail)
@@ -202,8 +265,10 @@ export async function processOnce(cfg) {
       archivePath: join(packDir, `${record.blob}.tar.zst`),
     })
 
-    // Opportunistically publish any missing runtime closure records that are also in approved.json.
-    if (cfg.approvedPath && existsSync(cfg.approvedPath)) {
+    // In direct mode only, opportunistically publish missing runtime closure records
+    // that are also in approved.json. Skipped in VM mode so recipe JS never runs on
+    // the host and a compromised build of package A cannot submit a dependency B.
+    if (!cfg.vm && cfg.approvedPath && existsSync(cfg.approvedPath)) {
       const approvedCatalog = JSON.parse(readFileSync(cfg.approvedPath, "utf8"))
       const refs = Array.isArray(record.runtime) ? record.runtime : (Array.isArray(record.references) ? record.references : [])
       for (const refId of refs) {
@@ -231,31 +296,49 @@ export async function processOnce(cfg) {
 
     return { claimed: true, key, state: result.state }
   } catch (err) {
+    if (leaseLost) return { claimed: true, key, state: "lease_lost" }
+    if (signal?.aborted) return { claimed: true, key, state: "aborted" }
     await reportFail(cfg, key, leaseId, err.message, logTail)
     return { claimed: true, key, state: "failed", error: err.message }
   } finally {
     clearInterval(hbTimer)
+    signal?.removeEventListener("abort", onParentAbort)
     await cleanupDir(jobDir)
   }
 }
 
+function sleep(ms, signal) {
+  return new Promise(resolve => {
+    if (signal?.aborted) return resolve()
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener("abort", onAbort, { once: true })
+  })
+}
+
 async function main() {
   const cfg = loadConfig()
+  const shutdown = new AbortController()
+  const stop = () => shutdown.abort()
+  process.on("SIGTERM", stop)
+  process.on("SIGINT", stop)
+
   if (cfg.once) {
-    const res = await processOnce(cfg)
+    const res = await processOnce(cfg, { signal: shutdown.signal })
     console.log(JSON.stringify(res))
     return
   }
 
-  let stopping = false
-  const stop = () => { stopping = true }
-  process.on("SIGTERM", stop)
-  process.on("SIGINT", stop)
-
   let backoff = cfg.pollIntervalMs
-  while (!stopping) {
+  while (!shutdown.signal.aborted) {
     try {
-      const res = await processOnce(cfg)
+      const res = await processOnce(cfg, { signal: shutdown.signal })
       backoff = cfg.pollIntervalMs
       if (res.claimed) {
         console.log(JSON.stringify(res))
@@ -265,7 +348,7 @@ async function main() {
       console.error(`poll error: ${err.message}`)
       backoff = Math.min(backoff * 2, 60_000)
     }
-    if (!stopping) await new Promise(r => setTimeout(r, backoff))
+    if (!shutdown.signal.aborted) await sleep(backoff, shutdown.signal)
   }
 }
 

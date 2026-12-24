@@ -183,6 +183,7 @@ test("end-to-end: real bin/thorn + builder.mjs --once -> local coordinator -> ve
       THORN_REGISTRY: registryDir,
       THORN_HOME: builderHome,
       THORN_WORK_DIR: builderWork,
+      THORN_BUILDER_VM: "0",
       THORN_CORES: "4",
       THORN_CACHE: "0",
       THORN_OFFLINE: "1",

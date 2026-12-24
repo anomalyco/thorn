@@ -7,30 +7,42 @@ Wants=network-online.target
 Type=simple
 User=thorn-builder
 Group=thorn-builder
+SupplementaryGroups=kvm
 StateDirectory=thorn-builder
 StateDirectoryMode=0750
 WorkingDirectory=/var/lib/thorn-builder
-# Contains COORDINATOR_URL and BUILDER_TOKEN (mode 0600, owned by root:thorn-builder or thorn-builder).
-# Never place signing keys or R2 credentials on this host.
-EnvironmentFile=/etc/thorn-builder/env
+# Defaults (overridable via /etc/thorn-builder/env).
+Environment=THORN_BUILDER_VM=1
+Environment=THORN_VM_KERNEL=/var/lib/thorn-builder/vm/vmlinuz
+Environment=THORN_VM_INITRD=/var/lib/thorn-builder/vm/initrd.img
+Environment=THORN_VM_STORE_IMAGE=/var/lib/thorn-builder/vm/store.img
 Environment=THORN_HOME=/var/lib/thorn-builder/store
 Environment=THORN_WORK_DIR=/var/lib/thorn-builder/work
 Environment=THORN_BIN=/var/lib/thorn-builder/bin/thorn
 Environment=THORN_REGISTRY=/var/lib/thorn-builder/registry
 Environment=THORN_CACHE=1
+# Contains COORDINATOR_URL and BUILDER_TOKEN (mode 0600, owned by thorn-builder).
+# Never place signing keys or R2 credentials on this host.
+EnvironmentFile=/etc/thorn-builder/env
 ExecStart=/usr/bin/node /var/lib/thorn-builder/builder/cache/builder/builder.mjs
 Restart=always
 RestartSec=10
+TimeoutStopSec=30
 Nice=5
-# Unprivileged user namespaces and mounting a fresh /proc inside them are required
-# by Casket for isolated builds, so RestrictNamespaces and ProtectKernelTunables
-# (which overmounts /proc/sys read-only and blocks unprivileged proc mounts) are left off.
+# Builds run inside ephemeral KVM microVMs (Casket uses user+pid namespaces inside
+# the guest kernel, not on the host). If temporarily debugging with THORN_BUILDER_VM=0,
+# drop RestrictNamespaces and ProtectKernelTunables so Casket can mount a fresh /proc.
+NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
+ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-ReadWritePaths=/var/lib/thorn-builder
+RestrictNamespaces=true
+DevicePolicy=closed
+DeviceAllow=/dev/kvm rw
+ReadWritePaths=/var/lib/thorn-builder/work /var/lib/thorn-builder/store
 # Keep memory headroom for large C++/Rust builds while protecting host sshd/tailscaled.
 MemoryHigh=85%
 MemoryMax=92%
