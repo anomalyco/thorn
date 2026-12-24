@@ -23,7 +23,7 @@ const packages = "../../../thorn-packages"
 const [version, revision, ...given] = process.argv.slice(2)
 if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version ?? "") || !/^[0-9a-f]{40}$/.test(revision ?? ""))
   throw Error("usage: node catalog.mjs VERSION REVISION [package selections...]")
-const specs = given.length ? given : Object.values(JSON.parse(readFileSync("image/approved.json"))).map(e => e.spec)
+const specs = [...new Set(given.length ? given : Object.values(JSON.parse(readFileSync("image/approved.json"))).map(e => e.spec))]
 const delegated = name => {
   const file = `image/registry/${name}/package.json`
   return existsSync(file) && "delegate" in JSON.parse(readFileSync(file, "utf8"))

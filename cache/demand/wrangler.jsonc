@@ -4,6 +4,7 @@
   "main": "index.mjs",
   "compatibility_date": "2026-01-01",
   "workers_dev": false,
+  "routes": [{ "pattern": "thorn-builder.anoma.ly", "custom_domain": true }],
   "preview_urls": false,
   "observability": { "enabled": true },
   "durable_objects": { "bindings": [{ "class_name": "Builder", "name": "BUILDER" }] },
