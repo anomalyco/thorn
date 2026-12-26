@@ -97,9 +97,12 @@ static int win_find_command(const char *path, const char *cmd, int allow_shell, 
     while (*p) {
         const char *semi = strchr(p, ';');
         size_t dlen = semi ? (size_t)(semi - p) : strlen(p);
+        int is_abs = (dlen >= 3 && ((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')) &&
+                      p[1] == ':' && (p[2] == '\\' || p[2] == '/')) ||
+                     (dlen >= 3 && p[0] == '\\' && p[1] == '\\' && p[2] != '\\' && p[2] != '/');
         while (dlen > 0 && (p[dlen - 1] == '/' || p[dlen - 1] == '\\'))
             dlen--;
-        if (dlen > 0) {
+        if (is_abs && dlen > 0) {
             if (has_ext) {
                 if (snprintf(out, cap, "%.*s\\%s", (int)dlen, p, cmd) < (int)cap && thorn_executable(out))
                     return 1;
@@ -195,6 +198,81 @@ static char *win_build_command(char **argv) {
         line[len] = 0;
         free(quoted);
     }
+    return line;
+}
+
+// Quote one token for `cmd.exe /d /v:off /s /c "<inner>"`. Inside double quotes
+// cmd.exe treats whitespace and & | < > ^ ( ) ; , = literally, but it does not
+// recognize \" as an escape and still expands %VAR% and splits on CR/LF. Fail
+// closed on those characters instead of risking command injection.
+static char *win_quote_cmd_arg(const char *arg, int always_quote, const char *cmd_name) {
+    size_t len = strlen(arg);
+    int need = always_quote || len == 0;
+    for (size_t i = 0; i < len; i++) {
+        char c = arg[i];
+        if (c == '"' || c == '%' || c == '\r' || c == '\n') {
+            fail("%s: cannot safely pass argument containing '\"', '%%', or newline to batch file", cmd_name);
+            return NULL;
+        }
+        if (c == ' ' || c == '\t' || c == '\v' || c == '\f' ||
+            c == '&' || c == '|' || c == '<' || c == '>' || c == '^' ||
+            c == '(' || c == ')' || c == ';' || c == ',' || c == '=')
+            need = 1;
+    }
+    char *out = (char *)malloc(len + (need ? 3 : 1));
+    if (!out) {
+        fail("out of memory building command line");
+        return NULL;
+    }
+    if (need) {
+        out[0] = '"';
+        memcpy(out + 1, arg, len);
+        out[len + 1] = '"';
+        out[len + 2] = 0;
+    } else {
+        memcpy(out, arg, len + 1);
+    }
+    return out;
+}
+
+static char *win_build_cmd_command(const char *resolved, char **argv) {
+    static const char prefix[] = "cmd.exe /d /v:off /s /c \"";
+    size_t cap = 256, len = sizeof prefix - 1;
+    char *line = (char *)malloc(cap);
+    if (!line) {
+        fail("out of memory building command line");
+        return NULL;
+    }
+    memcpy(line, prefix, len);
+    line[len] = 0;
+    for (size_t i = 0; argv[i]; i++) {
+        const char *tok = i == 0 ? resolved : argv[i];
+        char *quoted = win_quote_cmd_arg(tok, i == 0, argv[0]);
+        if (!quoted) {
+            free(line);
+            return NULL;
+        }
+        size_t qlen = strlen(quoted);
+        if (len + qlen + 3 > cap) {
+            while (len + qlen + 3 > cap)
+                cap *= 2;
+            char *grown = (char *)realloc(line, cap);
+            if (!grown) {
+                free(quoted);
+                free(line);
+                fail("out of memory building command line");
+                return NULL;
+            }
+            line = grown;
+        }
+        if (i)
+            line[len++] = ' ';
+        memcpy(line + len, quoted, qlen);
+        len += qlen;
+        free(quoted);
+    }
+    line[len++] = '"';
+    line[len] = 0;
     return line;
 }
 
@@ -328,17 +406,9 @@ int thorn_exec(const char *path, const char *prompt, char **argv) {
     if (win_is_batch_name(resolved)) {
         if (!win_system_cmd(app, sizeof app))
             return fail("cannot locate cmd.exe");
-        char *saved0 = argv[0];
-        argv[0] = resolved;
-        char *inner = win_build_command(argv);
-        argv[0] = saved0;
-        if (!inner)
-            return fail("out of memory building command line");
-        size_t need = strlen(inner) + 32;
-        line = (char *)malloc(need);
-        if (line)
-            snprintf(line, need, "cmd.exe /d /s /c \"%s\"", inner);
-        free(inner);
+        line = win_build_cmd_command(resolved, argv);
+        if (!line)
+            return -1;
     } else {
         snprintf(app, sizeof app, "%s", resolved);
         char *saved0 = argv[0];

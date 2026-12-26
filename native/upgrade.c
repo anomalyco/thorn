@@ -7,10 +7,13 @@ int thorn_upgrade_lock(const char *root) {
     if (snprintf(receipt, sizeof receipt, "%s/install.json", root) >= (int)sizeof receipt ||
         snprintf(binary, sizeof binary, "%s/thorn.exe", root) >= (int)sizeof binary)
         return fail("unsafe or busy Thorn installation: %s", root);
+    DWORD root_attr = win_attrs_utf8(root);
     DWORD self_attr = win_attrs_utf8(exe);
     DWORD bin_attr = win_attrs_utf8(binary);
     DWORD rec_attr = win_attrs_utf8(receipt);
-    if (self_attr == INVALID_FILE_ATTRIBUTES || (self_attr & FILE_ATTRIBUTE_DIRECTORY) ||
+    if (root_attr == INVALID_FILE_ATTRIBUTES || !(root_attr & FILE_ATTRIBUTE_DIRECTORY) ||
+        (root_attr & FILE_ATTRIBUTE_REPARSE_POINT) ||
+        self_attr == INVALID_FILE_ATTRIBUTES || (self_attr & FILE_ATTRIBUTE_DIRECTORY) ||
         bin_attr == INVALID_FILE_ATTRIBUTES || (bin_attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
         rec_attr == INVALID_FILE_ATTRIBUTES || (rec_attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
         return fail("unsafe or busy Thorn installation: %s", root);
@@ -18,13 +21,19 @@ int thorn_upgrade_lock(const char *root) {
     HANDLE he = wexe ? CreateFileW(wexe, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                    NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
     HANDLE hb = wbin ? CreateFileW(wbin, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                   NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
+                                   NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL) : INVALID_HANDLE_VALUE;
     free(wexe);
     free(wbin);
+    FILE_BASIC_INFO bb;
     FILE_ID_INFO ie, ib;
+    FILE_ID_128 zero_id;
+    memset(&zero_id, 0, sizeof zero_id);
     int same = he != INVALID_HANDLE_VALUE && hb != INVALID_HANDLE_VALUE &&
+               GetFileInformationByHandleEx(hb, FileBasicInfo, &bb, sizeof bb) &&
+               (bb.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0 &&
                GetFileInformationByHandleEx(he, FileIdInfo, &ie, sizeof ie) &&
                GetFileInformationByHandleEx(hb, FileIdInfo, &ib, sizeof ib) &&
+               memcmp(&ie.FileId, &zero_id, sizeof zero_id) != 0 &&
                ie.VolumeSerialNumber == ib.VolumeSerialNumber &&
                memcmp(&ie.FileId, &ib.FileId, sizeof ie.FileId) == 0;
     if (he != INVALID_HANDLE_VALUE) CloseHandle(he);

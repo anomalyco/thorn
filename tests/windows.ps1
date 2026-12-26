@@ -223,6 +223,15 @@ export default thorn.build({
     Check ($r.Code -eq 42) "exit code forwarding failed: got $($r.Code)"
     $r = Invoke-Proc $cli @('run', 'thorn.js', '--', 'wrap', 'arg1') $proj (& $makeEnv $store)
     Check ($r.Code -eq 0 -and $r.Out.Trim() -eq 'batch:windows-amd64:from-src:hi:arg1') "run .cmd failed: $($r.Code) out=[$($r.Out)] err=[$($r.Err)]"
+    # Batch quoting must keep cmd.exe metacharacters literal and fail closed on ", %, CR, and LF.
+    $r = Invoke-Proc $cli @('run', 'thorn.js', '--', 'wrap', 'a&echo.INJECTED') $proj (& $makeEnv $store)
+    Check ($r.Code -eq 0 -and $r.Out.Trim() -eq 'batch:windows-amd64:from-src:hi:"a&echo.INJECTED"') "batch metachar quoting failed: $($r.Code) out=[$($r.Out)] err=[$($r.Err)]"
+    $r = Invoke-Proc $cli @('run', 'thorn.js', '--', 'wrap', 'a^|b(c);d,e=f') $proj (& $makeEnv $store)
+    Check ($r.Code -eq 0 -and $r.Out.Trim() -eq 'batch:windows-amd64:from-src:hi:"a^|b(c);d,e=f"') "batch caret/pipe quoting failed: $($r.Code) out=[$($r.Out)] err=[$($r.Err)]"
+    foreach ($bad in @('a"&echo INJECTED&"', 'x %OS%', "a`necho INJECTED", "a`recho INJECTED")) {
+        $r = Invoke-Proc $cli @('run', 'thorn.js', '--', 'wrap', $bad) $proj (& $makeEnv $store)
+        Check ($r.Code -ne 0 -and $r.Out -notmatch 'INJECTED' -and $r.Out -notmatch 'Windows_NT' -and $r.Err -match 'cannot safely pass argument') "batch arg should be rejected: code=$($r.Code) out=[$($r.Out)] err=[$($r.Err)]"
+    }
     # Backslash recipe path works.
     $r = Invoke-Proc $cli @('run', 'proj\thorn.js', '--', 'probe') $work (& $makeEnv $store)
     Check ($r.Code -eq 0 -and $r.Out.Trim() -eq 'windows-amd64:from-src:hi') "backslash recipe path failed: $($r.Err)"

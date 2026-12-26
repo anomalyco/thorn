@@ -160,7 +160,8 @@ static DWORD win_attrs_utf8(const char *path) {
 
 static int win_is_dir(const char *path) {
     DWORD a = win_attrs_utf8(path);
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
+           (a & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
 }
 
 // Create an NTFS directory junction so directory links work without Developer
