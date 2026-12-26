@@ -155,7 +155,6 @@ priv fn registry_update(cfg: Config) -> str needs { Machine } fails { Problem } 
     seal(tree)?
     write("$stage/sha256", digest(tree)?)?
     let base = "$home/registry"
-    if exists(base)? { ok(Sys.exchange(c(stage)?, c(base)?))? }
-    else { move_to(stage, base)? }
+    replace_dir(stage, base)?
     revision
 }

@@ -133,11 +133,8 @@ priv fn read_launch(home: str, key: str) -> Option<LaunchCache> needs { Machine 
 }
 
 priv fn store_launch(path: str, body: str) needs { Machine } fails { Problem } {
-    let parent = parent(path)
-    mkdir(parent)?
-    let tmp = "$parent/.tmp-${casket.Native.random()}-${casket.Native.random()}"
-    write(tmp, body)?
-    move_to(tmp, path)?
+    mkdir(parent(path))?
+    write(path, body)?
 }
 
 priv fn remember_launch(home: str, key: str, build: Build, directories: Vec<str>, command: str) needs { Machine } {

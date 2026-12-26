@@ -248,7 +248,7 @@ priv fn materialize(record: str, store: str, outputs: Vec<str>, own: str) -> str
     if paths.len() != 0 {
         // Keep canonical bytes for downstream builds and packs. Copy before
         // writing so a restored hardlink cannot modify another file.
-        move_to(files, "$record/portable")?
+        move_scratch(files, "$record/portable")?
         copy("$record/portable", files)?
         let prefix = "${store_prefix()}/"
         for rel in paths {

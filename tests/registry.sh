@@ -63,6 +63,21 @@ export THORN_REGISTRY_URL=$repo GIT_CONFIG_COUNT=0
 # Reconstruct the old recipe after eviction using the locked commit.
 mv "$THORN_HOME/recipes" "$tmp/evicted"
 "$cli" plan "$tmp/project.js" --json | jq -e '.steps[0] | .version=="1.0.0" and .action.script=="echo original"' >/dev/null
+# A damaged recipe bundle is replaced on both locked and unlocked plans.
+damaged=$(find "$THORN_HOME/recipes" -path '*/probe/default.js' -print -quit)
+chmod u+w "$damaged"
+: > "$damaged"
+"$cli" plan "$tmp/project.js" --json 2>"$tmp/log" | jq -e '.steps[0] | .version=="1.0.0" and .action.script=="echo original"' >/dev/null
+grep -q 'replacing damaged recipe bundle' "$tmp/log"
+"$cli" plan probe@lts --json >/dev/null
+for f in "$THORN_HOME"/recipes/*/probe/default.js; do
+  if [[ $f != "$damaged" ]]; then
+    chmod u+w "$f"
+    : > "$f"
+  fi
+done
+"$cli" plan probe@lts --json 2>"$tmp/log" | jq -e '.steps[0] | .version=="2.0.0" and .action.script=="echo new"' >/dev/null
+grep -q 'replacing damaged recipe bundle' "$tmp/log"
 [[ $(THORN_REGISTRY=$repo "$cli" versions probe) == 3.0.0 ]]
 THORN_REGISTRY=$repo reject registry update
 

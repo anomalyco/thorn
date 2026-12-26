@@ -210,7 +210,7 @@ priv fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine 
         if want != "" && !valid_hash(want) { fail problem("invalid recipe digest") }
         let base = "${cfg.home}/recipes"
         let bundle = want.clone()
-        if want == "" || !dir("$base/$want")? {
+        if want == "" || !dir("$base/$want")? || digest("$base/$want")? != want {
             let stage = temp(cfg.home)?
             defer { if exists(stage) ?? false { clean(stage) } }
             let revision = prop(selection, "revision")
@@ -229,7 +229,12 @@ priv fn catalog(cfg: Config, file: str, address: str) -> Module needs { Machine 
                 bundle = digest(stage)?
             }
             if want != "" && bundle != want { fail fault(.Unlocked, "missing pinned recipe for $address", "restore the snapshot or update explicitly") }
-            if !dir("$base/$bundle")? { move_to(stage, "$base/$bundle")? }
+            let root = "$base/$bundle"
+            if exists(root)? && (!dir(root)? || digest(root)? != bundle) {
+                notice(.Warning, address, "replacing damaged recipe bundle $bundle")
+                discard(cfg, root)?
+            }
+            if !dir(root)? { publish(stage, root)? }
             selection = set(selection, "bundle", text(bundle))
             if want == "" {
                 if registry_revision(cfg)? is .Some { value } { selection = set(selection, "revision", text(value)) }

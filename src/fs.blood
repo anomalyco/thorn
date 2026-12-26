@@ -36,7 +36,8 @@ priv fn normalize_link(target: str) -> str {
     if std.os.target_os() == 2u8 { normalize_path(target) } else { target.clone() }
 }
 
-priv fn move_to(from: str, to: str) needs { Machine } fails { Problem } {
+// Raw rename without syncing; use publish, replace_dir or write for durable state.
+priv fn move_scratch(from: str, to: str) needs { Machine } fails { Problem } {
     if std.os.target_os() == 2u8 {
         try { std.sys.Fs.rename(from, to)? } catch { _ => fail problem("rename ${from} to ${to}") }
     } else {
@@ -74,7 +75,7 @@ priv fn clean(path: str) needs { Machine } {
 // real name. The run directory is removed later or swept by the next writer.
 priv fn discard(cfg: Config, path: str) needs { Machine } fails { Problem } {
     let trash = "${cfg.tmp}/trash-${casket.Native.random()}"
-    move_to(path, trash)?
+    move_scratch(path, trash)?
     clean(trash)
 }
 
@@ -82,7 +83,15 @@ priv fn discard(cfg: Config, path: str) needs { Machine } fails { Problem } {
 // miss; a published entry with lost contents would not be.
 priv fn publish(from: str, to: str) needs { Machine } fails { Problem } {
     ok(Sys.sync(c(from)?))?
-    move_to(from, to)?
+    move_scratch(from, to)?
+}
+
+// Flush a staged directory before atomically swapping it with base (or moving
+// it into place when base does not yet exist).
+priv fn replace_dir(stage: str, base: str) needs { Machine } fails { Problem } {
+    ok(Sys.sync(c(stage)?))?
+    if exists(base)? { ok(Sys.exchange(c(stage)?, c(base)?))? }
+    else { move_scratch(stage, base)? }
 }
 
 priv fn copy(src: str, dst: str) needs { Machine } fails { Problem } { ok(Sys.copy(c(src)?, c(dst)?))? }

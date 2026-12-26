@@ -163,9 +163,7 @@ priv fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> Loc
     let current = lock_body(json("${cfg.tmp}/next")?)
     let old = lock_body(json("${cfg.tmp}/lock")?)
     let body = std.json.encode(current)
-    let next = "${r.lock}.${casket.Native.random()}"
-    write(next, "${std.json.format_pretty(body) ?? body.clone()}\n")?
-    move_to(next, r.lock)?
+    write(r.lock, "${std.json.format_pretty(body) ?? body.clone()}\n")?
     let before = field(old, "packages")
     let after = field(current, "packages")
     let changes: Vec<Change> = []

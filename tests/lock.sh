@@ -122,4 +122,26 @@ if [[ $(id -u) != 0 ]]; then
   "$cli" lock
   jq -e '.packages["root:probe@2"].version == "2.0.0"' thorn.lock >/dev/null
 fi
+# A failed lock replacement leaves no temporary file behind.
+if [[ $(uname -s) == Linux ]] && command -v unshare >/dev/null &&
+  unshare -rm sh -c 'mount --bind "$1" "$1"' _ saved 2>/dev/null; then
+  mkdir -p "$testdir/busy"
+  (
+    cd "$testdir/busy"
+    cat > project.js <<'JS'
+const dep = thorn.import("dep")
+export default [dep]
+JS
+    "$cli" lock
+    cp thorn.lock "$testdir/busy.lock"
+    for cmd in lock update; do
+      if unshare -rm sh -c 'mount --bind thorn.lock thorn.lock && exec "$1" "$2"' _ "$cli" "$cmd" 2>"$testdir/busy.err"; then
+        exit 1
+      fi
+      grep -q "cannot write $testdir/busy/thorn.lock" "$testdir/busy.err"
+      cmp "$testdir/busy.lock" thorn.lock
+      [[ $(ls -A | LC_ALL=C sort | tr '\n' ' ') == "project.js thorn.lock " ]]
+    done
+  )
+fi
 echo 'lock passed'

@@ -99,8 +99,7 @@ priv fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: 
         record(cfg, "imports", key, data)?
     }
     if !scoped {
-        write("$tmp.tree", tree)?
-        move_to("$tmp.tree", "$base/$id-$rev.tree")?
+        write("$base/$id-$rev.tree", tree)?
     }
     git_entry(root, entry, address, source)?
 }

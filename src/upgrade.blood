@@ -112,16 +112,14 @@ priv fn upgrade_direct(exe: str, root: str, tmp: str, allow_downgrade: bool) -> 
     let target = upgrade_target(r, platform)?
     let record = UpgradeSeen { channel: channel.clone(), sequence: if m.sequence > floor { m.sequence } else { floor }, version: r.version.clone() }
     if file_hash(exe)? == target.sha256 {
-        write("$tmp/seen", std.json.encode(record))?
-        move_to("$tmp/seen", seen_path)?
+        write(seen_path, std.json.encode(record))?
         return Upgrade.Current { version: r.version.clone() }
     }
     if !r.required && !revoked && r.rollout_percent < 100 {
         let path = "$root/.rollout"
         let bucket = std.text.parse_u64(try { read(path)? } catch { _ => "" }) ?? 100u64
         if bucket >= 100 {
-            write("$tmp/bucket", "${casket.Native.random() % 100u32}")?
-            move_to("$tmp/bucket", path)?
+            write(path, "${casket.Native.random() % 100u32}")?
             bucket = std.text.parse_u64(read(path)?) ?? 0u64
         }
         if bucket >= r.rollout_percent { return Upgrade.Deferred { version: r.version.clone() } }
@@ -148,8 +146,7 @@ priv fn upgrade_direct(exe: str, root: str, tmp: str, allow_downgrade: bool) -> 
     let out = try { std.sys.Process.run_status(cmd)? } catch { _ => fail problem("cannot start downloaded Thorn") }
     let success = match out.status { .Code { code } => code == 0, _ => false }
     if !success || out.stdout.trim() != "thorn ${r.version}" { fail problem("downloaded Thorn failed its version check") }
-    write("$tmp/seen", std.json.encode(record))?
-    move_to("$tmp/seen", seen_path)?
-    move_to(next, exe)?
+    write(seen_path, std.json.encode(record))?
+    publish(next, exe)?
     Upgrade.Updated { version: r.version.clone() }
 }

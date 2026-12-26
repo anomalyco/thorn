@@ -18,8 +18,7 @@ priv fn private_recipe(cfg: Config, repo: str, commit: str, dest: str) needs { M
         notify(.Fetch, "$repo/thorn.js")
         let recipe = github_cli(cfg, ["api", "--hostname", "github.com", "-H", "Accept: application/vnd.github.raw+json",
             "repos/$repo/contents/thorn.js?ref=$commit"])?
-        write("$dest.js", recipe)?
-        move_to("$dest.js", cache)?
+        write(cache, recipe)?
     }
     mkdir(dest)?
     copy(cache, "$dest/thorn.js")?

@@ -85,8 +85,7 @@ priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec
             added.push(cmd.clone())
         }
     }
-    ok(Sys.sync(c(stage)?))?
-    ok(Sys.exchange(c(stage)?, c(base)?))?
+    replace_dir(stage, base)?
     committed = true
     // Also catch links left by a process killed before its exchange.
     for cmd in names(bin)? {

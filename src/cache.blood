@@ -83,9 +83,10 @@ priv fn add_record(mut cache: Cache, dir: str, path: str) needs { Machine } fail
         for d in identity.inputs { runtime.push(d.id.clone()) }
     }
     let stage = "$dir/.pack-${casket.Native.random()}"
+    defer { if exists(stage) ?? false { clean(stage) } }
     notify(.Pack, id[65..id.len])
     let blob = Sys.pack(c(canonical(path)?)?, c(stage)?) ?? fail problem(Sys.error() ?? "pack failed")
-    move_to(stage, "$dir/$blob.tar.zst")?
+    publish(stage, "$dir/$blob.tar.zst")?
     cache.records.push(Record { id, blob, digest: sum, identity, runtime })
 }
 

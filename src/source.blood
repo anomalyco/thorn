@@ -50,7 +50,7 @@ priv fn source_pin(cfg: Config, url: str, checksums: str) -> str needs { Machine
         } else {
             if !private_asset(cfg, url, tmp)? { download(cfg, url, tmp)? }
             sum = file_hash(tmp)?
-            move_to(tmp, "${cfg.home}/sources/$sum")?
+            publish(tmp, "${cfg.home}/sources/$sum")?
         }
         write(cache, sum)?
     }

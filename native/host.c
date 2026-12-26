@@ -139,8 +139,8 @@ int thorn_lock(const char *path, int flags) {
     return fd;
 #endif
 }
-// Make a file or tree durable before publishing it by rename. On Linux one
-// syncfs flushes a large tree cheaper than an fsync per file.
+// Make a file or tree durable before publishing it by rename. On Linux small
+// trees fsync each entry directly; larger ones fall back to one syncfs.
 int thorn_sync(const char *path) {
 #ifdef _WIN32
     wchar_t *w = win_wide_path(path);
@@ -223,12 +223,61 @@ int thorn_sync(const char *path) {
     if (lstat(path, &st))
         return fail("%s: %s", path, strerror(errno));
 #ifdef __linux__
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0)
+    if (!S_ISDIR(st.st_mode)) {
+        int fd = open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0)
+            return fail("%s: %s", path, strerror(errno));
+        int rc = fsync(fd);
+        int err = errno;
+        close(fd);
+        return rc ? fail("sync %s: %s", path, strerror(err)) : 0;
+    }
+    enum { SYNC_SMALL_LIMIT = 32 };
+    char *paths[] = {(char *)path, NULL};
+    FTS *tree = fts_open(paths, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
+    if (!tree)
         return fail("%s: %s", path, strerror(errno));
-    int rc = S_ISDIR(st.st_mode) ? syncfs(fd) : fsync(fd);
-    close(fd);
-    return rc ? fail("sync %s: %s", path, strerror(errno)) : 0;
+    int fds[SYNC_SMALL_LIMIT];
+    int n = 0, rc = 0, large = 0;
+    FTSENT *p;
+    while ((errno = 0, p = fts_read(tree))) {
+        if (p->fts_info == FTS_DNR || p->fts_info == FTS_ERR || p->fts_info == FTS_NS) {
+            rc = fail("sync %s: %s", p->fts_path, strerror(p->fts_errno));
+            break;
+        }
+        if (p->fts_info != FTS_F && p->fts_info != FTS_DP)
+            continue;
+        if (n == SYNC_SMALL_LIMIT) {
+            large = 1;
+            break;
+        }
+        int fd = open(p->fts_path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            rc = fail("sync %s: %s", p->fts_path, strerror(errno));
+            break;
+        }
+        fds[n++] = fd;
+    }
+    if (!rc && !large && errno)
+        rc = fail("sync %s: %s", path, strerror(errno));
+    fts_close(tree);
+    if (!rc && large) {
+        for (int i = 0; i < n; i++)
+            close(fds[i]);
+        int fd = open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0)
+            return fail("%s: %s", path, strerror(errno));
+        rc = syncfs(fd);
+        int err = errno;
+        close(fd);
+        return rc ? fail("sync %s: %s", path, strerror(err)) : 0;
+    }
+    for (int i = 0; i < n; i++) {
+        if (!rc && fsync(fds[i]))
+            rc = fail("sync %s: %s", path, strerror(errno));
+        close(fds[i]);
+    }
+    return rc;
 #else
     char *paths[] = {(char *)path, NULL};
     FTS *tree = fts_open(paths, FTS_PHYSICAL | FTS_NOCHDIR, NULL);

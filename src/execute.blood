@@ -96,7 +96,7 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
             let action = job(cfg, a, work, refs, "${store_prefix()}/$key-${a.name}/files", "$work/src")?
             step_event(.Build, s, "", 0, 0)
             sandbox(cfg, action, work)?
-            for slot in a.outputs { move_to("$result/output_$slot", "$result/$slot")? }
+            for slot in a.outputs { move_scratch("$result/output_$slot", "$result/$slot")? }
             wire_libraries(a, refs, result)?
             audit_libraries(a, refs, result)?
             // Darwin's $out is Casket's staging path, removed after the build.
@@ -124,7 +124,7 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
         }
         let record = "$work/record"
         mkdir(record)?
-        move_to(result, "$record/files")?
+        move_scratch(result, "$record/files")?
         write("$record/identity.json", std.json.encode(identity))?
         sum = materialize(record, "${cfg.home}/store", a.outputs, leaf(dest))?
         publish(record, dest)?
