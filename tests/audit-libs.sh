@@ -158,7 +158,7 @@ JS
   "$out/bin/app"
   echo 'Linux library audit passed'
 elif [[ $host == 'Darwin arm64' ]]; then
-  mkdir -p "$tmp/project"/{fake-src,good-src,rel-src}
+  mkdir -p "$tmp/project"/{fake-src,escape-src,good-src,sys-src,rel-src}
   mkdir -p "$tmp/make"
   printf '%s\n' 'int fake(void) { return 1; }' > "$tmp/make/fake.c"
   cc -dynamiclib -install_name /usr/local/lib/libfake.dylib \
@@ -180,6 +180,46 @@ JS
     exit 1
   fi
   grep -Fq "links non-system dylib '/usr/local/lib/libfake.dylib'" "$tmp/fake.err"
+
+  # Path traversal out of /usr/lib/ is still rejected.
+  cc -dynamiclib -install_name /usr/lib/../local/lib/libfake.dylib \
+    -o "$tmp/make/libescape.dylib" "$tmp/make/fake.c"
+  cc -o "$tmp/project/escape-src/app" "$tmp/make/fake-main.c" -L"$tmp/make" -lescape
+  cat > "$tmp/project/escape.js" <<'JS'
+export default thorn.build({
+  name: "escape-dylib",
+  source: "./escape-src",
+  script: 'mkdir -p "$out/bin"; mv app "$out/bin/app"',
+})
+JS
+  if "$cli" build "$tmp/project/escape.js" >"$tmp/escape.out" 2>"$tmp/escape.err"; then
+    echo "escaping /usr/lib dylib was accepted" >&2
+    exit 1
+  fi
+  grep -Fq "links non-system dylib '/usr/lib/../local/lib/libfake.dylib'" "$tmp/escape.err"
+
+  # Apple system libraries under /usr/lib/ (such as libicucore and libresolv) are allowed.
+  printf '%s\n' 'int icu_stub(void) { return 1; }' > "$tmp/make/icu.c"
+  printf '%s\n' 'int resolv_stub(void) { return 2; }' > "$tmp/make/resolv.c"
+  cc -dynamiclib -install_name /usr/lib/libicucore.A.dylib \
+    -o "$tmp/make/libicu_stub.dylib" "$tmp/make/icu.c"
+  cc -dynamiclib -install_name /usr/lib/libresolv.9.dylib \
+    -o "$tmp/make/libresolv_stub.dylib" "$tmp/make/resolv.c"
+  cat > "$tmp/make/sys-main.c" <<'C'
+int icu_stub(void);
+int resolv_stub(void);
+int main(void) { return icu_stub() + resolv_stub() == 3 ? 0 : 1; }
+C
+  cc -o "$tmp/project/sys-src/app" "$tmp/make/sys-main.c" -L"$tmp/make" -licu_stub -lresolv_stub
+  cat > "$tmp/project/sys.js" <<'JS'
+export default thorn.build({
+  name: "sys-app",
+  source: "./sys-src",
+  script: 'mkdir -p "$out/bin"; mv app "$out/bin/app"',
+})
+JS
+  out=$("$cli" build "$tmp/project/sys.js")
+  [[ -x "$out/bin/app" ]]
 
   printf '%s\n' '#include <stdio.h>' 'int main(void) { puts("ok"); return 0; }' > "$tmp/make/good.c"
   cc -o "$tmp/project/good-src/app" "$tmp/make/good.c"

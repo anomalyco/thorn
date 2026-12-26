@@ -1114,9 +1114,12 @@ static int aud_check_file(struct aud_ctx *ctx, const char *path, int depth) {
 
 #ifdef __APPLE__
 static int aud_apple_system_dylib(const char *name) {
-    return !strcmp(name, "/usr/lib/libSystem.B.dylib") || !strcmp(name, "/usr/lib/libc++.1.dylib") ||
-           !strcmp(name, "/usr/lib/libobjc.A.dylib") || aud_starts(name, "/usr/lib/system/") ||
-           aud_starts(name, "/System/Library/Frameworks/");
+    if (name[0] != '/')
+        return 0;
+    char norm[PATH_MAX];
+    if (aud_normalize(name, norm, sizeof norm))
+        return 0;
+    return aud_starts(norm, "/usr/lib/") || aud_starts(norm, "/System/Library/Frameworks/");
 }
 
 static int aud_macho_cmd_string(const unsigned char *cmd, uint32_t cmdsize, int big, uint32_t field_off,
