@@ -11,6 +11,10 @@ static struct archive *reader(void) {
     return a;
 }
 static int safe(const char *p) {
+#ifdef _WIN32
+    if (strchr(p, '\\') || strchr(p, ':'))
+        return 0;
+#endif
     return *p != '/' && !strchr(p, '\n') && !strchr(p, '\r') && strcmp(p, "..") && strncmp(p, "../", 3) &&
            !strstr(p, "/../") && !(strlen(p) >= 3 && !strcmp(p + strlen(p) - 3, "/.."));
 }
@@ -339,17 +343,18 @@ static int walk(const char *src, const char *dst, int op, struct archive *out) {
     fts_close(tree);
     return rc;
 }
+#endif
 int thorn_copy(const char *src, const char *dst) { return walk(src, dst, COPY, NULL); }
 int thorn_merge(const char *src, const char *dst) { return walk(src, dst, MERGE, NULL); }
 int thorn_seal(const char *src) { return walk(src, "", SEAL, NULL); }
 int thorn_remove(const char *src) { return walk(src, "", REMOVE, NULL); }
-#endif
 static la_ssize_t hash_write(struct archive *a, void *ctx, const void *buf, size_t len) {
-    return EVP_DigestUpdate(ctx, buf, len) ? (la_ssize_t)len : -1;
+    (void)a;
+    return sha_update((struct sha_ctx *)ctx, buf, len) ? (la_ssize_t)len : -1;
 }
 const char *thorn_pack(const char *src, const char *dst) {
     struct archive *out = archive_write_new();
-    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    struct sha_ctx ctx = {0};
     unsigned char d[32];
     archive_write_set_format_pax_restricted(out);
     archive_write_set_bytes_in_last_block(out, 1);
@@ -357,16 +362,15 @@ const char *thorn_pack(const char *src, const char *dst) {
     if (*dst) {
         if (archive_write_add_filter_zstd(out) || archive_write_open_filename(out, dst))
             rc = fail("opening %s: %s", dst, archive_error_string(out));
-    } else if (!ctx || !EVP_DigestInit_ex(ctx, EVP_sha256(), NULL) ||
-               archive_write_open(out, ctx, NULL, hash_write, NULL))
+    } else if (!sha_init(&ctx) || archive_write_open(out, &ctx, NULL, hash_write, NULL))
         rc = fail("initializing tree digest");
     if (!rc)
         rc = walk(src, "", PACK, out);
     if (archive_write_close(out) != ARCHIVE_OK && !rc)
         rc = fail("closing archive: %s", archive_error_string(out));
     archive_write_free(out);
-    if (!*dst && !rc && !EVP_DigestFinal_ex(ctx, d, NULL))
+    if (!*dst && !rc && !sha_final(&ctx, d))
         rc = fail("hashing tree");
-    EVP_MD_CTX_free(ctx);
+    sha_free(&ctx);
     return rc ? NULL : *dst ? thorn_sha(dst) : hex(d);
 }

@@ -89,15 +89,17 @@ priv fn launch_stamp(path: str) -> Option<str> needs { Machine } {
 }
 
 priv fn launch_executable(dirs: Vec<str>, command: str) -> Option<str> needs { Machine } {
-    if command == "" || command.contains("/") { return .None }
+    if command == "" || command.contains("/") || (std.os.target_os() == 2u8 && command.contains("\\")) { return .None }
     for dir in dirs {
         let file = "$dir/$command"
         let path = try { c(file)? } catch { _ => continue }
         if Sys.executable(path) != 0 { return .Some { value: file } }
-        if std.os.target_os() == 2u8 && !command.ends_with(".exe") {
-            let with_ext = "$dir/${command}.exe"
-            let ext = try { c(with_ext)? } catch { _ => continue }
-            if Sys.executable(ext) != 0 { return .Some { value: with_ext } }
+        if std.os.target_os() == 2u8 {
+            for suffix in [".exe", ".com", ".cmd", ".bat"] {
+                let with_ext = "$dir/${command}$suffix"
+                let ext = try { c(with_ext)? } catch { _ => continue }
+                if Sys.executable(ext) != 0 { return .Some { value: with_ext } }
+            }
         }
     }
     .None

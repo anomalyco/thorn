@@ -53,7 +53,10 @@ let child = env.run(["hello"])?
   own `thorn.Events` layer. See [the independent host test](tests/embedding/main.blood).
 - Call `if thorn.helper() is .Some { value } { return value }` before app
   initialization. Casket starts a fresh copy of the host to enter the sandbox.
-  Only this child redirects its streams to the build log. A host that cannot
+  On Linux and macOS only this child redirects its streams to the build log.
+  On Windows the helper starts inside an AppContainer and inherits the caller's
+  standard handles, so Thorn temporarily redirects `STD_OUTPUT_HANDLE` and
+  `STD_ERROR_HANDLE` to `build.log` during each serial build step. A host that cannot
   re-enter its main function can set `Options.helper` to the absolute path
   of a dedicated executable implementing the same hook.
 - `home` is an absolute data directory. `bin` is required only for profile
@@ -78,8 +81,8 @@ let child = env.run(["hello"])?
 - The default is serial, with the caller owning signal handling. Linux
   `cores > 1` is for single-threaded hosts: steps build in forked workers.
   Events always reach your `thorn.Events` layer in the calling process; a
-  worker's events arrive when that step finishes. Darwin always schedules
-  serially. The CLI opts into signal cancellation and parallelism explicitly.
+  worker's events arrive when that step finishes. Darwin and Windows always
+  schedule serially. The CLI opts into signal cancellation and parallelism explicitly.
 - `Progress` carries facts, not display instructions: a phase, the step's
   name, version and store key, its position in the plan, and a `message` for
   `Miss` and `Warning`. A `Build` lasts until the next event.

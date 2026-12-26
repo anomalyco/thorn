@@ -85,7 +85,20 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
         if a.files.len() != 0 { assemble(a, refs, result)? }
         else if a.archives.len() != 0 {
             for ar in a.archives { unpack(fetch(cfg, ar.url, ar.sha256)?, "$result/out", archive_layout(ar.prefix))? }
-            for link in a.links { link_to(link.value.text, "$result/out/${link.name}")? }
+            for link in a.links {
+                let dst = "$result/out/${link.name}"
+                if std.os.target_os() == 2u8 {
+                    // Casket rejects reparse points inside Windows build inputs,
+                    // and file symlinks require Developer Mode.
+                    let root = absolute("$result/out")?
+                    let target = absolute("${parent(dst)}/${link.value.text}")?
+                    if target != root && !target.starts_with("$root/") { fail problem("archive link escapes output: ${link.name}") }
+                    mkdir(parent(dst))?
+                    copy(target, dst)?
+                } else {
+                    link_to(link.value.text, dst)?
+                }
+            }
         } else {
             if a.runsOn != host_platform()? { fail problem("${a.name}: no ${a.runsOn} builder available") }
             if a.network != "" && cfg.options.offline {
@@ -193,7 +206,12 @@ priv fn command_dirs(build: Build) -> Vec<str> needs { Machine } fails { Problem
         if dirs.contains(bin) { continue }
         for name in names(bin)? {
             if Sys.executable(c("$bin/$name")?) == 0 { continue }
-            if commands.contains(name) { fail fault(.Usage, "ambiguous command $name", "select only one package that provides it") }
+            let dup = if std.os.target_os() == 2u8 {
+                let hit = false
+                for seen in commands { if std.text.eq_ignore_ascii_case(seen, name) { hit = true; break } }
+                hit
+            } else { commands.contains(name) }
+            if dup { fail fault(.Usage, "ambiguous command $name", "select only one package that provides it") }
             commands.push(name.clone())
         }
         dirs.push(bin)

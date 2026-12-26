@@ -37,7 +37,11 @@ typedef unsigned int mode_t;
 #include <archive_entry.h>
 #include <curl/curl.h>
 #include <git2.h>
+#ifdef _WIN32
+#include <bcrypt.h>
+#else
 #include <openssl/evp.h>
+#endif
 #include <errno.h>
 #include <limits.h>
 #include <locale.h>
@@ -47,13 +51,17 @@ typedef unsigned int mode_t;
 #include <string.h>
 
 extern const unsigned char runtime_start[], runtime_end[];
+#ifdef _WIN32
+extern const unsigned char shim_start[], shim_end[];
+#endif
 // Every host gets these, not only the CLI. A systemd NSS plugin built for the
 // system's libc crashes the static one on the first download, and libarchive
 // can't convert UTF-8 member names in the default C locale.
 #ifdef _WIN32
 static void thorn_host_init_body(void) { setlocale(LC_CTYPE, ".UTF-8"); }
 #pragma section(".CRT$XCU", read)
-__declspec(allocate(".CRT$XCU")) static void (*thorn_host_init_ctor)(void) = thorn_host_init_body;
+__attribute__((used)) __declspec(allocate(".CRT$XCU")) void (*thorn_host_init_ctor)(void) = thorn_host_init_body;
+#pragma comment(linker, "/include:thorn_host_init_ctor")
 #else
 __attribute__((constructor)) static void thorn_host_init(void) {
 #ifndef __APPLE__
@@ -103,7 +111,7 @@ int thorn_lock(const char *path, int flags) {
     if (!w)
         return fail("%s: invalid path", path);
     int fd = -1;
-    if (_wsopen_s(&fd, w, _O_RDWR | _O_CREAT | _O_BINARY, _SH_DENYNO, _S_IREAD | _S_IWRITE) != 0 || fd < 0) {
+    if (_wsopen_s(&fd, w, _O_RDWR | _O_CREAT | _O_BINARY | _O_NOINHERIT, _SH_DENYNO, _S_IREAD | _S_IWRITE) != 0 || fd < 0) {
         free(w);
         return fail("locking %s: %s", path, strerror(errno));
     }
@@ -153,16 +161,22 @@ int thorn_sync(const char *path) {
         win_set_errno(e);
         return fail("%s: %s", path, strerror(errno));
     }
+    if (attr & FILE_ATTRIBUTE_REPARSE_POINT) {
+        free(w);
+        return 0;
+    }
     if ((attr & FILE_ATTRIBUTE_DIRECTORY) == 0) {
         HANDLE h = CreateFileW(w, GENERIC_READ | GENERIC_WRITE,
                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                                FILE_ATTRIBUTE_NORMAL, NULL);
-        if (h == INVALID_HANDLE_VALUE)
-            h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
-                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        DWORD open_err = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
         free(w);
-        if (h == INVALID_HANDLE_VALUE)
-            return fail("sync %s: Win32 %lu", path, (unsigned long)GetLastError());
+        if (h == INVALID_HANDLE_VALUE) {
+            // FlushFileBuffers requires GENERIC_WRITE, which Windows denies on read-only files.
+            if (open_err == ERROR_ACCESS_DENIED && (attr & FILE_ATTRIBUTE_READONLY))
+                return 0;
+            return fail("sync %s: Win32 %lu", path, (unsigned long)open_err);
+        }
         int ok = FlushFileBuffers(h) != 0;
         DWORD e = GetLastError();
         CloseHandle(h);
@@ -189,25 +203,30 @@ int thorn_sync(const char *path) {
         return fail("sync %s: Win32 %lu", path, (unsigned long)e);
     }
     int rc = 0;
+    size_t plen = strlen(path);
     do {
         if (!wcscmp(find.cFileName, L".") || !wcscmp(find.cFileName, L".."))
             continue;
-        size_t clen = wcslen(find.cFileName);
-        wchar_t *child = (wchar_t *)malloc((len + 1 + clen + 1) * sizeof *child);
-        if (!child) {
+        if (find.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+            continue;
+        char *name = win_utf8_dup(find.cFileName);
+        if (!name) {
             rc = fail("out of memory");
             break;
         }
-        wmemcpy(child, w, len);
-        child[len] = L'\\';
-        wmemcpy(child + len + 1, find.cFileName, clen + 1);
-        char *utf = win_utf8_dup(child);
-        free(child);
-        if (utf) {
-            win_slash_inplace(utf);
-            rc = thorn_sync(utf);
-            free(utf);
+        size_t nlen = strlen(name);
+        char *child = (char *)malloc(plen + 1 + nlen + 1);
+        if (!child) {
+            free(name);
+            rc = fail("out of memory");
+            break;
         }
+        memcpy(child, path, plen);
+        child[plen] = '/';
+        memcpy(child + plen + 1, name, nlen + 1);
+        free(name);
+        rc = thorn_sync(child);
+        free(child);
         if (rc)
             break;
     } while (FindNextFileW(it, &find));
@@ -486,6 +505,54 @@ int thorn_executable(const char *p) {
 #endif
 }
 
+#ifdef _WIN32
+struct sha_ctx {
+    BCRYPT_ALG_HANDLE alg;
+    BCRYPT_HASH_HANDLE hash;
+};
+static int sha_init(struct sha_ctx *c) {
+    c->alg = NULL;
+    c->hash = NULL;
+    return BCryptOpenAlgorithmProvider(&c->alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) >= 0 &&
+           BCryptCreateHash(c->alg, &c->hash, NULL, 0, NULL, 0, 0) >= 0;
+}
+static int sha_update(struct sha_ctx *c, const void *buf, size_t len) {
+    const unsigned char *p = (const unsigned char *)buf;
+    while (len > 0) {
+        ULONG chunk = len > 0x40000000u ? 0x40000000u : (ULONG)len;
+        if (BCryptHashData(c->hash, (PUCHAR)p, chunk, 0) < 0)
+            return 0;
+        p += chunk;
+        len -= chunk;
+    }
+    return 1;
+}
+static int sha_final(struct sha_ctx *c, unsigned char out[32]) {
+    return BCryptFinishHash(c->hash, out, 32, 0) >= 0;
+}
+static void sha_free(struct sha_ctx *c) {
+    if (c->hash)
+        BCryptDestroyHash(c->hash);
+    if (c->alg)
+        BCryptCloseAlgorithmProvider(c->alg, 0);
+}
+#else
+struct sha_ctx {
+    EVP_MD_CTX *md;
+};
+static int sha_init(struct sha_ctx *c) {
+    c->md = EVP_MD_CTX_new();
+    return c->md && EVP_DigestInit_ex(c->md, EVP_sha256(), NULL);
+}
+static int sha_update(struct sha_ctx *c, const void *buf, size_t len) {
+    return EVP_DigestUpdate(c->md, buf, len);
+}
+static int sha_final(struct sha_ctx *c, unsigned char out[32]) {
+    return EVP_DigestFinal_ex(c->md, out, NULL);
+}
+static void sha_free(struct sha_ctx *c) { EVP_MD_CTX_free(c->md); }
+#endif
+
 static const char *hex(unsigned char *d) {
     for (int i = 0; i < 32; i++)
         sprintf(result + i * 2, "%02x", d[i]);
@@ -503,14 +570,14 @@ const char *thorn_sha(const char *path) {
         fail("%s: %s", path, strerror(errno));
         return NULL;
     }
-    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    struct sha_ctx ctx = {0};
     unsigned char buf[65536], d[32];
     size_t n;
-    int ok = ctx && EVP_DigestInit_ex(ctx, EVP_sha256(), NULL);
+    int ok = sha_init(&ctx);
     while (ok && (n = fread(buf, 1, sizeof buf, f)))
-        ok = EVP_DigestUpdate(ctx, buf, n);
-    ok = ok && !ferror(f) && EVP_DigestFinal_ex(ctx, d, NULL);
-    EVP_MD_CTX_free(ctx);
+        ok = sha_update(&ctx, buf, n);
+    ok = ok && !ferror(f) && sha_final(&ctx, d);
+    sha_free(&ctx);
     fclose(f);
     if (!ok) {
         fail("hashing %s", path);
@@ -537,6 +604,11 @@ static int get(const char *url, const char *dst, const char *ca, struct curl_blo
         curl_easy_setopt(c, CURLOPT_CAINFO_BLOB, bundle);
     else
         curl_easy_setopt(c, CURLOPT_CAINFO, ca);
+#ifdef _WIN32
+    // Schannel rejects certificates whose CRL distribution point is missing or
+    // unreachable unless best-effort revocation is enabled.
+    curl_easy_setopt(c, CURLOPT_SSL_OPTIONS, (long)CURLSSLOPT_REVOKE_BEST_EFFORT);
+#endif
     curl_easy_setopt(c, CURLOPT_USERAGENT, agent);
     curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
     curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
@@ -560,18 +632,23 @@ static int get(const char *url, const char *dst, const char *ca, struct curl_blo
 #ifdef _WIN32
         wchar_t *w = win_wide_path(dst);
         int fd = -1;
-        if (!w || _wsopen_s(&fd, w, _O_CREAT | _O_TRUNC | _O_WRONLY | _O_BINARY, _SH_DENYNO,
+        if (!w || _wsopen_s(&fd, w, _O_CREAT | _O_TRUNC | _O_WRONLY | _O_BINARY | _O_NOINHERIT, _SH_DENYNO,
                             _S_IREAD | _S_IWRITE) != 0)
             fd = -1;
         free(w);
+        FILE *f = fd < 0 ? NULL : _fdopen(fd, "wb");
 #else
         int fd = open(dst, O_CREAT | O_TRUNC | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644);
-#endif
         FILE *f = fd < 0 ? NULL : fdopen(fd, "wb");
+#endif
         if (!f) {
             int err = errno;
             if (fd >= 0)
+#ifdef _WIN32
+                _close(fd);
+#else
                 close(fd);
+#endif
             curl_easy_cleanup(c);
             return fail("%s: %s", dst, strerror(err));
         }
@@ -615,39 +692,220 @@ int thorn_download(const char *url, const char *dst, const char *ca, uint64_t li
 #include "scheduler.c"
 #include "upgrade.c"
 
-// Casket starts a fresh helper process with a private work tree. Only the
-// helper's file descriptors change; an embedding application's never do.
-int thorn_capture(const char *base) {
-    char path[PATH_MAX];
 #ifdef _WIN32
-    const char *mark = strstr(base, "/result.casket-");
-    if (!mark)
-        mark = strstr(base, "\\result.casket-");
-    if (!mark || mark - base > PATH_MAX - 12)
-        return fail("invalid capture path: %s", base);
-    snprintf(path, sizeof path, "%.*s/build.log", (int)(mark - base), base);
+static int win_write_all(HANDLE h, const void *buf, size_t len) {
+    const BYTE *p = (const BYTE *)buf;
+    while (len > 0) {
+        DWORD chunk = len > 0x40000000u ? 0x40000000u : (DWORD)len;
+        DWORD wrote = 0;
+        if (!WriteFile(h, p, chunk, &wrote, NULL))
+            return 0;
+        p += wrote;
+        len -= wrote;
+    }
+    return 1;
+}
+
+static int win_is_batch_name(const char *path) {
+    const char *dot = strrchr(path, '.');
+    return dot && (!_stricmp(dot, ".cmd") || !_stricmp(dot, ".bat"));
+}
+
+// Install a profile command shim in dst pointing at the profile/bin pointer file
+// target. Uses CREATE_NEW so existing files and symlinks are never overwritten.
+int thorn_shim(const char *target, const char *dst) {
+    size_t tlen = strlen(target);
+    if (tlen == 0 || tlen >= PATH_MAX || strchr(target, '\r') || strchr(target, '\n') || strchr(target, '"'))
+        return fail("%s: invalid shim target", dst);
+    wchar_t *wdst = win_wide_path(dst);
+    if (!wdst)
+        return fail("%s: invalid path", dst);
+    HANDLE h = CreateFileW(wdst, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        DWORD e = GetLastError();
+        free(wdst);
+        win_set_errno(e);
+        return fail("%s: %s", dst, strerror(errno));
+    }
+    int ok = 0;
+    if (win_is_batch_name(dst)) {
+        char win_target[PATH_MAX], win_dir[PATH_MAX];
+        memcpy(win_target, target, tlen + 1);
+        for (size_t i = 0; i < tlen; i++)
+            if (win_target[i] == '/')
+                win_target[i] = '\\';
+        const char *slash = strrchr(win_target, '\\');
+        size_t dlen = slash ? (size_t)(slash - win_target) : 0;
+        if (dlen > 0 && dlen < sizeof win_dir) {
+            memcpy(win_dir, win_target, dlen);
+            win_dir[dlen] = 0;
+            char body[PATH_MAX * 3 + 256];
+            int n = snprintf(body, sizeof body,
+                             "@echo off\r\n"
+                             "@rem thorn-shim: %s\r\n"
+                             "setlocal\r\n"
+                             "set /p \"THORN_TARGET=\"<\"%s\" || exit /b 127\r\n"
+                             "set \"THORN_TARGET=%s\\%%THORN_TARGET:/=\\%%\"\r\n"
+                             "endlocal & call \"%%THORN_TARGET%%\" %%*\r\n"
+                             "exit /b %%ERRORLEVEL%%\r\n",
+                             target, win_target, win_dir);
+            if (n > 0 && (size_t)n < sizeof body)
+                ok = win_write_all(h, body, (size_t)n);
+        }
+    } else {
+        size_t slen = (size_t)(shim_end - shim_start);
+        BYTE trailer[12];
+        trailer[0] = (BYTE)(tlen & 0xffu);
+        trailer[1] = (BYTE)((tlen >> 8) & 0xffu);
+        trailer[2] = (BYTE)((tlen >> 16) & 0xffu);
+        trailer[3] = (BYTE)((tlen >> 24) & 0xffu);
+        memcpy(trailer + 4, "THORNSHM", 8);
+        ok = win_write_all(h, shim_start, slen) && win_write_all(h, target, tlen) &&
+             win_write_all(h, trailer, sizeof trailer);
+    }
+    DWORD e = ok ? 0 : GetLastError();
+    if (ok && !CloseHandle(h)) {
+        e = GetLastError();
+        ok = 0;
+    } else if (!ok) {
+        CloseHandle(h);
+    }
+    if (!ok) {
+        DeleteFileW(wdst);
+        free(wdst);
+        return fail("writing shim %s: Win32 %lu", dst, (unsigned long)e);
+    }
+    free(wdst);
+    return 0;
+}
+
+// Returns 1 when path is a Thorn shim targeting target, 0 when absent or
+// owned by someone else, and -1 on an I/O error.
+int thorn_shim_owned(const char *path, const char *target) {
+    wchar_t *w = win_wide_path(path);
+    if (!w)
+        return fail("%s: invalid path", path);
+    DWORD attr = GetFileAttributesW(w);
+    if (attr == INVALID_FILE_ATTRIBUTES) {
+        DWORD e = GetLastError();
+        free(w);
+        if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND)
+            return 0;
+        return fail("cannot inspect %s: Win32 %lu", path, (unsigned long)e);
+    }
+    if (attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
+        free(w);
+        return 0;
+    }
+    HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD open_err = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+    free(w);
+    if (h == INVALID_HANDLE_VALUE) {
+        if (open_err == ERROR_FILE_NOT_FOUND || open_err == ERROR_PATH_NOT_FOUND)
+            return 0;
+        return fail("cannot read %s: Win32 %lu", path, (unsigned long)open_err);
+    }
+    size_t tlen = strlen(target);
+    int owned = 0;
+    if (win_is_batch_name(path)) {
+        static const char prefix[] = "@echo off\r\n@rem thorn-shim: ";
+        size_t plen = sizeof prefix - 1;
+        char buf[PATH_MAX + 64];
+        size_t need = plen + tlen + 2;
+        DWORD got = 0;
+        if (need <= sizeof buf && ReadFile(h, buf, (DWORD)need, &got, NULL) && got == (DWORD)need &&
+            memcmp(buf, prefix, plen) == 0 && memcmp(buf + plen, target, tlen) == 0 &&
+            buf[plen + tlen] == '\r' && buf[plen + tlen + 1] == '\n')
+            owned = 1;
+    } else {
+        LARGE_INTEGER size;
+        BYTE mz[2] = {0};
+        DWORD mz_got = 0;
+        if (GetFileSizeEx(h, &size) && size.QuadPart >= (LONGLONG)(tlen + 12 + 64) &&
+            ReadFile(h, mz, 2, &mz_got, NULL) && mz_got == 2 && mz[0] == 'M' && mz[1] == 'Z') {
+            LARGE_INTEGER pos;
+            pos.QuadPart = size.QuadPart - 12;
+            BYTE trailer[12];
+            DWORD got = 0;
+            if (SetFilePointerEx(h, pos, NULL, FILE_BEGIN) && ReadFile(h, trailer, 12, &got, NULL) &&
+                got == 12 && memcmp(trailer + 4, "THORNSHM", 8) == 0) {
+                DWORD plen = (DWORD)trailer[0] | ((DWORD)trailer[1] << 8) | ((DWORD)trailer[2] << 16) |
+                             ((DWORD)trailer[3] << 24);
+                if (plen == tlen && plen < PATH_MAX) {
+                    char buf[PATH_MAX];
+                    pos.QuadPart = size.QuadPart - 12 - (LONGLONG)plen;
+                    if (SetFilePointerEx(h, pos, NULL, FILE_BEGIN) && ReadFile(h, buf, plen, &got, NULL) &&
+                        got == plen && memcmp(buf, target, tlen) == 0)
+                        owned = 1;
+                }
+            }
+        }
+    }
+    CloseHandle(h);
+    return owned;
+}
+
+// On Windows, Casket's helper starts already inside the LPAC AppContainer and
+// duplicates the caller's STD_OUTPUT_HANDLE and STD_ERROR_HANDLE. Redirect
+// those handles to build.log around the serial casket.run call and restore them.
+static HANDLE win_saved_out, win_saved_err, win_log_handle;
+static int win_capturing;
+
+int thorn_capture_begin(const char *path) {
+    if (win_capturing)
+        return fail("build log capture already active");
+    fflush(NULL);
     wchar_t *w = win_wide_path(path);
     if (!w)
         return fail("invalid capture path: %s", path);
-    HANDLE h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+    HANDLE h = CreateFileW(w, FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     free(w);
     if (h == INVALID_HANDLE_VALUE)
         return fail("%s: Win32 %lu", path, (unsigned long)GetLastError());
-    if (!SetStdHandle(STD_OUTPUT_HANDLE, h) || !SetStdHandle(STD_ERROR_HANDLE, h)) {
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
+    if (!SetStdHandle(STD_OUTPUT_HANDLE, h)) {
         DWORD e = GetLastError();
         CloseHandle(h);
         return fail("capturing build log: Win32 %lu", (unsigned long)e);
     }
-    int fd = _open_osfhandle((intptr_t)h, _O_WRONLY | _O_APPEND | _O_TEXT);
-    if (fd >= 0) {
-        (void)_dup2(fd, 1);
-        (void)_dup2(fd, 2);
-        if (fd > 2)
-            _close(fd);
+    if (!SetStdHandle(STD_ERROR_HANDLE, h)) {
+        DWORD e = GetLastError();
+        SetStdHandle(STD_OUTPUT_HANDLE, out);
+        CloseHandle(h);
+        return fail("capturing build log: Win32 %lu", (unsigned long)e);
     }
+    win_saved_out = out;
+    win_saved_err = err;
+    win_log_handle = h;
+    win_capturing = 1;
+    return 0;
+}
+
+void thorn_capture_end(void) {
+    if (!win_capturing)
+        return;
+    fflush(NULL);
+    SetStdHandle(STD_OUTPUT_HANDLE, win_saved_out);
+    SetStdHandle(STD_ERROR_HANDLE, win_saved_err);
+    CloseHandle(win_log_handle);
+    win_log_handle = NULL;
+    win_capturing = 0;
+}
+#endif
+
+// Casket starts a fresh helper process with a private work tree. On POSIX only
+// the helper's file descriptors change; on Windows the helper inherits the log
+// handles set by thorn_capture_begin because it is already inside the LPAC.
+int thorn_capture(const char *base) {
+#ifdef _WIN32
+    (void)base;
     return 0;
 #else
+    char path[PATH_MAX];
     const char *name = strrchr(base, '/');
     if (!name || strncmp(name, "/result.casket-", 15) || name - base > PATH_MAX - 12)
         return fail("invalid capture path: %s", base);
@@ -669,7 +927,7 @@ const char *thorn_log_tail(const char *path) {
 #ifdef _WIN32
     wchar_t *w = win_wide_path(path);
     int fd = -1;
-    if (!w || _wsopen_s(&fd, w, _O_RDONLY | _O_BINARY, _SH_DENYNO, 0) != 0)
+    if (!w || _wsopen_s(&fd, w, _O_RDONLY | _O_BINARY | _O_NOINHERIT, _SH_DENYNO, 0) != 0)
         fd = -1;
     free(w);
     if (fd < 0) {

@@ -10,6 +10,10 @@ The embedded runtime archive includes the separate, unmodified Linux x86-64 exec
 
 The Mac build uses the same statically linked Casket, libarchive, curl and libgit2, with Homebrew's OpenSSL, xz and zstd. Their versions are pinned in `scripts/native.lock` and recorded in each release's `thorn-macos-arm64.build`. It calls Apple system utilities instead of distributing Linux Bash and BusyBox. See `scripts/macos` for included notices.
 
+## Windows x64 runtime
+
+The Windows build statically links Casket, libarchive, curl (Schannel), libgit2 (WinHTTP), zlib, bzip2, xz (liblzma), zstd and the MSVC static C runtime, and uses Windows BCrypt (CNG) for SHA-256 instead of OpenSSL. It embeds the Debian Mozilla CA certificate bundle and a CRT-free command shim rather than Linux Bash and BusyBox. Source URLs and SHA-256 hashes are pinned in [scripts/native-windows.lock](scripts/native-windows.lock), and license notices are copied into the extracted runtime's `licenses/` directory.
+
 ## Blood and PsychoScript
 
 The following MIT notice applies to Blood runtime and PsychoScript code:

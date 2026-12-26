@@ -30,7 +30,7 @@ priv fn gc_roots(base: str, store: str, mut live: Vec<str>) -> bool needs { Mach
     }
     for cmd in names("$base/bin")? {
         let link = "$base/bin/$cmd"
-        let target = normalize_link(std.sys.Fs.read_link(link) ?? fail problem("invalid command link: $link"))
+        let target = read_profile_cmd(link)? ?? fail problem("invalid command link: $link")
         let parts = target.split("/")
         if parts.len() != 5 || !packages.contains(parts[2]) || target != "../outputs/${parts[2]}/bin/$cmd" {
             fail problem("invalid command link: $link")

@@ -11,6 +11,10 @@ priv fn declares(a: Action, name: str) -> bool {
     for e in a.env { if e.name == name { return true } }
     false
 }
+priv fn declares_ci(a: Action, name: str) -> bool {
+    for e in a.env { if std.text.eq_ignore_ascii_case(e.name, name) { return true } }
+    false
+}
 
 // Darwin script steps build with Apple's standalone Command Line Tools (CLT).
 priv fn clt() -> str { "/Library/Developer/CommandLineTools" }
@@ -173,12 +177,12 @@ priv fn windows_job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str
         slot_var("HOME", "home"), slot_var("TMPDIR", "tmp"),
         variable("LC_ALL", "C"), variable("TZ", "UTC"), variable("SOURCE_DATE_EPOCH", "946684800"),
     ]
-    if !declares(a, "USERPROFILE") { env.push(slot_var("USERPROFILE", "home")) }
-    if !declares(a, "LOCALAPPDATA") { env.push(slot_var("LOCALAPPDATA", "home")) }
-    if !declares(a, "APPDATA") { env.push(slot_var("APPDATA", "home")) }
-    if !declares(a, "TEMP") { env.push(slot_var("TEMP", "tmp")) }
-    if !declares(a, "TMP") { env.push(slot_var("TMP", "tmp")) }
-    if !declares(a, "SystemRoot") {
+    if !declares_ci(a, "USERPROFILE") { env.push(slot_var("USERPROFILE", "home")) }
+    if !declares_ci(a, "LOCALAPPDATA") { env.push(slot_var("LOCALAPPDATA", "home")) }
+    if !declares_ci(a, "APPDATA") { env.push(slot_var("APPDATA", "home")) }
+    if !declares_ci(a, "TEMP") { env.push(slot_var("TEMP", "tmp")) }
+    if !declares_ci(a, "TMP") { env.push(slot_var("TMP", "tmp")) }
+    if !declares_ci(a, "SystemRoot") {
         let system_root = std.sys.Env.var("SystemRoot") ?? "C:\\Windows"
         env.push(variable("SystemRoot", system_root))
     }
@@ -207,11 +211,11 @@ priv fn windows_job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str
         env.push(casket.Variable { name: e.name.clone(), value: resolve_arg(e.value, inputs)? })
     }
     let cores = cfg.options.cores
-    if !declares(a, "THORN_CORES") { env.push(variable("THORN_CORES", "${cores}")) }
-    if !declares(a, "MAKEFLAGS") { env.push(variable("MAKEFLAGS", "-j${cores}")) }
-    if !declares(a, "CARGO_BUILD_JOBS") { env.push(variable("CARGO_BUILD_JOBS", "${cores}")) }
-    if !declares(a, "GOMAXPROCS") { env.push(variable("GOMAXPROCS", "${cores}")) }
-    if !declares(a, "CMAKE_BUILD_PARALLEL_LEVEL") { env.push(variable("CMAKE_BUILD_PARALLEL_LEVEL", "${cores}")) }
+    if !declares_ci(a, "THORN_CORES") { env.push(variable("THORN_CORES", "${cores}")) }
+    if !declares_ci(a, "MAKEFLAGS") { env.push(variable("MAKEFLAGS", "-j${cores}")) }
+    if !declares_ci(a, "CARGO_BUILD_JOBS") { env.push(variable("CARGO_BUILD_JOBS", "${cores}")) }
+    if !declares_ci(a, "GOMAXPROCS") { env.push(variable("GOMAXPROCS", "${cores}")) }
+    if !declares_ci(a, "CMAKE_BUILD_PARALLEL_LEVEL") { env.push(variable("CMAKE_BUILD_PARALLEL_LEVEL", "${cores}")) }
     let args: Vec<casket.Value> = []
     for arg in a.argv { args.push(resolve_arg(arg, inputs)?) }
     casket.Action { roots, argv: args, cwd: casket.Value { root: "work" }, env, network: "off" }
@@ -329,9 +333,15 @@ priv fn posix_job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, 
 pub fn helper() -> Option<u8> needs { Runtime } {
     if (std.sys.Env.arg(0) ?? "") != "--casket-helper" { return .None }
     let base = std.sys.Env.arg(1) ?? ""
-    let path = std.ffi.CStr.from_str(base) ?? { return .Some { value: 125u8 } }
-    if Sys.capture(path) != 0 { return .Some { value: 125u8 } }
+    if std.os.target_os() != 2u8 {
+        let path = std.ffi.CStr.from_str(base) ?? { return .Some { value: 125u8 } }
+        if Sys.capture(path) != 0 { return .Some { value: 125u8 } }
+    }
     .Some { value: casket.helper(base) ?? 125u8 }
+}
+
+priv fn end_capture() needs { Sys } {
+    if std.os.target_os() == 2u8 { Sys.capture_end() }
 }
 
 priv fn restore_signals(cfg: Config, mut prior: std.sys.SigSet) needs { Machine } {
@@ -360,8 +370,11 @@ priv fn sandbox(cfg: Config, action: casket.Action, base: str) needs { Machine }
         }
     }
     defer { restore_signals(cfg, mut prior) }
-    // The helper appends to the log created here; see job().
+    // The helper appends to the log created here; see job(). On Windows the
+    // helper starts inside the LPAC and inherits the caller's standard handles.
     if !std.os.linux() { write("$base/build.log", "")? }
+    if std.os.target_os() == 2u8 { ok(Sys.capture_begin(c("$base/build.log")?))? }
+    defer { end_capture() }
     let outcome = try { casket.run(exe, action, "$base/result", cancel)? } catch {
         casket.Problem { message, .. } => fail problem(message),
         std.sys.IoError { kind, path } => fail problem("sandbox: $path: $kind"),

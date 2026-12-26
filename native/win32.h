@@ -149,22 +149,6 @@ static int win_mkdir_utf8(const char *path) {
     return rc;
 }
 
-static int win_rename_utf8(const char *from, const char *to, int replace) {
-    wchar_t *a = win_wide_path(from), *b = win_wide_path(to);
-    if (!a || !b) {
-        free(a);
-        free(b);
-        errno = EINVAL;
-        return -1;
-    }
-    int rc = MoveFileExW(a, b, replace ? MOVEFILE_REPLACE_EXISTING : 0) ? 0 : -1;
-    if (rc)
-        win_set_errno(GetLastError());
-    free(a);
-    free(b);
-    return rc;
-}
-
 static DWORD win_attrs_utf8(const char *path) {
     wchar_t *w = win_wide_path(path);
     if (!w)
@@ -176,12 +160,73 @@ static DWORD win_attrs_utf8(const char *path) {
 
 static int win_is_dir(const char *path) {
     DWORD a = win_attrs_utf8(path);
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
+           (a & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
 }
 
-static int win_is_symlink(const char *path) {
-    DWORD a = win_attrs_utf8(path);
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+// Create an NTFS directory junction so directory links work without Developer
+// Mode or administrator privileges. Target must be a local drive path.
+static int win_junction_wide(const wchar_t *target, const wchar_t *link) {
+    const wchar_t *clean = target;
+    if (wcsncmp(clean, L"\\\\?\\", 4) == 0)
+        clean += 4;
+    wchar_t full[PATH_MAX * 2];
+    DWORD fn = GetFullPathNameW(clean, PATH_MAX * 2, full, NULL);
+    if (fn < 3 || fn >= PATH_MAX * 2 || full[1] != L':' || full[2] != L'\\') {
+        errno = EINVAL;
+        return -1;
+    }
+    size_t prt_bytes = (size_t)fn * sizeof(wchar_t);
+    size_t sub_bytes = (4 + (size_t)fn) * sizeof(wchar_t);
+    size_t data_len = 8 + sub_bytes + sizeof(wchar_t) + prt_bytes + sizeof(wchar_t);
+    if (8 + data_len > 16384) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    BYTE *buf = (BYTE *)calloc(1, 8 + data_len);
+    if (!buf) {
+        errno = ENOMEM;
+        return -1;
+    }
+    DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
+    USHORT rlen = (USHORT)data_len;
+    USHORT sub_off = 0, sub_len = (USHORT)sub_bytes;
+    USHORT prt_off = (USHORT)(sub_bytes + sizeof(wchar_t)), prt_len = (USHORT)prt_bytes;
+    memcpy(buf, &tag, 4);
+    memcpy(buf + 4, &rlen, 2);
+    memcpy(buf + 8, &sub_off, 2);
+    memcpy(buf + 10, &sub_len, 2);
+    memcpy(buf + 12, &prt_off, 2);
+    memcpy(buf + 14, &prt_len, 2);
+    memcpy(buf + 16, L"\\??\\", 4 * sizeof(wchar_t));
+    memcpy(buf + 16 + 4 * sizeof(wchar_t), full, prt_bytes);
+    memcpy(buf + 16 + prt_off, full, prt_bytes);
+    if (!CreateDirectoryW(link, NULL)) {
+        DWORD e = GetLastError();
+        free(buf);
+        win_set_errno(e);
+        return -1;
+    }
+    HANDLE h = CreateFileW(link, GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        DWORD e = GetLastError();
+        RemoveDirectoryW(link);
+        free(buf);
+        win_set_errno(e);
+        return -1;
+    }
+    DWORD out = 0;
+    BOOL ok = DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, buf, (DWORD)(8 + data_len), NULL, 0, &out, NULL);
+    DWORD e = ok ? 0 : GetLastError();
+    CloseHandle(h);
+    free(buf);
+    if (!ok) {
+        RemoveDirectoryW(link);
+        win_set_errno(e);
+        return -1;
+    }
+    return 0;
 }
 
 static int win_readlink_utf8(const char *path, char *out, size_t cap) {
@@ -217,7 +262,7 @@ static int win_readlink_utf8(const char *path, char *out, size_t cap) {
         win_set_errno(gle);
         return -1;
     }
-    if (got < 20) {
+    if (got < 16) {
         errno = EINVAL;
         return -1;
     }
@@ -327,12 +372,33 @@ static int win_symlink_utf8(const char *target, const char *link) {
         if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY))
             is_dir = 1;
     }
+    for (wchar_t *p = tw; *p; p++)
+        if (*p == L'/')
+            *p = L'\\';
+    int abs_drive = strlen(target) >= 3 &&
+                    ((target[0] >= 'a' && target[0] <= 'z') || (target[0] >= 'A' && target[0] <= 'Z')) &&
+                    target[1] == ':' && (target[2] == '/' || target[2] == '\\');
+    if (is_dir && abs_drive) {
+        int rc = win_junction_wide(resolved, lw);
+        free(tw);
+        free(lw);
+        return rc;
+    }
     DWORD flags = (is_dir ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0) | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
     int ok = CreateSymbolicLinkW(lw, tw, flags) != 0;
-    if (!ok && GetLastError() == ERROR_INVALID_PARAMETER)
+    DWORD err = ok ? 0 : GetLastError();
+    if (!ok && err == ERROR_INVALID_PARAMETER) {
         ok = CreateSymbolicLinkW(lw, tw, is_dir ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0) != 0;
+        err = ok ? 0 : GetLastError();
+    }
+    if (!ok && is_dir && err == ERROR_PRIVILEGE_NOT_HELD) {
+        int rc = win_junction_wide(resolved, lw);
+        free(tw);
+        free(lw);
+        return rc;
+    }
     if (!ok)
-        win_set_errno(GetLastError());
+        win_set_errno(err);
     free(tw);
     free(lw);
     return ok ? 0 : -1;

@@ -312,7 +312,7 @@ pub fn Engine.pack(engine: Engine, directory: str, target: Target) -> CacheResul
     let cfg = run.cfg.clone()
     cfg.full = true
     let build = build_resolved(resolve(cfg, target, false)?)?
-    pack_records(directory, root_paths(build))?
+    pack_records(normalize_path(directory), root_paths(build))?
 }
 
 pub fn Engine.restore(engine: Engine, location: str, digest: str) -> CacheResult needs { Machine } fails { Problem } {
@@ -320,7 +320,8 @@ pub fn Engine.restore(engine: Engine, location: str, digest: str) -> CacheResult
     if !valid_hash(digest) { fail usage("expected a SHA-256 digest") }
     let run = begin(engine)?
     defer { finish(run) }
-    restore_records(run.cfg, location, digest)?
+    let where = if location.starts_with("https://") { location.clone() } else { normalize_path(location) }
+    restore_records(run.cfg, where, digest)?
 }
 
 pub fn Engine.lock(engine: Engine, target: Target) -> LockResult needs { Machine } fails { Problem } {
@@ -348,6 +349,14 @@ pub fn Environment.default_command(env: Environment, package: str) -> str needs 
                 commands.push(file.clone())
             }
         }
+        if std.os.target_os() == 2u8 {
+            for ext in [".exe", ".com", ".cmd", ".bat"] {
+                let want = "$name$ext"
+                for file in commands {
+                    if std.text.eq_ignore_ascii_case(file, want) { return file.clone() }
+                }
+            }
+        }
         if commands.len() == 1 { return commands[0].clone() }
         let listed = if commands.len() == 0 { "none" } else { std.text.join(commands, ", ") }
         fail fault(.NotFound, "$name has no command named $name (commands: $listed)", "choose one with thorn run $package -- command")
@@ -358,7 +367,9 @@ pub fn Environment.default_command(env: Environment, package: str) -> str needs 
 /// Prepare a child without altering the host's PATH or inheriting ambient
 /// credentials. Callers can customize cwd, env and timeouts before spawning.
 pub fn Environment.command(env: Environment, args: Vec<str>) -> std.sys.Command needs { Sys, std.mem.Arena } fails { Problem } {
-    if args.len() == 0 || args[0] == "" || args[0].contains("/") { fail usage("expected a command name") }
+    if args.len() == 0 || args[0] == "" || args[0].contains("/") || (std.os.target_os() == 2u8 && args[0].contains("\\")) {
+        fail usage("expected a command name")
+    }
     for dir in env.directories {
         let file = "$dir/${args[0]}"
         if Sys.executable(c(file)?) != 0 {
@@ -367,13 +378,15 @@ pub fn Environment.command(env: Environment, args: Vec<str>) -> std.sys.Command 
             cmd.env = .Some { value: ["PATH=${std.text.join(env.directories, path_separator())}"] }
             return cmd
         }
-        if std.os.target_os() == 2u8 && !args[0].ends_with(".exe") {
-            let with_ext = "$dir/${args[0]}.exe"
-            if Sys.executable(c(with_ext)?) != 0 {
-                let cmd = std.sys.command(with_ext)
-                for i in 1..args.len() { std.sys.arg(mut cmd, args[i]) }
-                cmd.env = .Some { value: ["PATH=${std.text.join(env.directories, path_separator())}"] }
-                return cmd
+        if std.os.target_os() == 2u8 {
+            for ext in [".exe", ".com"] {
+                let with_ext = "$dir/${args[0]}$ext"
+                if Sys.executable(c(with_ext)?) != 0 {
+                    let cmd = std.sys.command(with_ext)
+                    for i in 1..args.len() { std.sys.arg(mut cmd, args[i]) }
+                    cmd.env = .Some { value: ["PATH=${std.text.join(env.directories, path_separator())}"] }
+                    return cmd
+                }
             }
         }
     }

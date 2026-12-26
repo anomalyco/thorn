@@ -71,7 +71,9 @@ priv fn add_record(mut cache: Cache, dir: str, path: str) needs { Machine } fail
     let identity = load_identity(path)?
     if !std.os.linux() {
         for slot in identity.action.outputs {
-            let leak = host_reference(canonical(path)?, slot, "${parent(path)}/")?
+            let store_dir = "${parent(path)}/"
+            let leak = host_reference(canonical(path)?, slot, store_dir)?
+            if leak == "" && std.os.target_os() == 2u8 { leak = host_reference(canonical(path)?, slot, store_dir.replace("/", "\\"))? }
             if leak != "" { fail problem("cannot pack $id: $leak embeds this machine's store path") }
         }
     }

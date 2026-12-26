@@ -4,15 +4,41 @@ namespace thorn;
 
 priv enum ProfileEdit { Install, Sync, Uninstall, Rollback }
 
-priv fn owned(bin: str, base: str, cmd: str) -> bool needs { std.sys.Fs } fails { Problem } {
+// On Windows, profile/bin entries are plain UTF-8 pointer files and user bin
+// entries are standalone shims so installs work without Developer Mode or admin.
+priv fn read_profile_cmd(path: str) -> Option<str> needs { std.sys.Fs } fails { Problem } {
+    if std.os.target_os() == 2u8 {
+        if kind(path)? != std.sys.FileKind.File { return .None }
+        return .Some { value: read(path)?.trim() }
+    }
+    try { .Some { value: normalize_link(std.sys.Fs.read_link(path)?) } } catch { _ => .None }
+}
+
+priv fn write_profile_cmd(target: str, path: str) needs { Machine } fails { Problem } {
+    if std.os.target_os() == 2u8 { write(path, target)? }
+    else { link_to(target, path)? }
+}
+
+priv fn install_user_cmd(target: str, path: str) needs { Machine } fails { Problem } {
+    if std.os.target_os() == 2u8 { ok(Sys.shim(c(target)?, c(path)?))? }
+    else { link_to(target, path)? }
+}
+
+priv fn owned(bin: str, base: str, cmd: str) -> bool needs { Machine } fails { Problem } {
     let path = "$bin/$cmd"
+    let want = "$base/bin/$cmd"
+    if std.os.target_os() == 2u8 {
+        let rc = Sys.shim_owned(c(path)?, c(want)?)
+        if rc < 0 { fail fault(.Io, Sys.error() ?? "cannot read link: $path", "") }
+        return rc != 0
+    }
     let target = try { std.sys.Fs.read_link(path)? } catch {
         std.sys.IoError { kind, .. } => match kind {
             std.sys.IoKind.NotFound | std.sys.IoKind.NotDir | std.sys.IoKind.Invalid => return false,
             _ => fail fault(.Io, "cannot read link: $path", ""),
         },
     }
-    normalize_link(target) == "$base/bin/$cmd"
+    normalize_link(target) == want
 }
 
 /// Build the replacement profile privately. Only links pointing into our profile are ours.
@@ -41,7 +67,7 @@ priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec
         seen.push(name.clone())
         if exists("$stage/packages/$name")? {
             for cmd in names("$stage/bin")? {
-                let target = normalize_link(std.sys.Fs.read_link("$stage/bin/$cmd") ?? fail fault(.Io, "cannot read link: $stage/bin/$cmd", ""))
+                let target = read_profile_cmd("$stage/bin/$cmd")? ?? fail fault(.Io, "cannot read link: $stage/bin/$cmd", "")
                 if target.starts_with("../outputs/$name/bin/") { remove("$stage/bin/$cmd")? }
             }
             remove("$stage/packages/$name")?
@@ -60,7 +86,7 @@ priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec
                 for cmd in names("$out/bin")? {
                     if cmd.starts_with(".") || Sys.executable(c("$out/bin/$cmd")?) == 0 { continue }
                     if exists("$stage/bin/$cmd")? { fail problem("another package provides $cmd") }
-                    link_to("../outputs/$name/bin/$cmd", "$stage/bin/$cmd")?
+                    write_profile_cmd("../outputs/$name/bin/$cmd", "$stage/bin/$cmd")?
                     found = true
                 }
             }
@@ -104,7 +130,7 @@ priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec
     }
     for cmd in names("$stage/bin")? {
         if !owned(bin, base, cmd)? {
-            link_to("$base/bin/$cmd", "$bin/$cmd")?
+            install_user_cmd("$base/bin/$cmd", "$bin/$cmd")?
             added.push(cmd.clone())
         }
     }

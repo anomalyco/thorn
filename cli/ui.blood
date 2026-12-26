@@ -4,7 +4,18 @@ priv fn env(key: str) -> str needs { std.sys.Env } { std.sys.Env.var(key) ?? "" 
 priv fn windows_host() -> bool { std.os.target_os() == 2u8 }
 priv fn normalize_path(path: str) -> str {
     if !windows_host() { return path.clone() }
-    std.text.join(std.text.split(path, "\\"), "/")
+    let out = std.text.join(std.text.split(path, "\\"), "/")
+    while out.len > 3 && out.ends_with("/") { out = out[0..out.len - 1].clone() }
+    out
+}
+priv fn on_path(bin: str) -> bool needs { std.sys.Env } {
+    let entries = env("PATH").split(path_separator())
+    if !windows_host() { return entries.contains(bin) }
+    let want = normalize_path(bin)
+    for entry in entries {
+        if std.text.eq_ignore_ascii_case(normalize_path(entry), want) { return true }
+    }
+    false
 }
 priv fn absolute_path(path: str) -> bool {
     if windows_host() {

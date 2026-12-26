@@ -83,7 +83,8 @@ static int win_list_children(const char *path, struct win_names *names) {
         win_names_free(names);
         return rc;
     }
-    qsort(names->items, names->len, sizeof names->items[0], win_name_cmp);
+    if (names->len > 1)
+        qsort(names->items, names->len, sizeof names->items[0], win_name_cmp);
     return 0;
 }
 
@@ -94,7 +95,7 @@ static int win_file_copy(const char *src, const char *dst) {
         free(d);
         return fail("copy %s: invalid path", src);
     }
-    HANDLE in = CreateFileW(s, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE in = CreateFileW(s, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (in == INVALID_HANDLE_VALUE) {
         DWORD e = GetLastError();
         free(s);
@@ -198,6 +199,8 @@ static int win_walk_entry(const char *src, const char *dst, const char *rel, int
         wchar_t *w = win_wide_path(src);
         if (!w)
             return fail("remove %s: invalid path", src);
+        if (!sym && (attr & FILE_ATTRIBUTE_READONLY))
+            SetFileAttributesW(w, attr & ~FILE_ATTRIBUTE_READONLY);
         BOOL ok = (attr & FILE_ATTRIBUTE_DIRECTORY) != 0 ? RemoveDirectoryW(w) : DeleteFileW(w);
         DWORD e = GetLastError();
         free(w);
@@ -274,7 +277,7 @@ static int win_walk_entry(const char *src, const char *dst, const char *rel, int
         }
         return 0;
     }
-    if (op == COPY && dir && !strcmp(rel, ".git"))
+    if (op == COPY && !strcmp(rel, ".git"))
         return 0;
     char to[PATH_MAX];
     if (*rel) {
