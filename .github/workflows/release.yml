@@ -43,6 +43,7 @@ jobs:
       registry_rev: ${{ steps.registry.outputs.rev }}
       linux: ${{ steps.hash.outputs.linux }}
       mac_ir: ${{ steps.hash.outputs.mac_ir }}
+      win_ir: ${{ steps.hash.outputs.win_ir }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -120,6 +121,7 @@ jobs:
           ./build.sh --emit-macos-ir .cache/mac-ir
           ./build.sh --emit-windows-ir .cache/win-ir
           tar -C .cache -czf .cache/mac-ir.tar.gz mac-ir
+          tar -C .cache -czf .cache/win-ir.tar.gz win-ir
 
       - id: hash
         working-directory: thorn
@@ -127,6 +129,7 @@ jobs:
           set -euo pipefail
           echo "linux=$(sha256sum bin/thorn | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "mac_ir=$(sha256sum .cache/mac-ir.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "win_ir=$(sha256sum .cache/win-ir.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -141,6 +144,13 @@ jobs:
         with:
           name: mac-ir
           path: thorn/.cache/mac-ir.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: win-ir
+          path: thorn/.cache/win-ir.tar.gz
           retention-days: 1
           if-no-files-found: error
 
@@ -213,6 +223,68 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  windows:
+    needs: linux
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
+    steps:
+      - name: Preserve LF line endings for embedded registry recipes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: thorn
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: anomalyco/thorn-packages
+          ref: ${{ needs.linux.outputs.registry_rev }}
+          fetch-depth: 1
+          path: thorn-packages
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: win-ir
+          path: thorn/.cache
+
+      - name: Link and test Thorn on Windows
+        working-directory: thorn
+        shell: pwsh
+        env:
+          DIGEST: ${{ needs.linux.outputs.win_ir }}
+          THORN_VERSION: ${{ needs.linux.outputs.version }}
+        run: |
+          if ((Get-FileHash .cache/win-ir.tar.gz).Hash.ToLowerInvariant() -ne $env:DIGEST) { throw "Windows IR digest mismatch" }
+          tar -xzf .cache/win-ir.tar.gz -C .cache
+          if ($LASTEXITCODE) { throw "Cannot extract Windows IR" }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+          .\scripts\build-windows.ps1 -IrDirectory .cache\win-ir -Test
+          if ((& .\bin\thorn.exe --version) -ne "thorn $env:THORN_VERSION") { throw "Wrong version" }
+          Get-Content bin/thorn.build
+
+      - id: hash
+        working-directory: thorn
+        shell: pwsh
+        run: '"digest=$((Get-FileHash bin/thorn.exe).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT'
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows
+          path: |
+            thorn/bin/thorn.exe
+            thorn/bin/thorn.build
+          retention-days: 1
+          if-no-files-found: error
+
   package:
     needs: [linux, macos]
     runs-on: ubuntu-24.04
@@ -276,7 +348,7 @@ jobs:
           if-no-files-found: error
 
   check:
-    needs: [linux, macos, package]
+    needs: [linux, macos, windows, package]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     outputs:
@@ -286,8 +358,9 @@ jobs:
         env:
           LINUX: ${{ needs.linux.result }}
           MACOS: ${{ needs.macos.result }}
+          WINDOWS: ${{ needs.windows.result }}
           PACKAGE: ${{ needs.package.result }}
-        run: '[[ "$LINUX:$MACOS:$PACKAGE" == success:success:success ]]'
+        run: '[[ "$LINUX:$MACOS:$WINDOWS:$PACKAGE" == success:success:success:success ]]'
 
   sign:
     needs: [linux, check]
