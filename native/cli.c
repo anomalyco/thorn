@@ -3,6 +3,13 @@
 void thorn_cli_init(void) {
 #ifdef _WIN32
     setlocale(LC_CTYPE, ".UTF-8");
+    const DWORD streams[2] = {STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
+    for (int i = 0; i < 2; i++) {
+        HANDLE h = GetStdHandle(streams[i]);
+        DWORD mode = 0;
+        if (h && h != INVALID_HANDLE_VALUE && GetConsoleMode(h, &mode))
+            SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    }
 #elif defined(__APPLE__)
     setlocale(LC_CTYPE, "UTF-8");
 #else
@@ -29,9 +36,88 @@ static void win_stderr_write(const char *s, size_t n) {
     if (!n)
         return;
     HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
-    DWORD wrote = 0;
-    if (h != INVALID_HANDLE_VALUE && h != NULL)
-        WriteFile(h, s, (DWORD)n, &wrote, NULL);
+    if (!h || h == INVALID_HANDLE_VALUE)
+        return;
+    DWORD mode = 0, wrote = 0;
+    if (GetConsoleMode(h, &mode)) {
+        int wn = MultiByteToWideChar(CP_UTF8, 0, s, (int)n, NULL, 0);
+        if (wn > 0) {
+            wchar_t *w = (wchar_t *)malloc((size_t)wn * sizeof *w);
+            if (w) {
+                MultiByteToWideChar(CP_UTF8, 0, s, (int)n, w, wn);
+                WriteConsoleW(h, w, (DWORD)wn, &wrote, NULL);
+                free(w);
+                return;
+            }
+        }
+    }
+    WriteFile(h, s, (DWORD)n, &wrote, NULL);
+}
+
+static BOOL WINAPI win_ignore_ctrl(DWORD type) {
+    return type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT;
+}
+
+static int win_has_exec_ext(const char *name) {
+    const char *dot = strrchr(name, '.');
+    return dot && (!_stricmp(dot, ".exe") || !_stricmp(dot, ".com") ||
+                   !_stricmp(dot, ".cmd") || !_stricmp(dot, ".bat"));
+}
+
+static int win_system_cmd(char *out, size_t cap) {
+    wchar_t sys[MAX_PATH];
+    UINT n = GetSystemDirectoryW(sys, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH)
+        return 0;
+    char *utf = win_utf8_dup(sys);
+    if (!utf)
+        return 0;
+    int len = snprintf(out, cap, "%s\\cmd.exe", utf);
+    free(utf);
+    return len > 0 && (size_t)len < cap;
+}
+
+// Search only the provided PATH entries in order so cwd, the directory holding
+// thorn.exe, and System32 cannot shadow a selected package command.
+static int win_find_command(const char *path, const char *cmd, int allow_shell, char *out, size_t cap) {
+    static const char *const exts[] = {".exe", ".com", ".cmd", ".bat"};
+    if (strchr(cmd, '/') || strchr(cmd, '\\') || strchr(cmd, ':')) {
+        if (thorn_executable(cmd) && snprintf(out, cap, "%s", cmd) < (int)cap)
+            return 1;
+        if (!win_has_exec_ext(cmd)) {
+            for (size_t e = 0; e < 4; e++) {
+                if (snprintf(out, cap, "%s%s", cmd, exts[e]) < (int)cap && thorn_executable(out))
+                    return 1;
+            }
+        }
+        return 0;
+    }
+    int has_ext = win_has_exec_ext(cmd);
+    const char *p = path;
+    while (*p) {
+        const char *semi = strchr(p, ';');
+        size_t dlen = semi ? (size_t)(semi - p) : strlen(p);
+        while (dlen > 0 && (p[dlen - 1] == '/' || p[dlen - 1] == '\\'))
+            dlen--;
+        if (dlen > 0) {
+            if (has_ext) {
+                if (snprintf(out, cap, "%.*s\\%s", (int)dlen, p, cmd) < (int)cap && thorn_executable(out))
+                    return 1;
+            } else {
+                for (size_t e = 0; e < 4; e++) {
+                    if (snprintf(out, cap, "%.*s\\%s%s", (int)dlen, p, cmd, exts[e]) < (int)cap &&
+                        thorn_executable(out))
+                        return 1;
+                }
+            }
+        }
+        if (!semi)
+            break;
+        p = semi + 1;
+    }
+    if (allow_shell && !_stricmp(cmd, "cmd.exe"))
+        return win_system_cmd(out, cap);
+    return 0;
 }
 
 static char *win_quote_arg(const char *arg) {
@@ -139,9 +225,31 @@ void thorn_status(const char *s, size_t n) {
         len = 4;
     }
     if (n) {
-        size_t take = n < keep - 4 ? n : keep - 4;
-        memcpy(row + len, s, take);
-        len += take;
+        unsigned width = 0;
+        for (size_t i = 0; i < n && len < keep;) {
+            size_t step = 1;
+            if (s[i] == '\033') {
+                while (i + step < n && s[i + step - 1] != 'm')
+                    step++;
+            } else {
+                unsigned char b = (unsigned char)s[i];
+                if ((b & 0xe0u) == 0xc0u)
+                    step = 2;
+                else if ((b & 0xf0u) == 0xe0u)
+                    step = 3;
+                else if ((b & 0xf8u) == 0xf0u)
+                    step = 4;
+                if (i + step > n)
+                    break;
+                if (++width >= cols)
+                    break;
+            }
+            if (len + step > keep)
+                break;
+            memcpy(row + len, s + i, step);
+            len += step;
+            i += step;
+        }
         memcpy(row + len, "\033[0m", 4);
         len += 4;
     }
@@ -195,27 +303,74 @@ int thorn_exec(const char *path, const char *prompt, char **argv) {
     if (!argv || !argv[0] || !*argv[0])
         return fail("missing command");
 #ifdef _WIN32
-    if (!win_set_env(L"PATH", path))
+    char *native_path = _strdup(path);
+    if (!native_path)
+        return fail("out of memory");
+    for (char *p = native_path; *p; p++)
+        if (*p == '/')
+            *p = '\\';
+    char resolved[PATH_MAX];
+    if (!win_find_command(native_path, argv[0], *prompt != 0, resolved, sizeof resolved)) {
+        free(native_path);
+        return fail("%s: command not found", argv[0]);
+    }
+    for (char *p = resolved; *p; p++)
+        if (*p == '/')
+            *p = '\\';
+    int set_ok = win_set_env(L"PATH", native_path);
+    free(native_path);
+    if (!set_ok)
         return fail("cannot set PATH");
-    if (*prompt && !win_set_env(L"PS1", prompt))
-        return fail("cannot set PS1");
-    char *line = win_build_command(argv);
+    if (*prompt && !win_set_env(L"PROMPT", prompt))
+        return fail("cannot set PROMPT");
+    char app[PATH_MAX];
+    char *line = NULL;
+    if (win_is_batch_name(resolved)) {
+        if (!win_system_cmd(app, sizeof app))
+            return fail("cannot locate cmd.exe");
+        char *saved0 = argv[0];
+        argv[0] = resolved;
+        char *inner = win_build_command(argv);
+        argv[0] = saved0;
+        if (!inner)
+            return fail("out of memory building command line");
+        size_t need = strlen(inner) + 32;
+        line = (char *)malloc(need);
+        if (line)
+            snprintf(line, need, "cmd.exe /d /s /c \"%s\"", inner);
+        free(inner);
+    } else {
+        snprintf(app, sizeof app, "%s", resolved);
+        char *saved0 = argv[0];
+        argv[0] = resolved;
+        line = win_build_command(argv);
+        argv[0] = saved0;
+    }
     if (!line)
         return fail("out of memory building command line");
+    wchar_t *wapp = win_wide_path(app);
+    wchar_t *wline = win_wide(line);
+    free(line);
+    if (!wapp || !wline) {
+        free(wapp);
+        free(wline);
+        return fail("%s: invalid command line", argv[0]);
+    }
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
     memset(&si, 0, sizeof si);
     memset(&pi, 0, sizeof pi);
     si.cb = sizeof si;
-    wchar_t *wline = win_wide(line);
-    free(line);
-    if (!wline)
-        return fail("%s: invalid command line", argv[0]);
-    BOOL ok = CreateProcessW(NULL, wline, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+    fflush(NULL);
+    SetConsoleCtrlHandler(win_ignore_ctrl, TRUE);
+    BOOL ok = CreateProcessW(wapp, wline, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
     DWORD err = GetLastError();
+    free(wapp);
     free(wline);
-    if (!ok)
+    if (!ok) {
+        SetConsoleCtrlHandler(win_ignore_ctrl, FALSE);
         return fail("%s: Win32 %lu", argv[0], (unsigned long)err);
+    }
     WaitForSingleObject(pi.hProcess, INFINITE);
     DWORD code = 1;
     GetExitCodeProcess(pi.hProcess, &code);
@@ -223,7 +378,6 @@ int thorn_exec(const char *path, const char *prompt, char **argv) {
     CloseHandle(pi.hProcess);
     fflush(NULL);
     ExitProcess(code);
-    return fail("%s: exited unexpectedly", argv[0]);
 #else
     setenv("PATH", path, 1);
     if (*prompt)

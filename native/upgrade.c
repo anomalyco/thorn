@@ -11,19 +11,39 @@ int thorn_upgrade_lock(const char *root) {
     DWORD bin_attr = win_attrs_utf8(binary);
     DWORD rec_attr = win_attrs_utf8(receipt);
     if (self_attr == INVALID_FILE_ATTRIBUTES || (self_attr & FILE_ATTRIBUTE_DIRECTORY) ||
-        bin_attr == INVALID_FILE_ATTRIBUTES || (bin_attr & FILE_ATTRIBUTE_DIRECTORY) ||
-        rec_attr == INVALID_FILE_ATTRIBUTES || (rec_attr & FILE_ATTRIBUTE_DIRECTORY))
+        bin_attr == INVALID_FILE_ATTRIBUTES || (bin_attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+        rec_attr == INVALID_FILE_ATTRIBUTES || (rec_attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+        return fail("unsafe or busy Thorn installation: %s", root);
+    wchar_t *wexe = win_wide_path(exe), *wbin = win_wide_path(binary);
+    HANDLE he = wexe ? CreateFileW(wexe, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
+    HANDLE hb = wbin ? CreateFileW(wbin, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
+    free(wexe);
+    free(wbin);
+    FILE_ID_INFO ie, ib;
+    int same = he != INVALID_HANDLE_VALUE && hb != INVALID_HANDLE_VALUE &&
+               GetFileInformationByHandleEx(he, FileIdInfo, &ie, sizeof ie) &&
+               GetFileInformationByHandleEx(hb, FileIdInfo, &ib, sizeof ib) &&
+               ie.VolumeSerialNumber == ib.VolumeSerialNumber &&
+               memcmp(&ie.FileId, &ib.FileId, sizeof ie.FileId) == 0;
+    if (he != INVALID_HANDLE_VALUE) CloseHandle(he);
+    if (hb != INVALID_HANDLE_VALUE) CloseHandle(hb);
+    if (!same)
         return fail("unsafe or busy Thorn installation: %s", root);
     wchar_t *w = win_wide_path(receipt);
     int fd = -1;
-    if (!w || _wsopen_s(&fd, w, _O_RDWR | _O_BINARY, _SH_DENYNO, _S_IREAD | _S_IWRITE) != 0)
+    if (!w || _wsopen_s(&fd, w, _O_RDWR | _O_BINARY | _O_NOINHERIT, _SH_DENYNO, _S_IREAD | _S_IWRITE) != 0)
         fd = -1;
     free(w);
     if (fd < 0)
         return fail("unsafe or busy Thorn installation: %s", root);
     HANDLE h = (HANDLE)_get_osfhandle(fd);
+    // Lock a sentinel byte past EOF: Windows byte-range locks are mandatory and
+    // locking byte 0 would block reading install.json through another handle.
     OVERLAPPED ov;
     memset(&ov, 0, sizeof ov);
+    ov.OffsetHigh = 0x7fffffffu;
     if (h == INVALID_HANDLE_VALUE || !LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov)) {
         if (fd >= 0) _close(fd);
         return fail("unsafe or busy Thorn installation: %s", root);
@@ -52,6 +72,9 @@ __attribute__((used))
 __attribute__((used, retain))
 #endif
 const char thorn_commit[] = "thorn-commit:" THORN_COMMIT;
+#ifdef _WIN32
+#pragma comment(linker, "/include:thorn_commit")
+#endif
 
 // Read the embedded CA bundle without unpacking the runtime. curl adds the
 // system's /etc/ssl/certs (scripts/native); release files are signed anyway.

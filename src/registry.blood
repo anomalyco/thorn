@@ -11,7 +11,7 @@ priv fn stored_revision_time(cfg: Config, revision: str) -> u64 needs { Machine 
     let paths: Vec<str> = []
     let repo = try { registry_source(cfg)? } catch { _ => "" }
     if repo != "" {
-        if repo.starts_with("file://") { paths.push(repo[7..repo.len].clone()) }
+        if repo.starts_with("file://") { paths.push(file_url_path(repo)) }
         else { paths.push("${cfg.home}/git/${sha(repo)}.git") }
     }
     if dir("${cfg.home}/git")? {
@@ -64,7 +64,7 @@ priv fn registry_revision(cfg: Config) -> Option<str> needs { Machine } fails { 
 
 priv fn registry_source(cfg: Config) -> str needs { Machine } fails { Problem } {
     let url = mirror(cfg, cfg.options.registry_url)
-    if is_absolute(url) { return "file://$url" }
+    if is_absolute(url) { return "file://${normalize_path(url)}" }
     if !url.starts_with("file:///") && !url.starts_with("https://") {
         fail problem("expected an HTTPS URL or absolute Git checkout path for the registry URL")
     }
@@ -148,7 +148,7 @@ priv fn registry_update(cfg: Config) -> str needs { Machine } fails { Problem } 
     let tree = "$stage/tree"
     registry_snapshot(src, tree)?
     write("$tree/.revision", revision)?
-    let local = if repo.starts_with("file://") { repo[7..repo.len].clone() } else { db.clone() }
+    let local = if repo.starts_with("file://") { file_url_path(repo) } else { db.clone() }
     if Sys.commit_time(c(local)?, c(revision)?) is .Some { value } {
         write("$tree/.revision-time", value.trim())?
     }

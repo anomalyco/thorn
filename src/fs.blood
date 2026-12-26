@@ -29,7 +29,17 @@ priv fn is_absolute(path: str) -> bool {
 }
 priv fn normalize_path(path: str) -> str {
     if !(std.os.target_os() == 2u8) { return path.clone() }
-    std.text.join(std.text.split(path, "\\"), "/")
+    let out = std.text.join(std.text.split(path, "\\"), "/")
+    while out.len > 3 && out.ends_with("/") { out = out[0..out.len - 1].clone() }
+    out
+}
+priv fn file_url_path(url: str) -> str {
+    let raw = url[7..url.len].clone()
+    if std.os.target_os() == 2u8 && raw.len >= 4 && raw.byte(0) == '/' && raw.byte(2) == ':' {
+        let c = raw.byte(1)
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { return raw[1..raw.len].clone() }
+    }
+    raw
 }
 priv fn path_separator() -> str { if std.os.target_os() == 2u8 { ";" } else { ":" } }
 priv fn normalize_link(target: str) -> str {
@@ -260,6 +270,7 @@ priv fn parent(path: str) -> str {
     let end: u64 = 0
     for i in 0..path.len { if path.byte(i) == '/' { end = i } }
     if end == 0 { return "." }
+    if std.os.target_os() == 2u8 && end == 2 && path.byte(1) == ':' { return path[0..3].clone() }
     path[0..end].clone()
 }
 

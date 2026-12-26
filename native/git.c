@@ -29,6 +29,9 @@ static int export_tree(git_repository *repo, git_tree *tree, const char *base) {
         const char *n = git_tree_entry_name(e);
         char dst[PATH_MAX];
         if (!*n || !strcmp(n, ".") || !strcmp(n, "..") || !strcmp(n, ".git") || strchr(n, '/') ||
+#ifdef _WIN32
+            !_stricmp(n, ".git") || strchr(n, '\\') || strchr(n, ':') ||
+#endif
             snprintf(dst, sizeof dst, "%s/%s", base, n) >= (int)sizeof dst)
             return fail("invalid git entry");
         if (git_tree_entry_type(e) == GIT_OBJECT_TREE) {
@@ -63,14 +66,15 @@ static int export_tree(git_repository *repo, git_tree *tree, const char *base) {
 #ifdef _WIN32
                 wchar_t *wdst = win_wide_path(dst);
                 int fd = -1;
-                if (!wdst || _wsopen_s(&fd, wdst, _O_CREAT | _O_WRONLY | _O_EXCL | _O_BINARY, _SH_DENYNO,
-                                       _S_IREAD | _S_IWRITE) != 0)
+                if (!wdst || _wsopen_s(&fd, wdst, _O_CREAT | _O_WRONLY | _O_EXCL | _O_BINARY | _O_NOINHERIT,
+                                       _SH_DENYNO, _S_IREAD | _S_IWRITE) != 0)
                     fd = -1;
                 free(wdst);
                 if (fd < 0)
                     err = errno;
                 for (size_t off = 0; !err && off < len;) {
-                    int n = _write(fd, (const char *)data + off, (unsigned int)(len - off));
+                    unsigned int chunk = len - off > 0x40000000u ? 0x40000000u : (unsigned int)(len - off);
+                    int n = _write(fd, (const char *)data + off, chunk);
                     if (n < 0 && errno != EINTR)
                         err = errno;
                     off += n > 0 ? (size_t)n : 0;
@@ -136,7 +140,13 @@ const char *thorn_git(const char *url, const char *ref, const char *objects, con
     git_oid oid;
     int exact = strlen(ref) == 40 && !git_oid_fromstr(&oid, ref);
     if (!*objects || !strncmp(url, "file://", 7)) {
-        if (git_repository_open(&repo, *objects ? url + 7 : url)) {
+        const char *local = *objects ? url + 7 : url;
+#ifdef _WIN32
+        if (local[0] == '/' && ((local[1] >= 'a' && local[1] <= 'z') || (local[1] >= 'A' && local[1] <= 'Z')) &&
+            local[2] == ':')
+            local++;
+#endif
+        if (git_repository_open(&repo, local)) {
             giterr(url);
             goto done;
         }
@@ -164,10 +174,15 @@ const char *thorn_git(const char *url, const char *ref, const char *objects, con
                 fail("offline: missing %s", url);
                 goto done;
             }
+#ifdef _WIN32
+            // Windows libgit2 uses the native TLS backend and OS certificate store.
+            (void)ca;
+#else
             if (git_libgit2_opts(GIT_OPT_SET_SSL_CERT_LOCATIONS, ca, NULL)) {
                 giterr(ca);
                 goto done;
             }
+#endif
             if (git_remote_create_anonymous(&remote, repo, url) ||
                 git_remote_connect(remote, GIT_DIRECTION_FETCH, NULL, NULL, NULL)) {
                 giterr(url);
@@ -198,7 +213,8 @@ const char *thorn_git(const char *url, const char *ref, const char *objects, con
                     goto done;
                 }
             }
-            git_fetch_options opts = GIT_FETCH_OPTIONS_INIT;
+            git_fetch_options opts;
+            git_fetch_options_init(&opts, GIT_FETCH_OPTIONS_VERSION);
             opts.depth = 1;
             opts.download_tags = GIT_REMOTE_DOWNLOAD_TAGS_NONE;
             char *want = chosen;

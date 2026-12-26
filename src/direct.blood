@@ -42,7 +42,9 @@ priv fn local_launch(cfg: Config, p: Plan, mut built: Vec<Built>) -> bool needs 
             if !std.os.linux() {
                 // Darwin outputs can name store packages directly; verify dependencies by falling back.
                 for slot in step.action.outputs {
-                    if host_reference(canonical(dest)?, slot, "${cfg.home}/store/")? != "" { return false }
+                    let store_dir = "${cfg.home}/store/"
+                    if host_reference(canonical(dest)?, slot, store_dir)? != "" { return false }
+                    if std.os.target_os() == 2u8 && host_reference(canonical(dest)?, slot, store_dir.replace("/", "\\"))? != "" { return false }
                 }
             }
             built[i] = Built {

@@ -1,6 +1,10 @@
 namespace thorn;
 pub extern service Sys {
     fn capture(base: std.ffi.CStr) -> i32 = "thorn_capture";
+    @target(os = "windows") fn capture_begin(path: std.ffi.CStr) -> i32 = "thorn_capture_begin";
+    @target(os = "windows") fn capture_end() = "thorn_capture_end";
+    @target(os = "windows") fn shim(target: std.ffi.CStr, dst: std.ffi.CStr) -> i32 = "thorn_shim";
+    @target(os = "windows") fn shim_owned(path: std.ffi.CStr, target: std.ffi.CStr) -> i32 = "thorn_shim_owned";
     fn tail(path: std.ffi.CStr) -> Option<str> = "thorn_log_tail";
     fn self_path() -> Option<str> = "thorn_self";
     fn worker(step: u64, spool: std.ffi.CStr) -> i32 = "thorn_worker";

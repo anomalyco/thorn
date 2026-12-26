@@ -139,8 +139,13 @@ priv fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.P
         return
     }
     if mode == "versions" && args.len() != 1 { fail usage_hint("expected one package", "try thorn versions node") }
-    let home_var = if windows_host() { env("USERPROFILE") } else { env("HOME") }
-    if home_var == "" && (env("THORN_HOME") == "" || mode == "install" || mode == "uninstall" || mode == "sync" || mode == "rollback") { fail usage("HOME is not set") }
+    let home_var = if windows_host() {
+        let profile = env("USERPROFILE")
+        if profile == "" { env("HOME") } else { profile }
+    } else { env("HOME") }
+    if home_var == "" && (env("THORN_HOME") == "" || mode == "install" || mode == "uninstall" || mode == "sync" || mode == "rollback") {
+        fail usage(if windows_host() { "USERPROFILE is not set" } else { "HOME is not set" })
+    }
     let opts = settings()?
     let engine = thorn.open(opts)?
     if mode == "gc" {
@@ -290,7 +295,7 @@ priv fn cli() needs { thorn.Machine, thorn.UpgradeSys, Console } fails { thorn.P
             let prepared = engine.environment(target)?
             show_result(prepared.build, true)
             if !terminal(2) && Console.quiet() == 0 { log("thorn: shell ready · type exit to leave") }
-            prompt = if color(2) { "\\[\x1b[36m\\](thorn)\\[\x1b[0m\\] \\w \\$ " } else { "(thorn) \\w \\$ " }
+            prompt = if windows_host() { "(thorn) $$P$$G" } else if color(2) { "\\[\x1b[36m\\](thorn)\\[\x1b[0m\\] \\w \\$ " } else { "(thorn) \\w \\$ " }
             command = if windows_host() { ["cmd.exe"] } else { ["bash", "--noprofile", "--norc", "-i"] }
             directories = prepared.directories
         } else if env("THORN_VERBOSE") == "1" {

@@ -147,6 +147,20 @@ priv fn upgrade_direct(exe: str, root: str, tmp: str, allow_downgrade: bool) -> 
     let success = match out.status { .Code { code } => code == 0, _ => false }
     if !success || out.stdout.trim() != "thorn ${r.version}" { fail problem("downloaded Thorn failed its version check") }
     write(seen_path, std.json.encode(record))?
-    publish(next, exe)?
+    if std.os.target_os() == 2u8 {
+        // Windows allows renaming a running executable aside, not replacing it directly.
+        let backup = "$exe.old"
+        if exists(backup)? { clean(backup) }
+        ok(Sys.sync(c(next)?))?
+        move_scratch(exe, backup)?
+        try { move_scratch(next, exe)? } catch {
+            err => {
+                let _ = try move_scratch(backup, exe)
+                fail err
+            },
+        }
+    } else {
+        publish(next, exe)?
+    }
     Upgrade.Updated { version: r.version.clone() }
 }
