@@ -68,6 +68,29 @@ priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec
         }
     }
     save_previous(base, stage)?
+    // Read the change list before switching so a read error cannot report failure after commit.
+    let changes: Vec<Change> = []
+    if edit is .Rollback {
+        let before = installed_in(base)?
+        let after = installed_in(stage)?
+        for old in before {
+            let current = ""
+            for item in after { if item.name == old.name { current = spec(item) } }
+            if current != spec(old) { changes.push(Change { name: old.name.clone(), previous: spec(old), current }) }
+        }
+        for item in after {
+            let found = false
+            for old in before { if old.name == item.name { found = true } }
+            if !found { changes.push(Change { name: item.name.clone(), previous: "", current: spec(item) }) }
+        }
+    } else {
+        for name in seen {
+            let old = "$base/packages/$name"
+            let previous = if exists(old)? { read(old)?.trim() } else { "" }
+            let current = if installing { read("$stage/packages/$name")?.trim() } else { "" }
+            changes.push(Change { name: name.clone(), previous, current })
+        }
+    }
     let added: Vec<str> = []
     let committed = false
     defer {
@@ -88,15 +111,14 @@ priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec
     replace_dir(stage, base)?
     committed = true
     // Also catch links left by a process killed before its exchange.
-    for cmd in names(bin)? {
-        if owned(bin, base, cmd)? && !exists("$base/bin/$cmd")? { remove("$bin/$cmd")? }
+    // The profile is already switched, so cleanup failures only warn.
+    let entries: Vec<str> = try { names(bin)? } catch {
+        Problem { message, .. } => { notice(.Warning, bin, message); [] },
     }
-    let changes: Vec<Change> = []
-    for name in seen {
-        let old = "$stage/packages/$name"
-        let previous = if exists(old)? { read(old)?.trim() } else { "" }
-        let current = if installing { read("$base/packages/$name")?.trim() } else { "" }
-        changes.push(Change { name: name.clone(), previous, current })
+    for cmd in entries {
+        try {
+            if owned(bin, base, cmd)? && !exists("$base/bin/$cmd")? { clean("$bin/$cmd") }
+        } catch { Problem { message, .. } => notice(.Warning, "$bin/$cmd", message) }
     }
     changes
 }

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 cli=$PWD/bin/thorn
 tmp=$(mktemp -d "$PWD/.cache/profile.XXXXXXXX")
-trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
+trap 'chmod -R u+rwX "$tmp"; rm -rf "$tmp"' EXIT
 export HOME=$tmp THORN_HOME=$tmp/data THORN_REGISTRY=$tmp/registry
 export PATH="$HOME/.local/bin:$PATH" THORN_OFFLINE=1
 mkdir -p "$THORN_REGISTRY"/{probe,other} "$HOME/.local/bin"
@@ -112,5 +112,30 @@ if [[ $(uname -s) == Linux ]] && command -v strace >/dev/null && strace -qq -o /
   if strace -qq -o /dev/null -e trace=readlink -e inject=readlink:error=EIO:when="$n" "$cli" uninstall probe 2>"$tmp/error"; then exit 1; fi
   grep -q 'cannot read link:' "$tmp/error"
   [[ $(probe) == 2.0.0 && $("$cli" list) == $'localtool\nprobe@2.0.0' ]]
+fi
+
+# Cleanup failures in bin after the profile switch warn instead of failing (#10).
+if [[ $(id -u) -ne 0 ]]; then
+  "$cli" install other@2.0.0
+  [[ $("$cli" list) == $'localtool\nother@2.0.0\nprobe@2.0.0' ]]
+  chmod 555 "$HOME/.local/bin"
+  "$cli" rollback 2>warn.log
+  [[ $("$cli" list) == $'localtool\nprobe@2.0.0' && -L $HOME/.local/bin/other ]]
+  grep -q '^thorn: ' warn.log
+  # Rolling back again restores other while its owned link is still in place.
+  "$cli" rollback
+  [[ $("$cli" list) == $'localtool\nother@2.0.0\nprobe@2.0.0' ]]
+  "$cli" uninstall other 2>warn.log
+  [[ $("$cli" list) == $'localtool\nprobe@2.0.0' && -L $HOME/.local/bin/other ]]
+  grep -q '^thorn: ' warn.log
+  # An unreadable bin directory also warns without failing after the switch.
+  chmod 111 "$HOME/.local/bin"
+  "$cli" uninstall localtool 2>warn.log
+  chmod 755 "$HOME/.local/bin"
+  [[ $("$cli" list) == probe@2.0.0 && -L $HOME/.local/bin/localtool ]]
+  grep -q "cannot list $HOME/.local/bin" warn.log
+  # A later profile change sweeps the stale owned links once bin is writable.
+  "$cli" uninstall probe
+  [[ -z $("$cli" list) && ! -L $HOME/.local/bin/other && ! -L $HOME/.local/bin/localtool && ! -L $HOME/.local/bin/probe ]]
 fi
 echo 'user profile passed'

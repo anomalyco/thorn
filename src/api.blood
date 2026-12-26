@@ -249,19 +249,23 @@ pub fn Engine.sync(engine: Engine, target: Target) -> Vec<Change> needs { Machin
     sync_profile(run.cfg, resolution.plan, root_paths(build))?
 }
 
-priv fn installed(home: str) -> Vec<Installed> needs { Machine } fails { Problem } {
-    let path = "$home/profile/packages"
+priv fn installed_in(root: str) -> Vec<Installed> needs { Machine } fails { Problem } {
+    let path = "$root/packages"
     let result: Vec<Installed> = []
     if dir(path)? {
         for name in names(path)? {
             let spec = read("$path/$name")?.trim()
             let parts = spec.split("@")
             let version = if parts.len() == 2 { parts[1].clone() } else { "" }
-            let out = normalize_link(std.sys.Fs.read_link("$home/profile/outputs/$name") ?? fail problem("missing installed output: $name"))
+            let out = normalize_link(std.sys.Fs.read_link("$root/outputs/$name") ?? fail problem("missing installed output: $name"))
             result.push(Installed { name: name.clone(), version, path: out })
         }
     }
     result
+}
+
+priv fn installed(home: str) -> Vec<Installed> needs { Machine } fails { Problem } {
+    installed_in("$home/profile")?
 }
 
 pub fn Engine.list(engine: Engine) -> Vec<Installed> needs { Machine } fails { Problem } {
@@ -290,21 +294,7 @@ pub fn Engine.rollback(engine: Engine) -> Vec<Change> needs { Machine } fails { 
     if engine.options.bin == "" { fail usage("profile changes require a bin directory") }
     let run = begin(engine)?
     defer { finish(run) }
-    let before = installed(run.cfg.home)?
-    let _ = profile(run.cfg, .Rollback, [], [])?
-    let after = installed(run.cfg.home)?
-    let changes: Vec<Change> = []
-    for old in before {
-        let current = ""
-        for item in after { if item.name == old.name { current = spec(item) } }
-        if current != spec(old) { changes.push(Change { name: old.name.clone(), previous: spec(old), current }) }
-    }
-    for item in after {
-        let found = false
-        for old in before { if old.name == item.name { found = true } }
-        if !found { changes.push(Change { name: item.name.clone(), previous: "", current: spec(item) }) }
-    }
-    changes
+    profile(run.cfg, .Rollback, [], [])?
 }
 
 pub fn Engine.gc(engine: Engine, apply: bool) -> Vec<str> needs { Machine } fails { Problem } {
