@@ -37,12 +37,12 @@ priv fn local_launch(cfg: Config, p: Plan, mut built: Vec<Built>) -> bool needs 
         let id = "$key-${step.action.name}"
         if i == root {
             let dest = "${cfg.home}/store/$id"
-            if !exists(dest) || exists("$dest/portable") || exists("$dest/runtime") { return false }
+            if !exists(dest)? || exists("$dest/portable")? || exists("$dest/runtime")? { return false }
             let sum = try { verify(dest)? } catch { _ => return false }
             if !std.os.linux() {
                 // Darwin outputs can name store packages directly; verify dependencies by falling back.
                 for slot in step.action.outputs {
-                    if host_reference(canonical(dest), slot, "${cfg.home}/store/")? != "" { return false }
+                    if host_reference(canonical(dest)?, slot, "${cfg.home}/store/")? != "" { return false }
                 }
             }
             built[i] = Built {
@@ -82,7 +82,7 @@ priv fn cached_step(
     let dest = "${cfg.home}/store/${c.id}"
     let record = ""
     let sum = ""
-    if exists(dest) {
+    if exists(dest)? {
         let got = try { verify(dest)? } catch { _ => "" }
         if got == "" { return false }
         record = dest.clone()
@@ -156,7 +156,7 @@ priv fn source_snapshot(cfg: Config, modules: Vec<str>, s: Step) -> Option<str> 
 
 // Verify a record and the runtime records it references, returning its digest.
 priv fn record_present(store: str, path: str, id: str, depth: u64) -> Option<str> needs { Machine } {
-    if depth > 64 || !exists(path) { return .None }
+    if depth > 64 || !(exists(path) ?? false) { return .None }
     let sum = try { verify(path)? } catch { _ => return .None }
     let identity = try { load_identity(path)? } catch { _ => return .None }
     let refs = try { record_references(path, identity.action.outputs.clone(), id)? } catch { _ => return .None }
@@ -213,7 +213,7 @@ priv fn local_roots(cfg: Config, modules: Vec<str>, p: Plan, mut built: Vec<Buil
         let id = ids[root]
         if id == "" { continue }
         let dest = "$store/$id"
-        if !dir(dest) { continue }
+        if !dir(dest)? { continue }
         let sum = record_present(store, dest, id.clone(), 0) ?? { continue }
         mark_local(cfg, modules, p, store, root, id, sum, mut built, 0)?
     }

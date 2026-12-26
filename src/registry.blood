@@ -1,7 +1,7 @@
 namespace thorn;
 
 priv fn revision_time(path: str) -> u64 needs { Machine } fails { Problem } {
-    if !exists(path) { return 0 }
+    if !exists(path)? { return 0 }
     std.text.parse_u64(read(path)?.trim()) ?? 0
 }
 
@@ -14,13 +14,13 @@ priv fn stored_revision_time(cfg: Config, revision: str) -> u64 needs { Machine 
         if repo.starts_with("file://") { paths.push(repo[7..repo.len].clone()) }
         else { paths.push("${cfg.home}/git/${sha(repo)}.git") }
     }
-    if dir("${cfg.home}/git") {
+    if dir("${cfg.home}/git")? {
         for name in names("${cfg.home}/git")? {
             if name.ends_with(".git") { paths.push("${cfg.home}/git/$name") }
         }
     }
     for path in paths {
-        if !exists(path) { continue }
+        if !exists(path)? { continue }
         if Sys.commit_time(c(path)?, c(revision)?) is .Some { value } {
             let time = std.text.parse_u64(value.trim()) ?? 0
             if time > 0 { return time }
@@ -37,11 +37,11 @@ priv fn registry_path(cfg: Config) -> str needs { Machine } fails { Problem } {
     let root = cfg.root
     let base = "$home/registry"
     let embedded = "$root/registry"
-    if !exists(base) { return embedded }
+    if !exists(base)? { return embedded }
     let tree = "$base/tree"
-    let embedded_rev = if exists("$embedded/.revision") { read("$embedded/.revision")?.trim() } else { "" }
+    let embedded_rev = if exists("$embedded/.revision")? { read("$embedded/.revision")?.trim() } else { "" }
     let embedded_time = revision_time("$embedded/.revision-time")?
-    let stored_rev = if exists("$tree/.revision") { read("$tree/.revision")?.trim() } else { "" }
+    let stored_rev = if exists("$tree/.revision")? { read("$tree/.revision")?.trim() } else { "" }
     if commit_id(embedded_rev) && embedded_rev != stored_rev && embedded_time > 0 {
         let recorded = revision_time("$tree/.revision-time")?
         let stored_time = if recorded > 0 { recorded } else { stored_revision_time(cfg, stored_rev)? }
@@ -56,9 +56,9 @@ priv fn registry_path(cfg: Config) -> str needs { Machine } fails { Problem } {
 
 priv fn registry_revision(cfg: Config) -> Option<str> needs { Machine } fails { Problem } {
     let reg = cfg.registry
-    if reg == "${cfg.root}/registry" && exists("$reg/.revision") { return .Some { value: read("$reg/.revision")?.trim() } }
+    if reg == "${cfg.root}/registry" && exists("$reg/.revision")? { return .Some { value: read("$reg/.revision")?.trim() } }
     if reg == "${cfg.home}/registry/tree" { return .Some { value: read("$reg/.revision")? } }
-    if exists("$reg/.git") { return Sys.head(c(reg)?) }
+    if exists("$reg/.git")? { return Sys.head(c(reg)?) }
     .None
 }
 
@@ -74,7 +74,7 @@ priv fn registry_source(cfg: Config) -> str needs { Machine } fails { Problem } 
 /// Replay a pinned recipe from a checkout or previously downloaded Git objects.
 priv fn registry_export(cfg: Config, revision: str, name: str, tree: str) needs { Machine } fails { Problem } {
     if !commit_id(revision) { fail problem("invalid registry revision") }
-    let local = exists("${cfg.registry}/.git")
+    let local = exists("${cfg.registry}/.git")?
     let repo = if local { cfg.registry.clone() } else { registry_source(cfg)? }
     let db = if local { "" } else { "${cfg.home}/git/${sha(repo)}.git" }
     let _ = Sys.git(c(repo)?, c(revision)?, c(db)?, c(tree)?, c(name)?, c("${cfg.root}/ca.pem")?, if cfg.options.offline { 1 } else { 0 }) ?? fail problem(Sys.error() ?? "missing registry revision $revision")
@@ -82,22 +82,22 @@ priv fn registry_export(cfg: Config, revision: str, name: str, tree: str) needs 
 
 /// Mirror build.sh's runtime allowlist. Never follow a link out of the Git export.
 priv fn registry_file(src: str, dst: str) needs { Machine } fails { Problem } {
-    if absolute(src)? != src || kind(src) != std.sys.FileKind.File { fail problem("invalid registry file: $src") }
+    if absolute(src)? != src || kind(src)? != std.sys.FileKind.File { fail problem("invalid registry file: $src") }
     copy(src, dst)?
 }
 
 priv fn registry_snapshot(src: str, tree: str) needs { Machine } fails { Problem } {
     mkdir("$tree/.index")?
-    if !dir("$src/.index") || absolute("$src/.index")? != "$src/.index" {
+    if !dir("$src/.index")? || absolute("$src/.index")? != "$src/.index" {
         fail problem("missing generated registry index")
     }
     for name in names(src)? {
         let pkg = "$src/$name"
-        if !word(name) || !dir(pkg) { continue }
+        if !word(name) || !dir(pkg)? { continue }
         if absolute(pkg)? != pkg { fail problem("invalid registry directory: $name") }
         for file in names(pkg)? {
             if file == "resolve.js" {
-                if !exists("$src/.index/$name.json") { fail problem("missing generated index for $name") }
+                if !exists("$src/.index/$name.json")? { fail problem("missing generated index for $name") }
                 continue
             }
             if file != "package.json" && !file.ends_with(".js") { continue }
@@ -115,7 +115,7 @@ priv fn registry_snapshot(src: str, tree: str) needs { Machine } fails { Problem
     for file in names("$src/.index")? {
         if !file.ends_with(".json") { continue }
         let name = file[0..file.len-5].clone()
-        if !word(name) || !dir("$tree/$name") { fail problem("missing package for index $file") }
+        if !word(name) || !dir("$tree/$name")? { fail problem("missing package for index $file") }
         let dst = "$tree/.index/$file"
         registry_file("$src/.index/$file", dst)?
         let idx = index_data(dst)?
@@ -123,7 +123,7 @@ priv fn registry_snapshot(src: str, tree: str) needs { Machine } fails { Problem
         for row in idx.releases {
             let entry = row.recipe
             if entry == "" || (entry.starts_with("github.com/") && entry.contains("@")) { continue }
-            if !entry.starts_with("./") || !valid_version(entry[2..entry.len]) || !entry.ends_with(".js") || !exists("$tree/$name/$entry") {
+            if !entry.starts_with("./") || !valid_version(entry[2..entry.len]) || !entry.ends_with(".js") || !exists("$tree/$name/$entry")? {
                 fail problem("invalid recipe for $name@${row.version}")
             }
         }
@@ -155,7 +155,7 @@ priv fn registry_update(cfg: Config) -> str needs { Machine } fails { Problem } 
     seal(tree)?
     write("$stage/sha256", digest(tree)?)?
     let base = "$home/registry"
-    if exists(base) { ok(Sys.exchange(c(stage)?, c(base)?))? }
+    if exists(base)? { ok(Sys.exchange(c(stage)?, c(base)?))? }
     else { move_to(stage, base)? }
     revision
 }

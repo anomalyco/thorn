@@ -12,11 +12,11 @@ priv fn fetch(cfg: Config, url: str, sum: str) -> str needs { Machine } fails { 
     let blob = "${cfg.home}/sources/$sum"
     let fd = step_lock("${cfg.tmp}/source-$sum")?
     defer { casket.close_fd(fd) }
-    if exists(blob) && file_hash(blob)? != sum {
+    if exists(blob)? && file_hash(blob)? != sum {
         notice(.Warning, leaf(url), "downloading again: corrupt source $sum")
         discard(cfg, blob)?
     }
-    if !exists(blob) {
+    if !exists(blob)? {
         if cfg.options.offline { fail fault(.Offline, "offline: missing $url", "unset THORN_OFFLINE to allow downloads") }
         let part = "${cfg.tmp}/part-$sum"
         if !private_asset(cfg, url, part)? { download(cfg, url, part)? }
@@ -33,7 +33,7 @@ priv fn source_pin(cfg: Config, url: str, checksums: str) -> str needs { Machine
     let parts: Vec<str> = [url.clone(), checksums.clone()]
     let cache = "${cfg.home}/sources/${sha(std.json.encode(parts))}.pin"
     let sum = ""
-    if exists(cache) { sum = read(cache)?.trim() }
+    if exists(cache)? { sum = read(cache)?.trim() }
     else {
         let tmp = "${cfg.tmp}/source"
         if checksums != "" {

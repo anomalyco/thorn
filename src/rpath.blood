@@ -2,10 +2,10 @@ namespace thorn;
 
 // The host loader and C runtime stay on the host: pointing DT_RPATH at the
 // libc sysroot package would mix its glibc with the host's dynamic loader.
-priv fn c_runtime(ref: str) -> bool needs { std.sys.Fs } {
-    exists("$ref/lib/x86_64-linux-gnu/libc.so.6") || exists("$ref/lib/libc.so.6") ||
-    exists("$ref/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2") || exists("$ref/lib/ld-linux-x86-64.so.2") ||
-    exists("$ref/lib64/ld-linux-x86-64.so.2")
+priv fn c_runtime(ref: str) -> bool needs { std.sys.Fs } fails { Problem } {
+    exists("$ref/lib/x86_64-linux-gnu/libc.so.6")? || exists("$ref/lib/libc.so.6")? ||
+    exists("$ref/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2")? || exists("$ref/lib/ld-linux-x86-64.so.2")? ||
+    exists("$ref/lib64/ld-linux-x86-64.so.2")?
 }
 
 priv fn library_dirs(a: Action, refs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
@@ -13,10 +13,10 @@ priv fn library_dirs(a: Action, refs: Vec<str>) -> Vec<str> needs { std.sys.Fs }
     for index in a.libraries {
         if index == 0 || index > refs.len() { fail problem("invalid library input") }
         let ref = refs[index - 1].clone()
-        if c_runtime(ref) { continue }
+        if c_runtime(ref)? { continue }
         let base = builder_path(ref)
         for sub in ["lib/x86_64-linux-gnu", "lib", "lib64"] {
-            if !dir("$ref/$sub") { continue }
+            if !dir("$ref/$sub")? { continue }
             let path = "$base/$sub"
             if !dirs.contains(path) { dirs.push(path) }
         }
@@ -27,7 +27,7 @@ priv fn library_dirs(a: Action, refs: Vec<str>) -> Vec<str> needs { std.sys.Fs }
 priv fn patch_tree(base: str, value: str) needs { Machine } fails { Problem } {
     for name in names(base)? {
         let path = "$base/$name"
-        match kind(path) {
+        match kind(path)? {
             std.sys.FileKind.Dir => patch_tree(path, value)?,
             std.sys.FileKind.Symlink => (),
             std.sys.FileKind.File => {
@@ -62,10 +62,10 @@ priv fn audit_dirs(a: Action, refs: Vec<str>) -> Vec<str> needs { std.sys.Fs } f
     for index in a.libraries {
         if index == 0 || index > refs.len() { fail problem("invalid library input") }
         let ref = refs[index - 1].clone()
-        if c_runtime(ref) { continue }
+        if c_runtime(ref)? { continue }
         for sub in ["lib/x86_64-linux-gnu", "lib", "lib64"] {
             let path = "$ref/$sub"
-            if !dir(path) { continue }
+            if !dir(path)? { continue }
             if !dirs.contains(path) { dirs.push(path) }
         }
     }
@@ -79,7 +79,7 @@ priv fn audit_libraries(a: Action, refs: Vec<str>, result: str) needs { Machine 
     let host = std.text.join(a.hostLibs, ":")
     for slot in a.outputs {
         let path = "$result/$slot"
-        if !dir(path) { continue }
+        if !dir(path)? { continue }
         let rc = Sys.audit_libs(c(path)?, c(result)?, c(search)?, c(host)?)
         if rc < 0 { fail problem(Sys.error() ?? "cannot audit library dependencies: $path") }
     }

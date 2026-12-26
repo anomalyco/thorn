@@ -1,11 +1,18 @@
 namespace thorn;
 
-priv fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
-priv fn kind(path: str) -> std.sys.FileKind needs { std.sys.Fs } {
-    try { std.sys.Fs.stat(path)?.kind } catch { _ => std.sys.FileKind.Other }
+priv fn exists(path: str) -> bool needs { std.sys.Fs } fails { Problem } {
+    try { std.sys.Fs.exists(path)? } catch { _ => fail fault(.Io, "cannot check $path", "") }
+}
+priv fn kind(path: str) -> std.sys.FileKind needs { std.sys.Fs } fails { Problem } {
+    try { std.sys.Fs.stat(path)?.kind } catch {
+        std.sys.IoError { kind, .. } => match kind {
+            std.sys.IoKind.NotFound | std.sys.IoKind.NotDir => std.sys.FileKind.Other,
+            _ => fail fault(.Io, "cannot check $path", ""),
+        },
+    }
 }
 
-priv fn dir(path: str) -> bool needs { std.sys.Fs } { kind(path) == std.sys.FileKind.Dir }
+priv fn dir(path: str) -> bool needs { std.sys.Fs } fails { Problem } { kind(path)? == std.sys.FileKind.Dir }
 priv fn mkdir(path: str) needs { std.sys.Fs } fails { Problem } {
     try { std.sys.Fs.make_dir_all(path)? } catch { _ => fail problem("cannot create $path") }
 }
@@ -34,7 +41,7 @@ priv fn move_to(from: str, to: str) needs { Machine } fails { Problem } {
         try { std.sys.Fs.rename(from, to)? } catch { _ => fail problem("rename ${from} to ${to}") }
     } else {
         // Moving a sealed directory across parents also changes its '..' entry.
-        let sealed = dir(from) && ((try { std.sys.Fs.stat(from)?.mode } catch { _ => 0u16 }) & 128u16) == 0u16
+        let sealed = dir(from)? && ((try { std.sys.Fs.stat(from)?.mode } catch { _ => 0u16 }) & 128u16) == 0u16
         if sealed { let _ = try casket.CopySys.chmod(c(from)?, 493u32) }
         try { std.sys.Fs.rename(from, to)? } catch { _ => fail problem("rename ${from} to ${to}") }
         if sealed { let _ = try casket.CopySys.chmod(c(to)?, 365u32) }
@@ -126,12 +133,12 @@ priv fn sweep(home: str) needs { Machine } fails { Problem } {
 
 priv fn runtime(home: str, tmp: str) -> str needs { Machine } fails { Problem } {
     let path = "$home/runtime/${Sys.assets() ?? ""}"
-    if !dir(path) {
+    if !dir(path)? {
         mkdir("$home/runtime")?
         unpack_runtime("$tmp/runtime")?
         seal("$tmp/runtime")?
         // Readers share the store lock, so another one may publish it first.
-        try { publish("$tmp/runtime", path)? } catch { Problem { message, .. } => if !dir(path) { fail problem(message) } }
+        try { publish("$tmp/runtime", path)? } catch { Problem { message, .. } => if !dir(path)? { fail problem(message) } }
     }
     path
 }
@@ -184,7 +191,7 @@ priv fn platforms_field(data: std.json.Value, where: str) -> Vec<str> fails { Pr
 
 priv fn packages_platforms(dir: str) -> Vec<str> needs { Machine } fails { Problem } {
     let file = "$dir/package.json"
-    if !exists(file) { return [] }
+    if !exists(file)? { return [] }
     platforms_field(json(file)?, file)?
 }
 

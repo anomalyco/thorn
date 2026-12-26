@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .cache
 testdir=$(mktemp -d "$PWD/.cache/lock.XXXXXXXX")
-trap 'chmod -R u+w "$testdir"; rm -rf "$testdir"' EXIT
+trap 'chmod -R u+rwX "$testdir"; rm -rf "$testdir"' EXIT
 export THORN_HOME="$testdir/home" THORN_REGISTRY="$testdir/registry" THORN_OFFLINE=1
 cli=$PWD/bin/thorn
 mkdir -p "$THORN_HOME/sources" "$THORN_REGISTRY"/{probe,other,dep,linuxonly,sneaky} "$testdir/project"
@@ -108,4 +108,18 @@ grep -q "unsupported lock version in $testdir/project/thorn.lock" error
 echo broken > thorn.lock
 if "$cli" plan 2>error; then exit 1; fi
 grep -q "invalid JSON in $testdir/project/thorn.lock" error
+# An unreadable index directory fails instead of being treated as a missing index.
+if [[ $(id -u) != 0 ]]; then
+  mkdir -p "$THORN_REGISTRY/.index"
+  echo '{"versions":["1.0.0","2.0.0"]}' > "$THORN_REGISTRY/.index/probe.json"
+  rm -f thorn.lock
+  echo 'export default thorn.import("probe@2")' > project.js
+  chmod 000 "$THORN_REGISTRY/.index"
+  if "$cli" lock 2>error; then exit 1; fi
+  [[ ! -e thorn.lock ]]
+  grep -q "cannot check $THORN_REGISTRY/.index/probe.json" error
+  chmod 755 "$THORN_REGISTRY/.index"
+  "$cli" lock
+  jq -e '.packages["root:probe@2"].version == "2.0.0"' thorn.lock >/dev/null
+fi
 echo 'lock passed'

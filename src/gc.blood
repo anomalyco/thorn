@@ -1,7 +1,7 @@
 namespace thorn;
 
 priv fn gc_dir(path: str) needs { Machine } fails { Problem } {
-    if !dir(path) || absolute(path)? != path { fail problem("invalid gc directory: $path") }
+    if !dir(path)? || absolute(path)? != path { fail problem("invalid gc directory: $path") }
 }
 
 // A generation owns one absolute store output link per package. Inspect the
@@ -22,7 +22,7 @@ priv fn gc_roots(base: str, store: str, mut live: Vec<str>) -> bool needs { Mach
         let target = normalize_link(std.sys.Fs.read_link(link) ?? fail problem("invalid profile link: $link"))
         let id = leaf(parent(parent(target)))
         let slot = leaf(target)
-        if !word(name) || kind("$base/packages/$name") != std.sys.FileKind.File || !word(slot) || target != "$store/$id/files/$slot" {
+        if !word(name) || kind("$base/packages/$name")? != std.sys.FileKind.File || !word(slot) || target != "$store/$id/files/$slot" {
             fail problem("invalid profile output: $target")
         }
         gc_dir(target)?
@@ -39,9 +39,9 @@ priv fn gc_roots(base: str, store: str, mut live: Vec<str>) -> bool needs { Mach
     parts.contains("previous")
 }
 
-priv fn legacy_record(path: str) -> bool needs { Machine } {
-    !exists("$path/identity.json") && kind("$path/plan.json") == std.sys.FileKind.File &&
-        kind("$path/inputs.json") == std.sys.FileKind.File && dir("$path/files")
+priv fn legacy_record(path: str) -> bool needs { Machine } fails { Problem } {
+    !exists("$path/identity.json")? && kind("$path/plan.json")? == std.sys.FileKind.File &&
+        kind("$path/inputs.json")? == std.sys.FileKind.File && dir("$path/files")?
 }
 
 // Liveness needs only a record's edges and fetched sources. Decode just those,
@@ -82,12 +82,12 @@ priv fn collect(cfg: Config, apply: bool) -> Vec<str> needs { Machine } fails { 
     while i < live.len() {
         let path = "$store/${live[i]}"
         i += 1
-        if legacy_record(path) { continue }
+        if legacy_record(path)? { continue }
         gc_dir(path)?
         let record = edges(path)?
         for ar in record.action.archives { sources.push(ar.sha256.clone()) }
         if record.action.source.sha256 != "" { sources.push(record.action.source.sha256.clone()) }
-        let standalone = exists("$path/standalone") && read("$path/standalone")? == read("$path/digest")?.trim()
+        let standalone = exists("$path/standalone")? && read("$path/standalone")? == read("$path/digest")?.trim()
         let referenced = read_references(path)?
         if referenced is .None && standalone { continue }
         let deps: Vec<Dependency> = []
@@ -107,7 +107,7 @@ priv fn collect(cfg: Config, apply: bool) -> Vec<str> needs { Machine } fails { 
             let input = "$store/${dep.id}"
             gc_dir(input)?
             gc_dir("$input/files/${dep.slot}")?
-            if kind("$input/digest") != std.sys.FileKind.File || !valid_hash(read("$input/digest")?.trim()) {
+            if kind("$input/digest")? != std.sys.FileKind.File || !valid_hash(read("$input/digest")?.trim()) {
                 fail problem("dependency mismatch: ${dep.id}")
             }
             if !live.contains(dep.id) { live.push(dep.id.clone()) }
@@ -120,17 +120,17 @@ priv fn collect(cfg: Config, apply: bool) -> Vec<str> needs { Machine } fails { 
         if live.contains(id) || !record_id(id) { continue }
         // A legacy record has no v3 identity or verifiable dependency graph.
         // Keep these until migration, rather than guessing what is safe to delete.
-        if legacy_record("$store/$id") { continue }
+        if legacy_record("$store/$id")? { continue }
         unused.push(id.clone())
     }
-    if dir("$home/runtime") {
+    if dir("$home/runtime")? {
         let current = Sys.assets() ?? ""
         for name in names("$home/runtime")? {
             if name != current { unused.push("runtime/$name") }
         }
     }
     // Pins are tiny and record where a blob came from; keep them.
-    for name in if dir("$home/sources") { names("$home/sources")? } else { [] } {
+    for name in if dir("$home/sources")? { names("$home/sources")? } else { [] } {
         let blob = valid_hash(name) || (name.len == 128 && valid_hash(name[0..64]) && valid_hash(name[64..128]))
         if blob && !sources.contains(name) { unused.push("sources/$name") }
     }

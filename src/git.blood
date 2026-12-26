@@ -31,7 +31,7 @@ priv fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: 
     let before = pin(cfg, "imports", key)?
     let known = if refresh { std.json.Value.Null } else { before.clone() }
     let upstream = "${cfg.home}/git/$owner/thorn.lock"
-    if known is .Null && !refresh && !source && owner != "root" && kind(upstream) == std.sys.FileKind.File {
+    if known is .Null && !refresh && !source && owner != "root" && kind(upstream)? == std.sys.FileKind.File {
         known = field(field(json(upstream)?, "imports"), "root:$address")
     }
     if known is .Null && owner.starts_with("registry:") && cfg.pins is .Read { known = pin(cfg, "imports", "root:$address")? }
@@ -62,9 +62,9 @@ priv fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: 
     // The commit-to-tree index only saves an export. It is a cache, never a trust anchor:
     // the tree is digested again and must match the lock's pin when there is one.
     let index = "$base/$id-$ref.tree"
-    if cfg.pins is .Read && !refresh && !scoped && commit_id(ref) && exists(index) {
+    if cfg.pins is .Read && !refresh && !scoped && commit_id(ref) && exists(index)? {
         let tree = read(index)?
-        if valid_hash(tree) && dir("$base/$tree") {
+        if valid_hash(tree) && dir("$base/$tree")? {
             if want != "" && want != tree { fail problem("tree mismatch for $address") }
             if digest("$base/$tree")? == tree { return git_entry("$base/$tree", entry, address, source)? }
             notice(.Warning, address, "exporting again: damaged module tree $tree")
@@ -89,11 +89,11 @@ priv fn git_module(cfg: Config, file: str, address: str, kind_name: str, force: 
     let tree = digest(tmp)?
     if want != "" && want != tree { fail problem("tree mismatch for $address") }
     let root = "$base/$tree"
-    if exists(root) && digest(root)? != tree {
+    if exists(root)? && digest(root)? != tree {
         notice(.Warning, address, "replacing damaged module tree $tree")
         discard(cfg, root)?
     }
-    if exists(root) { remove(tmp)? } else { publish(tmp, root)? }
+    if exists(root)? { remove(tmp)? } else { publish(tmp, root)? }
     if !(cfg.pins is .Read) {
         let data = set(set(set(object(), "commit", text(rev)), "tree", text(tree)), "ref", text(selected))
         record(cfg, "imports", key, data)?
@@ -116,7 +116,7 @@ priv fn build_git(cfg: Config, file: str, address: str) -> str needs { Machine }
 priv fn git_entry(root: str, requested: str, address: str, source: bool) -> str needs { Machine } fails { Problem } {
     if source { return root.clone() }
     let entry = requested.clone()
-    if entry == "thorn.js" && !exists("$root/thorn.js") { entry = "package.js" }
-    if !exists("$root/$entry") || absolute("$root/$entry")? != "$root/$entry" { fail problem("missing module $entry in $address") }
+    if entry == "thorn.js" && !exists("$root/thorn.js")? { entry = "package.js" }
+    if !exists("$root/$entry")? || absolute("$root/$entry")? != "$root/$entry" { fail problem("missing module $entry in $address") }
     "$root/$entry"
 }

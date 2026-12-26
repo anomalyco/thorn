@@ -38,8 +38,8 @@ priv fn resolve(config: Config, target: Target, require_lock: bool) -> Resolutio
         write_scratch(entry, source)?
     } else {
         if entry == "" {
-            entry = if exists("$project/project.js") { "project.js" } else if exists("$project/thorn.js") { "thorn.js" } else { "package.js" }
-            if !exists("$project/$entry") { fail fault(.NotFound, "no recipe in this directory", "pass a package or create thorn.js") }
+            entry = if exists("$project/project.js")? { "project.js" } else if exists("$project/thorn.js")? { "thorn.js" } else { "package.js" }
+            if !exists("$project/$entry")? { fail fault(.NotFound, "no recipe in this directory", "pass a package or create thorn.js") }
         }
         entry = normalize_path(entry)
         if !is_absolute(entry) { entry = "$project/$entry" }
@@ -47,7 +47,7 @@ priv fn resolve(config: Config, target: Target, require_lock: bool) -> Resolutio
         project = parent(entry)
     }
     let lock = "$project/thorn.lock"
-    cfg.locked = exists(lock)
+    cfg.locked = exists(lock)?
     if require_lock && !cfg.locked { fail fault(.Unlocked, "missing thorn.lock", "run thorn lock first") }
     let previous = if cfg.locked { read(lock)? } else { "" }
     write_scratch("$tmp/lock", std.json.encode(if cfg.locked { lock_data(lock, previous)? } else { object() }))?
@@ -150,7 +150,7 @@ priv fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> Loc
         for s in data.steps { if s.action.network != "" { others.push(s.clone()) } }
     }
     lock_fetches(r, others)?
-    if only != "" && !exists("${cfg.tmp}/updated") { fail fault(.NotFound, "no import matched $only", "check the address in your project file") }
+    if only != "" && !exists("${cfg.tmp}/updated")? { fail fault(.NotFound, "no import matched $only", "check the address in your project file") }
     for versions in resolved {
         if versions is .Object { keys, values } {
             for j in 0..keys.len() {

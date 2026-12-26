@@ -34,22 +34,22 @@ priv fn load_identity(path: str) -> Identity needs { Machine } fails { Problem }
 
 priv fn verify(path: str) -> str needs { Machine } fails { Problem } {
     let identity = load_identity(path)?
-    if !dir(path) || !dir("$path/files") { fail problem("invalid record: $path") }
+    if !dir(path)? || !dir("$path/files")? { fail problem("invalid record: $path") }
     for slot in identity.action.outputs {
-        if !dir("$path/files/$slot") { fail problem("missing output $slot in $path") }
+        if !dir("$path/files/$slot")? { fail problem("missing output $slot in $path") }
     }
-    let got = digest(canonical(path))?
+    let got = digest(canonical(path)?)?
     if got != read("$path/digest")?.trim() { fail problem("cache verification failed: $path") }
-    if dir("$path/portable") || exists("$path/runtime") {
+    if dir("$path/portable")? || exists("$path/runtime")? {
         let stamp = runtime_stamp(parent(path), got, digest("$path/files")?)
-        if !dir("$path/portable") || stamp != read("$path/runtime")? { fail problem("runtime cache verification failed: $path") }
+        if !dir("$path/portable")? || stamp != read("$path/runtime")? { fail problem("runtime cache verification failed: $path") }
     }
     got
 }
 
 // Read the runtime dependency manifest when this record format has one.
 priv fn read_references(record: str) -> Option<Vec<str>> needs { Machine } fails { Problem } {
-    if !exists("$record/references") { return .None }
+    if !exists("$record/references")? { return .None }
     let body = read("$record/references")?
     let refs = try { std.json.decode<Vec<str>>(body)? } catch { _ => fail problem("invalid references: $record") }
     .Some { value: refs }
@@ -71,7 +71,7 @@ priv fn add_record(mut cache: Cache, dir: str, path: str) needs { Machine } fail
     let identity = load_identity(path)?
     if !std.os.linux() {
         for slot in identity.action.outputs {
-            let leak = host_reference(canonical(path), slot, "${parent(path)}/")?
+            let leak = host_reference(canonical(path)?, slot, "${parent(path)}/")?
             if leak != "" { fail problem("cannot pack $id: $leak embeds this machine's store path") }
         }
     }
@@ -84,7 +84,7 @@ priv fn add_record(mut cache: Cache, dir: str, path: str) needs { Machine } fail
     }
     let stage = "$dir/.pack-${casket.Native.random()}"
     notify(.Pack, id[65..id.len])
-    let blob = Sys.pack(c(canonical(path))?, c(stage)?) ?? fail problem(Sys.error() ?? "pack failed")
+    let blob = Sys.pack(c(canonical(path)?)?, c(stage)?) ?? fail problem(Sys.error() ?? "pack failed")
     move_to(stage, "$dir/$blob.tar.zst")?
     cache.records.push(Record { id, blob, digest: sum, identity, runtime })
 }
@@ -177,7 +177,7 @@ priv fn restore_records(cfg: Config, dir: str, hash: str) -> CacheResult needs {
         let id = item.id
         if !selected.contains(id) { continue }
         let path = "${cfg.home}/store/$id"
-        if exists(path) {
+        if exists(path)? {
             let sum = try { verify(path)? } catch {
                 Problem { message, .. } => {
                     notice(.Warning, id[65..id.len], "replacing: $message")
@@ -205,8 +205,8 @@ priv fn restore_records(cfg: Config, dir: str, hash: str) -> CacheResult needs {
 priv fn fetch_global(cfg: Config, dest: str, key: str, identity: Identity) -> str needs { Machine } fails { Problem } {
     let work = "${cfg.tmp}/global-$key"
     let record = "$work/record"
-    if exists("$work/miss") { return "" }
-    if !exists(record) {
+    if exists("$work/miss")? { return "" }
+    if !exists(record)? {
         mkdir(work)?
         let found = try {
             ok(Sys.download(c("${cfg.cache_origin}/$key.meta")?, c("$work/cache.meta")?, c("${cfg.root}/ca.pem")?, 256, 5, 0, 1))?

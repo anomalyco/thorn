@@ -25,7 +25,7 @@ priv layer Spool: Events needs { Runtime } {
 }
 
 priv fn replay(path: str) needs { Machine } fails { Problem } {
-    if !exists(path) { return }
+    if !exists(path)? { return }
     for line in read(path)?.split("\n") {
         if line == "" { continue }
         Events.emit(std.json.decode<Progress>(line) ?? fail problem("invalid worker event"))
@@ -109,11 +109,11 @@ priv fn schedule(cfg: Config, modules: Vec<str>, p: Plan) -> Vec<Built> needs { 
             if done < 0 { fail problem(Sys.error() ?? "worker failed") }
             let i = done.to_u64()
             replay("${cfg.tmp}/events-$i")?
-            if exists("${cfg.tmp}/failed-$i") {
+            if exists("${cfg.tmp}/failed-$i")? {
                 let err = read("${cfg.tmp}/failed-$i")?
                 fail std.json.decode<Problem>(err) ?? problem("invalid worker error")
             }
-            if !exists("${cfg.tmp}/built-$i") {
+            if !exists("${cfg.tmp}/built-$i")? {
                 fail Problem { step: step_label(p.steps[i]), message: Sys.error() ?? "build worker failed" }
             }
             let data = read("${cfg.tmp}/built-$i")?

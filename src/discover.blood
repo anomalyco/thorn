@@ -11,7 +11,7 @@ pub struct Listing {
 
 priv fn listing(reg: str, name: str) -> Listing needs { Machine } fails { Problem } {
     let path = "$reg/$name/package.json"
-    let data = if exists(path) { json(path)? } else { object() }
+    let data = if exists(path)? { json(path)? } else { object() }
     Listing {
         name: name.clone(), description: prop(data,"description"), homepage: prop(data,"homepage"),
         build: prop(data,"build"), platforms: platforms_field(data, path)?
@@ -20,7 +20,7 @@ priv fn listing(reg: str, name: str) -> Listing needs { Machine } fails { Proble
 
 // A development registry may also contain tooling and unpublished resolvers.
 priv fn has_recipe(path: str) -> bool needs { Machine } fails { Problem } {
-    if !dir(path) { return false }
+    if !dir(path)? { return false }
     for file in names(path)? {
         if file.ends_with(".js") && file != "resolve.js" { return true }
     }
@@ -48,7 +48,7 @@ priv fn package_info(reg: str, address: str) -> PackageInfo needs { Machine } fa
     // Stop at local routing, before catalog() snapshots recipes or fetches a delegation.
     let pin = route(reg,name,selector)?
     let recipe = prop(pin,"recipe")
-    if recipe != "" && (!valid_version(recipe) || !recipe.ends_with(".js") || recipe == "resolve.js" || !exists("$reg/$name/$recipe")) {
+    if recipe != "" && (!valid_version(recipe) || !recipe.ends_with(".js") || recipe == "resolve.js" || !exists("$reg/$name/$recipe")?) {
         fail fault(.NotFound, "no recipe for $address", "try thorn versions $name")
     }
     let item = listing(reg,name)?

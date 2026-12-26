@@ -11,8 +11,8 @@ priv fn builder_path(ref: str) -> str {
     "${store_prefix()}/$id/files/${leaf(ref)}"
 }
 
-priv fn canonical(path: str) -> str needs { std.sys.Fs } {
-    if dir("$path/portable") { "$path/portable" } else { "$path/files" }
+priv fn canonical(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    if dir("$path/portable")? { "$path/portable" } else { "$path/files" }
 }
 
 priv fn store_id(s: str) -> bool {
@@ -119,7 +119,7 @@ priv fn scan_tree(base: str, rel: str, own: str, mut paths: Vec<str>, mut refs: 
     for name in names("$base/$rel")? {
         let child = "$rel/$name"
         let path = "$base/$child"
-        match kind(path) {
+        match kind(path)? {
             std.sys.FileKind.Dir => scan_tree(base, child, own.clone(), mut paths, mut refs, mut external)?,
             std.sys.FileKind.Symlink => {
                 let target = normalize_link(std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path"))
@@ -144,11 +144,11 @@ priv fn scan_tree(base: str, rel: str, own: str, mut paths: Vec<str>, mut refs: 
 priv fn tree_references(path: str, outputs: Vec<str>, own: str) -> Vec<str> needs { Machine } fails { Problem } {
     let refs: Vec<str> = []
     if !std.os.linux() { return refs }
-    let base = canonical(path)
+    let base = canonical(path)?
     let paths: Vec<str> = []
     let external = false
     for slot in outputs {
-        if !dir("$base/$slot") { continue }
+        if !dir("$base/$slot")? { continue }
         scan_tree(base, slot, own.clone(), mut paths, mut refs, mut external)?
     }
     refs.sort_by_key(|s: str| -> str { s.clone() })
@@ -162,7 +162,7 @@ priv fn host_reference(base: str, rel: str, needle: str) -> str needs { Machine 
     for name in names("$base/$rel")? {
         let child = "$rel/$name"
         let path = "$base/$child"
-        let found = match kind(path) {
+        let found = match kind(path)? {
             std.sys.FileKind.Dir => {
                 let inner = host_reference(base, child, needle)?
                 if inner != "" { return inner }
@@ -233,12 +233,12 @@ priv fn relocate_file(path: str, prefix: str, target: str, own: str) -> bool nee
 // runtime references in a manifest so restores and gc can skip build-only inputs.
 priv fn materialize(record: str, store: str, outputs: Vec<str>, own: str) -> str needs { Machine } fails { Problem } {
     let files = "$record/files"
-    if !dir(files) || names(files)?.len() != outputs.len() { fail problem("invalid output tree") }
+    if !dir(files)? || names(files)?.len() != outputs.len() { fail problem("invalid output tree") }
     let paths: Vec<str> = []
     let refs: Vec<str> = []
     let external = false
     for slot in outputs {
-        if !dir("$files/$slot") { fail problem("missing output $slot") }
+        if !dir("$files/$slot")? { fail problem("missing output $slot") }
         scan_tree(files, slot, own.clone(), mut paths, mut refs, mut external)?
     }
     seal(files)?
@@ -253,7 +253,7 @@ priv fn materialize(record: str, store: str, outputs: Vec<str>, own: str) -> str
         let prefix = "${store_prefix()}/"
         for rel in paths {
             let path = "$files/$rel"
-            if kind(path) == std.sys.FileKind.Symlink {
+            if kind(path)? == std.sys.FileKind.Symlink {
                 let target = normalize_link(std.sys.Fs.read_link(path) ?? fail problem("cannot read link: $path"))
                 if target.replace("$prefix$own/", "").contains(prefix) { alone = false }
                 remove(path)?

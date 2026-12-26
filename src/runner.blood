@@ -21,20 +21,20 @@ priv fn toolchain(a: Action) -> str needs { Machine } fails { Problem } {
     if !(std.os.target() is .MacOs) || a.script == "" { return "" }
     let root = clt()
     let hint = "install the Command Line Tools: xcode-select --install"
-    if !exists("$root/usr/bin/clang") || !exists("$root/SDKs/MacOSX.sdk") {
+    if !exists("$root/usr/bin/clang")? || !exists("$root/SDKs/MacOSX.sdk")? {
         fail fault(.Other, "${a.name} needs Apple's Command Line Tools in $root", hint)
     }
     // The package's bill of materials lists every file with its checksum, so it
     // changes with the compiler but not when the same version is reinstalled.
     let receipt = ""
     for base in ["/Library/Apple/System/Library/Receipts", "/var/db/receipts"] {
-        if receipt == "" && exists("$base/com.apple.pkg.CLTools_Executables.bom") { receipt = "$base/com.apple.pkg.CLTools_Executables.bom" }
+        if receipt == "" && exists("$base/com.apple.pkg.CLTools_Executables.bom")? { receipt = "$base/com.apple.pkg.CLTools_Executables.bom" }
     }
     if receipt == "" { fail fault(.Other, "cannot identify the Command Line Tools: no installer receipt", hint) }
     // MacOSX.sdk links to the default versioned SDK.
     let sdk = absolute("$root/SDKs/MacOSX.sdk")?
     let version = "$sdk/System/Library/CoreServices/SystemVersion.plist"
-    if !exists(version) { fail fault(.Other, "cannot identify the macOS SDK in $sdk", hint) }
+    if !exists(version)? { fail fault(.Other, "cannot identify the macOS SDK in $sdk", hint) }
     "clt:${file_hash(receipt)?} sdk:${leaf(sdk)}:${file_hash(version)?}"
 }
 
@@ -51,7 +51,7 @@ priv fn deps_alias(rel: str) -> str {
 }
 
 priv fn deps_dir(path: str) needs { Machine } fails { Problem } {
-    match kind(path) {
+    match kind(path)? {
         std.sys.FileKind.Dir => (),
         std.sys.FileKind.Other => mkdir(path)?,
         _ => fail problem("deps conflict: $path"),
@@ -60,12 +60,12 @@ priv fn deps_dir(path: str) needs { Machine } fails { Problem } {
 
 priv fn deps_link(target: str, dest: str) needs { Machine } fails { Problem } {
     if std.os.target_os() == 2u8 {
-        if kind(dest) == std.sys.FileKind.Other {
+        if kind(dest)? == std.sys.FileKind.Other {
             mkdir(parent(dest))?
             copy(target, dest)?
             return
         }
-        match kind(dest) {
+        match kind(dest)? {
             std.sys.FileKind.File => {
                 if file_hash(dest)? != file_hash(target)? { fail problem("deps conflict: ${dest}") }
             },
@@ -73,10 +73,10 @@ priv fn deps_link(target: str, dest: str) needs { Machine } fails { Problem } {
         }
         return
     }
-    match kind(dest) {
+    match kind(dest)? {
         std.sys.FileKind.Other => link_to(target, dest)?,
         std.sys.FileKind.Symlink => {
-            let current = std.sys.Fs.read_link(dest) ?? ""
+            let current = std.sys.Fs.read_link(dest) ?? fail fault(.Io, "cannot read link: $dest", "")
             if current != target { fail problem("deps conflict: ${dest}") }
         },
         _ => fail problem("deps conflict: ${dest}"),
@@ -91,7 +91,7 @@ priv fn merge_deps_tree(root: str, host: str, visible: str, rel: str) needs { Ma
         let targets: Vec<str> = [child.clone()]
         let alias = deps_alias(child)
         if alias != "" && alias != child { targets.push(alias) }
-        let source_kind = kind(source)
+        let source_kind = kind(source)?
         let is_dir = source_kind == std.sys.FileKind.Dir
         if !is_dir && source_kind != std.sys.FileKind.File && source_kind != std.sys.FileKind.Symlink {
             fail problem("unsupported dependency entry: $source")
@@ -101,7 +101,7 @@ priv fn merge_deps_tree(root: str, host: str, visible: str, rel: str) needs { Ma
             let path = "$root/$target"
             // Multiarch aliases only fill gaps; a package's own lib64 and
             // multiarch copies of the same loader must not conflict.
-            if index != 0 && kind(path) != std.sys.FileKind.Other { continue }
+            if index != 0 && kind(path)? != std.sys.FileKind.Other { continue }
             if is_dir {
                 deps_dir(path)?
             } else {
@@ -257,7 +257,7 @@ priv fn posix_job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, 
     if layered {
         roots.push(mount("usr", sysroot, "/usr"))
         for sub in ["lib", "lib64"] {
-            if dir("$sysroot/$sub") { roots.push(mount(sub, "$sysroot/$sub", "/$sub")) }
+            if dir("$sysroot/$sub")? { roots.push(mount(sub, "$sysroot/$sub", "/$sub")) }
         }
         paths.push("/usr/bin")
     }
@@ -290,7 +290,7 @@ priv fn posix_job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, 
         env.push(slot_var("SSL_CERT_FILE", "certificates"))
         if std.os.linux() {
             for name in ["resolv.conf", "hosts"] {
-                if exists("/etc/$name") { roots.push(mount(name, "/etc/$name", "/etc/$name")) }
+                if exists("/etc/$name")? { roots.push(mount(name, "/etc/$name", "/etc/$name")) }
             }
         }
     }

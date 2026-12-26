@@ -70,7 +70,7 @@ pub fn upgrade(offline: bool, allow_downgrade: bool) -> Upgrade needs { Machine,
     if exe.starts_with("/usr/bin/") || exe.starts_with("/nix/store/") { fail problem("upgrade Thorn with your system package manager") }
     let root = parent(exe)
     let exe_name = if std.os.target_os() == 2u8 { "thorn.exe" } else { "thorn" }
-    if leaf(exe) != exe_name || !exists("$root/install.json") {
+    if leaf(exe) != exe_name || !exists("$root/install.json")? {
         fail fault(.Usage, "not a direct Thorn install", "use your package manager or reinstall Thorn")
     }
     let fd = UpgradeSys.lock(c(root)?)

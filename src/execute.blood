@@ -33,7 +33,7 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
         let b = built[input.step]
         if !b.shareable { shareable = false }
         let path = parent(parent(reference(b, input.slot)?))
-        refs.push("${canonical(path)}/${input.slot}")
+        refs.push("${canonical(path)?}/${input.slot}")
         inputs.push(Dependency { id: leaf(path), slot: input.slot.clone() })
     }
     let src = a.source
@@ -47,7 +47,7 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
     }
     let source = ""
     if path != "" {
-        if !dir(path) || work.starts_with("$path/") { fail problem("source must be a directory outside the workspace") }
+        if !dir(path)? || work.starts_with("$path/") { fail problem("source must be a directory outside the workspace") }
         copy(path, "$work/src")?
         source = digest("$work/src")?
     }
@@ -59,7 +59,7 @@ priv fn build_step(cfg: Config, modules: Vec<str>, s: Step, built: Vec<Built>, i
     let fd = step_lock("${cfg.tmp}/store-$key")?
     defer { casket.close_fd(fd) }
     // A damaged or half-written record is a miss, not a permanent failure.
-    if exists(dest) {
+    if exists(dest)? {
         sum = try { verify(dest)? } catch {
             Problem { message, .. } => {
                 notice(.Warning, a.name, "rebuilding: $message")
@@ -189,7 +189,7 @@ priv fn command_dirs(build: Build) -> Vec<str> needs { Machine } fails { Problem
     let commands: Vec<str> = []
     for out in root_paths(build) {
         let bin = "$out/bin"
-        if !dir(bin) { fail problem("no bin directory: $bin") }
+        if !dir(bin)? { fail problem("no bin directory: $bin") }
         if dirs.contains(bin) { continue }
         for name in names(bin)? {
             if Sys.executable(c("$bin/$name")?) == 0 { continue }

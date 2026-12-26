@@ -252,7 +252,7 @@ pub fn Engine.sync(engine: Engine, target: Target) -> Vec<Change> needs { Machin
 priv fn installed(home: str) -> Vec<Installed> needs { Machine } fails { Problem } {
     let path = "$home/profile/packages"
     let result: Vec<Installed> = []
-    if dir(path) {
+    if dir(path)? {
         for name in names(path)? {
             let spec = read("$path/$name")?.trim()
             let parts = spec.split("@")
@@ -351,7 +351,7 @@ pub fn Environment.default_command(env: Environment, package: str) -> str needs 
         if root.name != name { continue }
         let bin = "${root.path}/bin"
         let commands: Vec<str> = []
-        if dir(bin) {
+        if dir(bin)? {
             for file in names(bin)? {
                 if file.starts_with(".") || Sys.executable(c("$bin/$file")?) == 0 { continue }
                 if file == name { return file.clone() }

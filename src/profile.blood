@@ -4,8 +4,15 @@ namespace thorn;
 
 priv enum ProfileEdit { Install, Sync, Uninstall, Rollback }
 
-priv fn owned(bin: str, base: str, cmd: str) -> bool needs { std.sys.Fs } {
-    normalize_link(std.sys.Fs.read_link("$bin/$cmd") ?? "") == "$base/bin/$cmd"
+priv fn owned(bin: str, base: str, cmd: str) -> bool needs { std.sys.Fs } fails { Problem } {
+    let path = "$bin/$cmd"
+    let target = try { std.sys.Fs.read_link(path)? } catch {
+        std.sys.IoError { kind, .. } => match kind {
+            std.sys.IoKind.NotFound | std.sys.IoKind.NotDir | std.sys.IoKind.Invalid => return false,
+            _ => fail fault(.Io, "cannot read link: $path", ""),
+        },
+    }
+    normalize_link(target) == "$base/bin/$cmd"
 }
 
 /// Build the replacement profile privately. Only links pointing into our profile are ours.
@@ -32,9 +39,9 @@ priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec
         if edit is .Uninstall && spec != name { fail problem("expected a package name: $spec") }
         if seen.contains(name) { fail problem("choose one version of $name") }
         seen.push(name.clone())
-        if exists("$stage/packages/$name") {
+        if exists("$stage/packages/$name")? {
             for cmd in names("$stage/bin")? {
-                let target = normalize_link(std.sys.Fs.read_link("$stage/bin/$cmd") ?? "")
+                let target = normalize_link(std.sys.Fs.read_link("$stage/bin/$cmd") ?? fail fault(.Io, "cannot read link: $stage/bin/$cmd", ""))
                 if target.starts_with("../outputs/$name/bin/") { remove("$stage/bin/$cmd")? }
             }
             remove("$stage/packages/$name")?
@@ -49,10 +56,10 @@ priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec
             write("$stage/packages/$name", "$label\n")?
             link_to(out, "$stage/outputs/$name")?
             let found = false
-            if dir("$out/bin") {
+            if dir("$out/bin")? {
                 for cmd in names("$out/bin")? {
                     if cmd.starts_with(".") || Sys.executable(c("$out/bin/$cmd")?) == 0 { continue }
-                    if exists("$stage/bin/$cmd") { fail problem("another package provides $cmd") }
+                    if exists("$stage/bin/$cmd")? { fail problem("another package provides $cmd") }
                     link_to("../outputs/$name/bin/$cmd", "$stage/bin/$cmd")?
                     found = true
                 }
@@ -65,11 +72,15 @@ priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec
     let committed = false
     defer {
         if !committed {
-            for cmd in added.clone() { if owned(bin, base, cmd) { clean("$bin/$cmd") } }
+            for cmd in added.clone() {
+                try {
+                    if owned(bin, base, cmd)? { clean("$bin/$cmd") }
+                } catch { Problem { message, .. } => notice(.Warning, "$bin/$cmd", message) }
+            }
         }
     }
     for cmd in names("$stage/bin")? {
-        if !owned(bin, base, cmd) {
+        if !owned(bin, base, cmd)? {
             link_to("$base/bin/$cmd", "$bin/$cmd")?
             added.push(cmd.clone())
         }
@@ -79,12 +90,12 @@ priv fn profile(cfg: Config, edit: ProfileEdit, packages: Vec<str>, outputs: Vec
     committed = true
     // Also catch links left by a process killed before its exchange.
     for cmd in names(bin)? {
-        if owned(bin, base, cmd) && !exists("$base/bin/$cmd") { remove("$bin/$cmd")? }
+        if owned(bin, base, cmd)? && !exists("$base/bin/$cmd")? { remove("$bin/$cmd")? }
     }
     let changes: Vec<Change> = []
     for name in seen {
         let old = "$stage/packages/$name"
-        let previous = if exists(old) { read(old)?.trim() } else { "" }
+        let previous = if exists(old)? { read(old)?.trim() } else { "" }
         let current = if installing { read("$base/packages/$name")?.trim() } else { "" }
         changes.push(Change { name: name.clone(), previous, current })
     }

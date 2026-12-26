@@ -414,7 +414,7 @@ priv fn resolve_module(cfg: Config, file: str, address: str) -> Module needs { M
         if !relative(tail) { fail problem("invalid module path: $address") }
         let p = "${parent(file)}/$tail"
         let resolved = if std.os.target_os() == 2u8 {
-            if exists(p) { absolute(p)? } else { "" }
+            if exists(p)? { absolute(p)? } else { "" }
         } else {
             std.sys.Fs.resolve(p) ?? ""
         }

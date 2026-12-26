@@ -30,7 +30,7 @@ priv fn check_fetch(cfg: Config, s: Step, key: str, sum: str) needs { Machine } 
         notice(.Warning, s.action.name, "fetch output is not pinned in thorn.lock; run thorn lock")
     }
     let path = "${cfg.home}/sources/fetch-${sha(key)}.pin"
-    if exists(path) {
+    if exists(path)? {
         if read(path)?.trim() != sum { fail fetch_differs(s, "the first fetch on this machine", "remove $path to accept the new output") }
         return
     }
