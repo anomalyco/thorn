@@ -24,14 +24,14 @@ priv fn library_dirs(a: Action, refs: Vec<str>) -> Vec<str> needs { std.sys.Fs }
     dirs
 }
 
-priv fn patch_tree(base: str, value: str) needs { Machine } fails { Problem } {
+priv fn patch_tree(base: str, value: str, host: str) needs { Machine } fails { Problem } {
     for name in names(base)? {
         let path = "$base/$name"
         match kind(path)? {
-            std.sys.FileKind.Dir => patch_tree(path, value)?,
+            std.sys.FileKind.Dir => patch_tree(path, value, host)?,
             std.sys.FileKind.Symlink => (),
             std.sys.FileKind.File => {
-                let rc = Sys.rpath(c(path)?, c(value)?, c("${store_prefix()}/")?)
+                let rc = Sys.rpath(c(path)?, c(value)?, c("${store_prefix()}/")?, c(host)?)
                 if rc < 0 { fail problem(Sys.error() ?? "cannot rewrite ELF RPATH: $path") }
             },
             std.sys.FileKind.Other => (),
@@ -39,20 +39,21 @@ priv fn patch_tree(base: str, value: str) needs { Machine } fails { Problem } {
     }
 }
 
-// Wire every ELF executable and shared library in the step's outputs to the
-// canonical store lib directories of its declared requires inputs. Without
-// store directories the empty value still lets the native patch strip foreign
-// host RPATH entries; files that need no change are left untouched.
+// Wire ELF executables and shared libraries in the step's outputs to the
+// canonical store lib directories of its declared requires inputs and their
+// own $ORIGIN lib directories. The native patch only appends these entries
+// when an ELF has a DT_NEEDED outside the OS ABI and hostLibs, while still
+// stripping foreign host RPATH/RUNPATH entries; files that need no change stay
+// byte-for-byte untouched.
 priv fn wire_libraries(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
     if !std.os.linux() { return }
     let dirs = library_dirs(a, refs)?
-    if dirs.len() > 0 {
-        for origin in ["$$ORIGIN", "$$ORIGIN/../lib", "$$ORIGIN/../lib/x86_64-linux-gnu", "$$ORIGIN/../lib64"] {
-            if !dirs.contains(origin.clone()) { dirs.push(origin.clone()) }
-        }
+    for origin in ["$$ORIGIN", "$$ORIGIN/../lib", "$$ORIGIN/../lib/x86_64-linux-gnu", "$$ORIGIN/../lib64"] {
+        if !dirs.contains(origin.clone()) { dirs.push(origin.clone()) }
     }
     let value = std.text.join(dirs, ":")
-    for slot in a.outputs { patch_tree("$result/$slot", value.clone())? }
+    let host = std.text.join(a.hostLibs, ":")
+    for slot in a.outputs { patch_tree("$result/$slot", value.clone(), host.clone())? }
 }
 
 // Real host paths of non-c_runtime required library packages, for the audit.

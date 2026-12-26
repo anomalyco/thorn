@@ -109,6 +109,53 @@ export default thorn.build({
 JS
   out=$("$cli" build "$tmp/project/rpath.js")
   ! readelf -d "$out/bin/app" | grep -Fq /opt/host-lib
+
+  # An ELF linking only OS-ABI libraries stays byte-identical even with a
+  # non-libc requires package that ships a lib directory.
+  mkdir -p "$tmp/project/osabi-src"
+  cc -o "$tmp/project/osabi-src/app" "$tmp/make/rpath.c"
+  osabi_sha=$(sha256sum "$tmp/project/osabi-src/app" | cut -d' ' -f1)
+  cat > "$tmp/project/osabi.js" <<'JS'
+const libfoo = thorn.import("./libfoo.js")
+export default thorn.build({
+  name: "osabi-app",
+  source: "./osabi-src",
+  requires: [libfoo],
+  script: 'mkdir -p "$out/bin"; mv app "$out/bin/app"',
+})
+JS
+  out=$("$cli" build "$tmp/project/osabi.js")
+  [[ $(sha256sum "$out/bin/app" | cut -d' ' -f1) == "$osabi_sha" ]]
+  cmp "$tmp/project/osabi-src/app" "$out/bin/app"
+
+  # A package with only libc in requires that ships both a shared library and a
+  # binary linking it (with a foreign RPATH) is wired with $ORIGIN and runs.
+  mkdir -p "$tmp/project/selflib-src"
+  cp "$tmp/project/libfoo-src/libfoo.so" "$tmp/project/selflib-src/libfoo.so"
+  cc -o "$tmp/project/selflib-src/app" "$tmp/make/main.c" \
+    -L"$tmp/project/selflib-src" -lfoo -Wl,-rpath,/usr/lib/x86_64-linux-gnu
+  cat > "$tmp/project/fake-libc.js" <<'JS'
+export default thorn.build({
+  name: "fake-libc",
+  script: 'mkdir -p "$out/lib/x86_64-linux-gnu"; : > "$out/lib/x86_64-linux-gnu/libc.so.6"',
+})
+JS
+  cat > "$tmp/project/selflib.js" <<'JS'
+const libc = thorn.import("./fake-libc.js")
+export default thorn.build({
+  name: "selflib-app",
+  source: "./selflib-src",
+  requires: [libc],
+  script: 'mkdir -p "$out/bin" "$out/lib/x86_64-linux-gnu"; mv app "$out/bin/app"; mv libfoo.so "$out/lib/x86_64-linux-gnu/libfoo.so"',
+})
+JS
+  out=$("$cli" build "$tmp/project/selflib.js")
+  dyn=$(readelf -d "$out/bin/app")
+  ! grep -Fq /usr/lib/x86_64-linux-gnu <<<"$dyn"
+  ! grep -Fq fake-libc <<<"$dyn"
+  grep -Fq '$ORIGIN/../lib/x86_64-linux-gnu' <<<"$dyn"
+  cmp "$tmp/project/selflib-src/libfoo.so" "$out/lib/x86_64-linux-gnu/libfoo.so"
+  "$out/bin/app"
   echo 'Linux library audit passed'
 elif [[ $host == 'Darwin arm64' ]]; then
   mkdir -p "$tmp/project"/{fake-src,good-src,rel-src}

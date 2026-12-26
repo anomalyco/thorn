@@ -3,10 +3,11 @@
 // offered by the builder. The new string and dynamic tables extend the last
 // load segment, shifting later file data (sections) as needed.
 #if !defined(__linux__)
-int thorn_rpath(const char *path, const char *auto_rpath, const char *keep_prefix) {
+int thorn_rpath(const char *path, const char *auto_rpath, const char *keep_prefix, const char *host_libs) {
     (void)path;
     (void)auto_rpath;
     (void)keep_prefix;
+    (void)host_libs;
     return 0;
 }
 #else
@@ -94,8 +95,28 @@ static int rp_vaddr_to_offset(const Elf64_Ehdr *eh, uint64_t vaddr, uint64_t *of
     return -1;
 }
 
+static int aud_linux_os_abi(const char *name);
+static const char *aud_str_at(const char *strtab, uint64_t strsz, uint64_t off);
+
+static int rp_in_list(const char *list, const char *name) {
+    if (!list || !*list)
+        return 0;
+    size_t nlen = strlen(name);
+    const char *start = list;
+    for (const char *p = list;; p++) {
+        if (*p == ':' || !*p) {
+            if ((size_t)(p - start) == nlen && !memcmp(start, name, nlen))
+                return 1;
+            if (!*p)
+                break;
+            start = p + 1;
+        }
+    }
+    return 0;
+}
+
 // Return 0 when nothing needed changing, 1 after a rewrite, -1 on failure.
-static int rp_patch(const char *path, const char *auto_rpath, const char *keep_prefix) {
+static int rp_patch(const char *path, const char *auto_rpath, const char *keep_prefix, const char *host_libs) {
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0)
         return fail("%s: %s", path, strerror(errno));
@@ -197,8 +218,25 @@ static int rp_patch(const char *path, const char *auto_rpath, const char *keep_p
         existing_rpath = (const char *)data + old_str_off + rpath_off;
     if (runpath_off != UINT64_MAX && runpath_off < strsz)
         existing_runpath = (const char *)data + old_str_off + runpath_off;
+    const char *strtab = (const char *)data + old_str_off;
+    int needs_rpath = 0;
+    for (size_t off = 0; off + sizeof(Elf64_Dyn) <= old_dyn_size; off += sizeof(Elf64_Dyn)) {
+        Elf64_Dyn d;
+        memcpy(&d, data + old_dyn_off + off, sizeof d);
+        if (d.d_tag == DT_NULL)
+            break;
+        if (d.d_tag != DT_NEEDED)
+            continue;
+        const char *needed = aud_str_at(strtab, strsz, d.d_un.d_val);
+        if (!needed)
+            continue;
+        if (!aud_linux_os_abi(needed) && !rp_in_list(host_libs, needed)) {
+            needs_rpath = 1;
+            break;
+        }
+    }
     if (rp_split(&entries, existing_rpath, keep_prefix) || rp_split(&entries, existing_runpath, keep_prefix) ||
-        rp_split(&entries, auto_rpath, NULL)) {
+        (needs_rpath && rp_split(&entries, auto_rpath, NULL))) {
         rp_free(&entries);
         free(data);
         return -1;
@@ -382,8 +420,8 @@ static int rp_patch(const char *path, const char *auto_rpath, const char *keep_p
     return rc ? -1 : 1;
 }
 
-int thorn_rpath(const char *path, const char *auto_rpath, const char *keep_prefix) {
-    return rp_patch(path, auto_rpath, keep_prefix);
+int thorn_rpath(const char *path, const char *auto_rpath, const char *keep_prefix, const char *host_libs) {
+    return rp_patch(path, auto_rpath, keep_prefix, host_libs);
 }
 #endif
 #if defined(__linux__) || defined(__APPLE__)
