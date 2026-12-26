@@ -8,13 +8,14 @@ priv fn c_runtime(ref: str) -> bool needs { std.sys.Fs } fails { Problem } {
     exists("$ref/lib64/ld-linux-x86-64.so.2")?
 }
 
-priv fn library_dirs(a: Action, refs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+priv fn collect_library_dirs(a: Action, refs: Vec<str>, canonical: bool) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
     let dirs: Vec<str> = []
+    if !std.os.linux() { return dirs }
     for index in a.libraries {
         if index == 0 || index > refs.len() { fail problem("invalid library input") }
         let ref = refs[index - 1].clone()
         if c_runtime(ref)? { continue }
-        let base = builder_path(ref)
+        let base = if canonical { builder_path(ref) } else { ref.clone() }
         for sub in ["lib/x86_64-linux-gnu", "lib", "lib64"] {
             if !dir("$ref/$sub")? { continue }
             let path = "$base/$sub"
@@ -24,59 +25,30 @@ priv fn library_dirs(a: Action, refs: Vec<str>) -> Vec<str> needs { std.sys.Fs }
     dirs
 }
 
-priv fn patch_tree(base: str, value: str, host: str) needs { Machine } fails { Problem } {
-    for name in names(base)? {
-        let path = "$base/$name"
-        match kind(path)? {
-            std.sys.FileKind.Dir => patch_tree(path, value, host)?,
-            std.sys.FileKind.Symlink => (),
-            std.sys.FileKind.File => {
-                let rc = Sys.rpath(c(path)?, c(value)?, c("${store_prefix()}/")?, c(host)?)
-                if rc < 0 { fail problem(Sys.error() ?? "cannot rewrite ELF RPATH: $path") }
-            },
-            std.sys.FileKind.Other => (),
-        }
-    }
-}
-
-// Wire ELF executables and shared libraries in the step's outputs to the
-// canonical store lib directories of its declared requires inputs and their
-// own $ORIGIN lib directories. The native patch only appends these entries
-// when an ELF has a DT_NEEDED outside the OS ABI and hostLibs, while still
-// stripping foreign host RPATH/RUNPATH entries; files that need no change stay
-// byte-for-byte untouched.
+// Wire each ELF executable and shared library in the step's outputs with only
+// the DT_RPATH entries its DT_NEEDED libraries require: relative $ORIGIN paths
+// for sibling libraries in the same output slot, and canonical store lib
+// directories for declared requires inputs (plus transitive requires of
+// unpacked libraries that lack their own RPATH). Foreign host RPATH/RUNPATH
+// entries are stripped, DT_RUNPATH becomes DT_RPATH, and ELFs that already
+// satisfy these rules are left byte-for-byte untouched.
 priv fn wire_libraries(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
     if !std.os.linux() { return }
-    let dirs = library_dirs(a, refs)?
-    for origin in ["$$ORIGIN", "$$ORIGIN/../lib", "$$ORIGIN/../lib/x86_64-linux-gnu", "$$ORIGIN/../lib64"] {
-        if !dirs.contains(origin.clone()) { dirs.push(origin.clone()) }
+    let search = std.text.join(collect_library_dirs(a, refs, false)?, ":")
+    let canon = std.text.join(collect_library_dirs(a, refs, true)?, ":")
+    let keep = "${store_prefix()}/"
+    for slot in a.outputs {
+        let path = "$result/$slot"
+        if !dir(path)? { continue }
+        let rc = Sys.rpath(c(path)?, c(search)?, c(canon)?, c(keep)?)
+        if rc < 0 { fail problem(Sys.error() ?? "cannot rewrite ELF RPATH: $path") }
     }
-    let value = std.text.join(dirs, ":")
-    let host = std.text.join(a.hostLibs, ":")
-    for slot in a.outputs { patch_tree("$result/$slot", value.clone(), host.clone())? }
-}
-
-// Real host paths of non-c_runtime required library packages, for the audit.
-priv fn audit_dirs(a: Action, refs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
-    let dirs: Vec<str> = []
-    if !std.os.linux() { return dirs }
-    for index in a.libraries {
-        if index == 0 || index > refs.len() { fail problem("invalid library input") }
-        let ref = refs[index - 1].clone()
-        if c_runtime(ref)? { continue }
-        for sub in ["lib/x86_64-linux-gnu", "lib", "lib64"] {
-            let path = "$ref/$sub"
-            if !dir(path)? { continue }
-            if !dirs.contains(path) { dirs.push(path) }
-        }
-    }
-    dirs
 }
 
 // Refuse outputs that link host userland libraries or non-system system libs.
 priv fn audit_libraries(a: Action, refs: Vec<str>, result: str) needs { Machine } fails { Problem } {
     if !std.os.linux() && !std.os.macos() { return }
-    let search = std.text.join(audit_dirs(a, refs)?, ":")
+    let search = std.text.join(collect_library_dirs(a, refs, false)?, ":")
     let host = std.text.join(a.hostLibs, ":")
     for slot in a.outputs {
         let path = "$result/$slot"
