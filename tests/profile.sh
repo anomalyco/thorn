@@ -99,17 +99,20 @@ echo broken > "$out/bin/probe"
 if "$cli" rollback; then exit 1; fi
 [[ $(probe) == 2.0.0 && $(localtool) == local ]]
 # An unreadable profile command link fails uninstall instead of leaving a dead link behind.
-if [[ $(uname -s) == Linux ]] && command -v strace >/dev/null && strace -qq -o /dev/null -e trace=readlink true 2>/dev/null; then
+# Linux aarch64 has no readlink(2) syscall; glibc calls readlinkat(2) instead.
+readlink_sc=readlink
+[[ $(uname -m) == aarch64 ]] && readlink_sc=readlinkat
+if [[ $(uname -s) == Linux ]] && command -v strace >/dev/null && strace -qq -o /dev/null -e "trace=$readlink_sc" true 2>/dev/null; then
   cp -a "$THORN_HOME" "$tmp/keep-data"
   cp -a "$HOME/.local/bin" "$tmp/keep-bin"
-  strace -qq -o "$tmp/trace" -e trace=readlink "$cli" uninstall probe >/dev/null
-  n=$(grep -n '/data/tmp/run-[^"]*/profile/bin/probe"' "$tmp/trace" | head -1 | cut -d: -f1)
+  strace -qq -o "$tmp/trace" -e "trace=$readlink_sc" "$cli" uninstall probe >/dev/null
+  n=$(grep "^$readlink_sc(" "$tmp/trace" | grep -n '/data/tmp/run-[^"]*/profile/bin/probe"' | head -1 | cut -d: -f1)
   [[ -n $n ]]
   chmod -R u+w "$THORN_HOME"
   rm -rf "$THORN_HOME" "$HOME/.local/bin"
   mv "$tmp/keep-data" "$THORN_HOME"
   mv "$tmp/keep-bin" "$HOME/.local/bin"
-  if strace -qq -o /dev/null -e trace=readlink -e inject=readlink:error=EIO:when="$n" "$cli" uninstall probe 2>"$tmp/error"; then exit 1; fi
+  if strace -qq -o /dev/null -e "trace=$readlink_sc" -e "inject=$readlink_sc:error=EIO:when=$n" "$cli" uninstall probe 2>"$tmp/error"; then exit 1; fi
   grep -q 'cannot read link:' "$tmp/error"
   [[ $(probe) == 2.0.0 && $("$cli" list) == $'localtool\nprobe@2.0.0' ]]
 fi

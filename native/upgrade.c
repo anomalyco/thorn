@@ -80,7 +80,9 @@ __attribute__((used))
 #else
 __attribute__((used, retain))
 #endif
-const char thorn_commit[] = "thorn-commit:" THORN_COMMIT;
+// Leading NUL keeps strings(1) from merging this marker with a preceding
+// non-NUL-terminated .rdata constant (observed with lld-link on Windows).
+const char thorn_commit[] = "\0thorn-commit:" THORN_COMMIT;
 #ifdef _WIN32
 #pragma comment(linker, "/include:thorn_commit")
 #endif
