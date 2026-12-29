@@ -29,7 +29,7 @@ import {
 } from "node:fs"
 import { totalmem } from "node:os"
 import { join } from "node:path"
-import { limit as defaultJobLimit } from "../demand/jobs.mjs"
+import { limit as defaultJobLimit, PLATFORM_RE } from "../demand/jobs.mjs"
 
 export const DEFAULT_VM_TIMEOUT_MS = defaultJobLimit
 export const DEFAULT_SCRATCH_SIZE = "64G"
@@ -49,7 +49,7 @@ const DEFAULT_LIMITS = {
   index: 256,
   "build.log": 1024 * 1024,
   packJson: 8 * 1024 * 1024,
-  packBlob: 512 * 1024 * 1024,
+  packBlob: 1024 * 1024 * 1024,
   totalBytes: 2 * 1024 * 1024 * 1024,
   maxEntries: 256,
 }
@@ -75,7 +75,7 @@ export function parseSizeBytes(spec) {
   return n * mult
 }
 
-export function validateJobSpec({ spec, expectedPlan, cores, cache, offline }) {
+export function validateJobSpec({ spec, expectedPlan, cores, cache, offline, platform }) {
   if (typeof spec !== "string" || !SPEC_RE.test(spec)) {
     throw Error(`invalid job spec: ${spec}`)
   }
@@ -86,9 +86,16 @@ export function validateJobSpec({ spec, expectedPlan, cores, cache, offline }) {
   if (!CORES_RE.test(coresStr) || Number(coresStr) > 512) {
     throw Error(`invalid VM cores: ${cores}`)
   }
+  let platformStr = ""
+  if (platform !== undefined && platform !== null && platform !== "") {
+    if (typeof platform !== "string" || !PLATFORM_RE.test(platform)) {
+      throw Error(`invalid job platform: ${platform}`)
+    }
+    platformStr = platform
+  }
   const cacheStr = String(cache ?? "1") === "0" ? "0" : "1"
   const offlineStr = offline === true || String(offline ?? "") === "1" ? "1" : "0"
-  return { spec, expectedPlan, cores: coresStr, cache: cacheStr, offline: offlineStr }
+  return { spec, expectedPlan, cores: coresStr, cache: cacheStr, offline: offlineStr, platform: platformStr }
 }
 
 function createSparseFile(path, sizeBytes) {
@@ -439,7 +446,7 @@ function runQemu(qemuBin, args, { tmpDir, timeoutMs, signal, consoleLimit = 1638
   })
 }
 
-export async function runVmBuild(cfg, { spec, expectedPlan, jobDir, packDir, signal }) {
+export async function runVmBuild(cfg, { spec, expectedPlan, platform, jobDir, packDir, signal }) {
   const started = Date.now()
   const job = validateJobSpec({
     spec,
@@ -447,6 +454,7 @@ export async function runVmBuild(cfg, { spec, expectedPlan, jobDir, packDir, sig
     cores: cfg.cores,
     cache: cfg.thornCache,
     offline: cfg.thornOffline,
+    platform,
   })
 
   if (!existsSync(cfg.vmKernel)) throw Error(`VM kernel not found: ${cfg.vmKernel}`)
@@ -487,6 +495,9 @@ export async function runVmBuild(cfg, { spec, expectedPlan, jobDir, packDir, sig
     writeFileSync(join(jobStage, "cores"), job.cores, { mode: 0o444 })
     writeFileSync(join(jobStage, "cache"), job.cache, { mode: 0o444 })
     writeFileSync(join(jobStage, "offline"), job.offline, { mode: 0o444 })
+    if (job.platform) {
+      writeFileSync(join(jobStage, "platform"), job.platform, { mode: 0o444 })
+    }
     await runHelper(
       "mkfs.ext4",
       ["-q", "-F", "-O", "^has_journal", "-E", "root_owner=0:0", "-m", "0", "-d", jobStage, jobImage, "4M"],

@@ -73,12 +73,34 @@ function withTmp(t, prefix = "builder-vm-") {
   return dir
 }
 
-test("loadConfig defaults THORN_BUILDER_VM to true and rejects invalid values", () => {
+test("loadConfig defaults and validates VM, platforms, drain, and upload settings", () => {
   const base = { COORDINATOR_URL: "https://example.invalid", BUILDER_TOKEN: "secret" }
-  assert.equal(loadConfig(base, []).vm, true)
+  const def = loadConfig(base, [])
+  assert.equal(def.vm, true)
+  assert.deepEqual(def.platforms, ["linux-amd64"])
+  assert.equal(def.drain, false)
+  assert.equal(def.maxJobs, 10)
+  assert.equal(def.uploadPartBytes, 32 * 1024 * 1024)
+  assert.equal(def.uploadThresholdBytes, 50 * 1024 * 1024)
   assert.equal(loadConfig({ ...base, THORN_BUILDER_VM: "1" }, []).vm, true)
   assert.equal(loadConfig({ ...base, THORN_BUILDER_VM: "0" }, []).vm, false)
   assert.throws(() => loadConfig({ ...base, THORN_BUILDER_VM: "no" }, []), /invalid THORN_BUILDER_VM/)
+
+  const custom = loadConfig({
+    ...base,
+    THORN_BUILDER_PLATFORMS: " linux-arm64 , windows-amd64, linux-arm64 ",
+    THORN_UPLOAD_PART_BYTES: "65536",
+    THORN_UPLOAD_THRESHOLD_BYTES: "65536",
+  }, ["--drain", "--max-jobs", "3"])
+  assert.deepEqual(custom.platforms, ["linux-arm64", "windows-amd64"])
+  assert.equal(custom.drain, true)
+  assert.equal(custom.maxJobs, 3)
+  assert.equal(custom.uploadPartBytes, 65536)
+  assert.equal(custom.uploadThresholdBytes, 65536)
+  assert.equal(loadConfig(base, ["--drain", "--max-jobs=7"]).maxJobs, 7)
+  assert.throws(() => loadConfig({ ...base, THORN_BUILDER_PLATFORMS: "bad;id" }, []), /invalid THORN_BUILDER_PLATFORMS/)
+  assert.throws(() => loadConfig(base, ["--drain", "--max-jobs", "0"]), /invalid --max-jobs/)
+  assert.throws(() => loadConfig({ ...base, THORN_UPLOAD_PART_BYTES: String(128 * 1024 * 1024) }, []), /invalid THORN_UPLOAD_PART_BYTES/)
 })
 
 test("sanitizedEnv strips BUILDER_TOKEN and all unrelated host env vars", () => {
@@ -99,8 +121,15 @@ test("validateJobSpec and parseSizeBytes enforce strict inputs", () => {
   const plan = "a".repeat(64)
   assert.deepEqual(
     validateJobSpec({ spec: "make@4.4.1", expectedPlan: plan, cores: "4", cache: "1" }),
-    { spec: "make@4.4.1", expectedPlan: plan, cores: "4", cache: "1", offline: "0" },
+    { spec: "make@4.4.1", expectedPlan: plan, cores: "4", cache: "1", offline: "0", platform: "" },
   )
+  assert.deepEqual(
+    validateJobSpec({ spec: "make@4.4.1", expectedPlan: plan, cores: "4", cache: "1", platform: "android-arm64" }),
+    { spec: "make@4.4.1", expectedPlan: plan, cores: "4", cache: "1", offline: "0", platform: "android-arm64" },
+  )
+  assert.throws(() => validateJobSpec({ spec: "make", expectedPlan: plan, cores: "4", platform: "linux; id" }))
+  assert.throws(() => validateJobSpec({ spec: "make", expectedPlan: plan, cores: "4", platform: "../linux-amd64" }))
+  assert.throws(() => validateJobSpec({ spec: "make", expectedPlan: plan, cores: "4", platform: "LINUX-amd64" }))
   assert.throws(() => validateJobSpec({ spec: "make; id", expectedPlan: plan, cores: "4" }))
   assert.throws(() => validateJobSpec({ spec: "../make", expectedPlan: plan, cores: "4" }))
   assert.throws(() => validateJobSpec({ spec: "make", expectedPlan: "deadbeef", cores: "4" }))

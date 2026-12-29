@@ -58,7 +58,7 @@ All disks are pure `virtio-blk` (no `virtio-9p`) identified in `/init` by
 | Serial | Mode | Format | Purpose |
 | --- | --- | --- | --- |
 | `thorn-ro` | `readonly=on` | ext4 (no journal) | `bin/thorn` + pinned `registry/` |
-| `thorn-job` | `readonly=on` | ext4 (4 MiB) | `spec`, `plan`, `cores`, `cache`, `offline` |
+| `thorn-job` | `readonly=on` | ext4 (4 MiB) | `spec`, `plan`, `cores`, `cache`, `offline`, optional `platform` |
 | `thorn-store` | `readonly=on` | ext4 (optional) | Read-only `overlayfs` lowerdir (`vm/store.img`) |
 | `thorn-scratch` | read-write | sparse ext4 (64 GiB) | Disposable `overlayfs` upper/work + build scratch |
 | `thorn-out` | read-write | sparse raw tar (4 GiB) | Userspace-parsed output stream (never mounted) |
@@ -111,7 +111,10 @@ After a host kernel upgrade, re-run `sudo /var/lib/thorn-builder/builder/cache/b
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `THORN_BUILDER_VM` | `1` | `1` = ephemeral KVM VM per build, `0` = direct mode (CI without `/dev/kvm`) |
+| `THORN_BUILDER_VM` | `1` | `1` = ephemeral KVM VM per build, `0` = direct mode (CI without `/dev/kvm`, Windows) |
+| `THORN_BUILDER_PLATFORMS` | `linux-amd64` | Comma-separated `runsOn` host platforms sent in `POST /internal/claim` |
+| `THORN_UPLOAD_PART_BYTES` | `33554432` (32 MiB) | Part size for staged R2 multipart uploads (max 64 MiB; R2 requires ≥ 5 MiB for non-final parts) |
+| `THORN_UPLOAD_THRESHOLD_BYTES` | `52428800` (50 MiB) | Archives larger than this use multipart upload instead of single-request submit |
 | `THORN_VM_QEMU` | `qemu-system-x86_64` | QEMU binary |
 | `THORN_VM_KERNEL` | `/var/lib/thorn-builder/vm/vmlinuz` | Guest kernel image |
 | `THORN_VM_INITRD` | `/var/lib/thorn-builder/vm/initrd.img` | Guest initramfs from `build-initrd.sh` |
@@ -122,20 +125,33 @@ After a host kernel upgrade, re-run `sudo /var/lib/thorn-builder/builder/cache/b
 | `THORN_VM_OUT_SIZE` | `4G` | Sparse disposable raw-tar output disk size |
 | `THORN_VM_TIMEOUT_MS` | `21600000` (6h) | Hard QEMU timeout (`SIGTERM`, then `SIGKILL` after 5s) |
 
-## Archive Size Limit (100 MB)
+## Archive Size Limit & Multipart Upload (1 GiB)
 
-Cache archives are capped at `100_000_000` bytes (100 MB) in four places:
-`cache/demand/jobs.mjs` (`maxArchiveSize`), `cache/worker.mjs`, `cache/publish.mjs`, and
-the Thorn client itself (`src/cache.blood`). In addition, `anoma.ly` is on the Cloudflare
-Pro plan, whose edge enforces a 100 MB maximum HTTP request body size (HTTP 413 before the
-Worker runs). Supporting larger compressed toolchains (e.g. `rust` or `gcc` if >100 MB)
-requires multipart/chunked upload in the Coordinator Worker (R2 `createMultipartUpload`)
-plus raising the client download cap in `src/cache.blood` in a new Thorn release.
+`anoma.ly` is on the Cloudflare Pro plan, whose edge enforces a 100 MB maximum HTTP request
+body size (HTTP 413 before the Worker runs). The Coordinator Worker (`cache/demand/jobs.mjs`,
+`maxArchiveSize`) and VM output extractor (`vm.mjs`, `packBlob`) allow archives up to
+`1_073_741_824` bytes (1 GiB):
 
-## Single-Shot & Direct Mode
+- Archives **≤ 50 MiB** use the single-request `POST /internal/submit/<key>` fast path
+  (verified with native `crypto.DigestStream` in Workers, pure-JS SHA-256 fallback in Node).
+- Archives **> 50 MiB** use staged R2 multipart upload in 32 MiB parts:
+  `POST /internal/submit/<key>/init` → `part/<n>` → `complete` (or `abort` on error).
+  Parts upload to `staging/<key>-<uploadId>` with **no signature**. On `complete`, the
+  Coordinator checks exact assembled size, signs `meta` for the verified `record.blob`, and
+  streams the staged object into `v1/<key>` with R2's native `sha256` and
+  `onlyIf: { etagDoesNotMatch: "*" }`, deleting the staging object in `finally`.
 
-Pass `--once` to claim and build at most one job and exit. Set `THORN_BUILDER_VM=0` only
-for local/CI runs without `/dev/kvm` (used by `tests/builder-e2e.mjs`):
+Note: direct `PUT` in `cache/worker.mjs` and `cache/publish.mjs` remain capped at 100 MB,
+and the Thorn client download cap in `src/cache.blood` must also be raised in a Thorn
+release for clients to download archives > 100 MB.
+
+## Single-Shot, Drain & Direct Mode
+
+Pass `--once` to claim and build at most one job and exit. Pass `--drain` (with optional
+`--max-jobs <N>`, default `10`) to keep claiming and building until the queue returns `204`
+or `N` jobs finish, then exit `0` (used by `.github/workflows/cache-builder.yml` on
+ephemeral Blacksmith `linux-arm64` and `windows-amd64` runners). Set `THORN_BUILDER_VM=0`
+only for ephemeral CI VMs or local runs without `/dev/kvm` (used by `tests/builder-e2e.mjs`):
 
 ```sh
 THORN_BUILDER_VM=0 COORDINATOR_URL=http://127.0.0.1:8787 BUILDER_TOKEN=dev \
