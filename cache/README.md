@@ -48,11 +48,19 @@ continues locally; a later install can use the signed result.
 
 A single Coordinator Durable Object (`Builder`, named `queue`) deduplicates
 misses per build key and exposes a pull-based work queue authenticated with a
-constant-time `BUILDER_TOKEN` check (`/internal/claim`, `/internal/heartbeat/<key>`,
-`/internal/submit/<key>`, `/internal/fail/<key>`). Outbound-polling bare-metal
-builders (`cache/builder/builder.mjs` on Inferno's `builder` pool) claim queued
-jobs, heartbeat while building with the pinned CLI and registry, and stream the
-resulting `.tar.zst` archive back to the Coordinator.
+constant-time `BUILDER_TOKEN` check (`/internal/claim`, `/internal/queue-status`,
+`/internal/heartbeat/<key>`, `/internal/submit/<key>`,
+`/internal/submit/<key>/{init,part/<n>,complete,abort}`, `/internal/fail/<key>`).
+Each `approved.json` entry may specify `platform` (target) and `runsOn` (builder
+host), both defaulting to `linux-amd64` (allowing cross-compiled entries such as
+`platform: "android-arm64", runsOn: "linux-amd64"`). Builders send
+`{ platforms: [...] }` to `/internal/claim` and only receive jobs whose `runsOn`
+matches. Outbound-polling bare-metal builders (`cache/builder/builder.mjs` on
+Inferno's `builder` pool) serve `linux-amd64`, and on-demand ephemeral Blacksmith
+runners (`.github/workflows/cache-builder.yml`) drain `linux-arm64` and
+`windows-amd64` with `--drain --max-jobs`. Archives > 50 MiB (up to 1 GiB) are
+uploaded in 32 MiB parts via staged R2 multipart upload to stay under Cloudflare
+Pro's 100 MB request body limit.
 
 The builder holds zero signing keys, zero R2 credentials, and opens zero inbound
 ports. On submission, the Worker independently verifies the submitted `plan`
@@ -81,6 +89,9 @@ or its keys never match a request. After every Thorn release and every
 
 ```sh
 node catalog.mjs "$(cat ../../VERSION)" "$(git -C ../../../thorn-packages rev-parse origin/dev)"
+# Merge additional target platforms without wiping existing entries:
+# node catalog.mjs --platform android-arm64 --merge "$VERSION" "$REV" <packages...>
+# node catalog.mjs --platform linux-arm64 --merge --thorn /path/to/thorn "$VERSION" "$REV" <packages...>
 ./deploy
 ```
 

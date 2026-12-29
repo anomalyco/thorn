@@ -14,9 +14,11 @@ import {
   heartbeat,
   leaseTtl,
   limit,
+  maxArchiveSize,
   maxAttempts,
   publish,
   SUBMIT_CONTENT_TYPE,
+  verifyAndStreamArchive,
   verifyToken,
 } from "../cache/demand/jobs.mjs"
 import { serve } from "../cache/worker.mjs"
@@ -64,10 +66,55 @@ function storage() {
 
 function r2() {
   const objects = {}
+  const multiparts = new Map()
+  const aborted = []
+  let seq = 0
+  function handleFor(k, uploadId) {
+    return {
+      key: k,
+      uploadId,
+      async uploadPart(partNumber, body) {
+        const rec = multiparts.get(uploadId)
+        if (!rec || rec.key !== k) throw Error("no such multipart upload")
+        const bytes = new Uint8Array(await new Response(body).arrayBuffer())
+        const etag = `"${digest(bytes).slice(0, 32)}"`
+        rec.parts.set(partNumber, { bytes, etag })
+        return { partNumber, etag }
+      },
+      async complete(uploadedParts) {
+        const rec = multiparts.get(uploadId)
+        if (!rec || rec.key !== k) throw Error("no such multipart upload")
+        const chunks = []
+        for (const { partNumber, etag } of uploadedParts) {
+          const p = rec.parts.get(partNumber)
+          if (!p || p.etag !== etag) throw Error(`invalid part ${partNumber}`)
+          chunks.push(p.bytes)
+        }
+        const bytes = Buffer.concat(chunks)
+        multiparts.delete(uploadId)
+        objects[k] = { bytes, size: bytes.length, options: rec.options, customMetadata: rec.options?.customMetadata }
+        return objects[k]
+      },
+      async abort() {
+        if (multiparts.delete(uploadId)) aborted.push({ key: k, uploadId })
+      },
+    }
+  }
   return {
     objects,
+    multiparts,
+    aborted,
     head: async k => objects[k] ?? null,
-    get: async k => (objects[k] ? { ...objects[k], body: new Response(objects[k].bytes).body } : null),
+    get: async k => (objects[k] ? { ...objects[k], size: objects[k].size ?? objects[k].bytes.length, body: new Response(objects[k].bytes).body } : null),
+    delete: async k => { delete objects[k] },
+    async createMultipartUpload(k, options) {
+      const uploadId = `r2-mpu-${++seq}`
+      multiparts.set(uploadId, { key: k, options, parts: new Map() })
+      return handleFor(k, uploadId)
+    },
+    resumeMultipartUpload(k, uploadId) {
+      return handleFor(k, uploadId)
+    },
     async put(k, body, options) {
       if (!k.startsWith("v1/")) return (objects[k] = JSON.parse(body))
       const bytes = new Uint8Array(await new Response(body).arrayBuffer())
@@ -75,7 +122,7 @@ function r2() {
         throw Error("R2 sha256 mismatch")
       }
       if (options?.onlyIf?.etagDoesNotMatch === "*" && objects[k]) return null
-      return (objects[k] = { bytes, options, customMetadata: options?.customMetadata })
+      return (objects[k] = { bytes, size: bytes.length, options, customMetadata: options?.customMetadata })
     },
   }
 }
@@ -241,7 +288,7 @@ test("HTTP coordinator full flow: enqueue -> claim -> heartbeat -> submit -> ver
   assert.equal(claimRes.status, 200)
   const claimed = await claimRes.json()
   assert.equal(claimed.key, key)
-  assert.deepEqual(claimed.entry, b.entry)
+  assert.deepEqual(claimed.entry, { ...b.entry, platform: "linux-amd64", runsOn: "linux-amd64" })
 
   // Heartbeat.
   const hbRes = await handleRequest(new Request(`https://builder/internal/heartbeat/${key}`, {
@@ -392,7 +439,382 @@ test("publish returns exists when another publisher wrote the key first", async 
   assert.equal(await publish(bucket, secret, key, make()), "exists")
 })
 
+test("multi-platform claim routing isolates runsOn hosts and supports cross-compilation", async () => {
+  const kWin = "1".repeat(64)
+  const kArm = "2".repeat(64)
+  const kAndroid = "3".repeat(64)
+  const kLegacy = "4".repeat(64)
+  const catalog = {
+    [kWin]: { ...built(kWin, "jq").entry, platform: "windows-amd64", runsOn: "windows-amd64" },
+    [kArm]: { ...built(kArm, "jq").entry, platform: "linux-arm64" }, // runsOn defaults to platform
+    [kAndroid]: { ...built(kAndroid, "jq").entry, platform: "android-arm64", runsOn: "linux-amd64" },
+    [kLegacy]: built(kLegacy, "jq").entry, // both default to linux-amd64
+  }
+  const db = storage()
+  const bucket = r2()
+  const ctx = (now = 100) => ({ storage: db, bucket, catalog, secret, token: TOKEN, now })
+  const postClaim = (body, now = 100, prefix = "") => handleRequest(
+    new Request(`https://anoma.ly${prefix}/internal/claim`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${TOKEN}`,
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
+    }),
+    ctx(now),
+  )
+
+  await enqueue({ storage: db, bucket, catalog, key: kWin, now: 10 })
+  await enqueue({ storage: db, bucket, catalog, key: kArm, now: 20 })
+  await enqueue({ storage: db, bucket, catalog, key: kAndroid, now: 30 })
+  await enqueue({ storage: db, bucket, catalog, key: kLegacy, now: 40 })
+
+  // Invalid platforms payload rejected.
+  assert.equal((await postClaim({ platforms: [] })).status, 400)
+  assert.equal((await postClaim({ platforms: ["bad;platform"] })).status, 400)
+  assert.equal((await postClaim("{not-json")).status, 400)
+
+  // Empty body defaults to linux-amd64: gets android-arm64 (runsOn linux-amd64), skips win & arm64.
+  const r1 = await postClaim(undefined, 100)
+  assert.equal(r1.status, 200)
+  const c1 = await r1.json()
+  assert.equal(c1.key, kAndroid)
+  assert.equal(c1.entry.platform, "android-arm64")
+  assert.equal(c1.entry.runsOn, "linux-amd64")
+
+  // Explicit linux-amd64 with /thorn/builder/ prefix gets legacy entry, then 204.
+  const res2 = await postClaim({ platforms: ["linux-amd64"] }, 110, "/thorn/builder")
+  assert.equal(res2.status, 200)
+  const c2 = await res2.json()
+  assert.equal(c2.key, kLegacy)
+  assert.equal(c2.entry.platform, "linux-amd64")
+  assert.equal(c2.entry.runsOn, "linux-amd64")
+
+  assert.equal((await postClaim({ platforms: ["linux-amd64"] }, 120)).status, 204)
+
+  // windows-amd64 builder claims windows-amd64 only.
+  const rw = await postClaim({ platforms: ["windows-amd64"] }, 130)
+  assert.equal(rw.status, 200)
+  const cw = await rw.json()
+  assert.equal(cw.key, kWin)
+  assert.equal(cw.entry.platform, "windows-amd64")
+  assert.equal(cw.entry.runsOn, "windows-amd64")
+  assert.equal((await postClaim({ platforms: ["windows-amd64"] }, 140)).status, 204)
+
+  // Even after windows lease expires, linux-amd64 never steals it (requeues it for windows).
+  await fail({ storage: db, bucket, catalog, key: kAndroid, leaseId: c1.leaseId, error: "x", now: 150 })
+  await fail({ storage: db, bucket, catalog, key: kLegacy, leaseId: c2.leaseId, error: "x", now: 150 })
+  assert.equal((await postClaim({ platforms: ["linux-amd64"] }, 130 + leaseTtl + 1)).status, 204)
+  assert.equal((await db.get(`job:${kWin}`)).state, "queued")
+
+  // linux-arm64 builder claims linux-arm64.
+  const ra = await postClaim({ platforms: ["linux-arm64"] }, 130 + leaseTtl + 2)
+  assert.equal(ra.status, 200)
+  assert.equal((await ra.json()).key, kArm)
+})
+
+test("POST /internal/queue-status returns counts grouped by runsOn and strips /thorn/builder/", async () => {
+  const k1 = "1".repeat(64)
+  const k2 = "2".repeat(64)
+  const k3 = "3".repeat(64)
+  const k4 = "4".repeat(64)
+  const catalog = {
+    [k1]: { ...built(k1).entry, platform: "android-arm64", runsOn: "linux-amd64" },
+    [k2]: built(k2).entry,
+    [k3]: { ...built(k3).entry, platform: "linux-arm64", runsOn: "linux-arm64" },
+    [k4]: { ...built(k4).entry, platform: "windows-amd64", runsOn: "windows-amd64" },
+  }
+  const db = storage()
+  const bucket = r2()
+  const ctx = { storage: db, bucket, catalog, secret, token: TOKEN, now: 100 }
+
+  await enqueue({ storage: db, bucket, catalog, key: k1, now: 10 })
+  await enqueue({ storage: db, bucket, catalog, key: k2, now: 20 })
+  await enqueue({ storage: db, bucket, catalog, key: k3, now: 30 })
+  await enqueue({ storage: db, bucket, catalog, key: k4, now: 40 })
+  await claim({ storage: db, bucket, catalog, platforms: ["linux-amd64"], now: 50 }) // k1 leased
+  await fail({ storage: db, bucket, catalog, key: k3, error: "boom", now: 60 }) // k3 failed
+  await db.put(`job:${k4}`, { key: k4, state: "published", at: 70, attempt: 1 }) // k4 published
+
+  const unauth = await handleRequest(new Request("https://anoma.ly/thorn/builder/internal/queue-status", { method: "POST" }), ctx)
+  assert.equal(unauth.status, 401)
+
+  const res = await handleRequest(new Request("https://anoma.ly/thorn/builder/internal/queue-status", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}` },
+  }), ctx)
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), {
+    platforms: {
+      "linux-amd64": { queued: 1, leased: 1, failed: 0, published: 0 },
+      "linux-arm64": { queued: 0, leased: 0, failed: 1, published: 0 },
+      "windows-amd64": { queued: 0, leased: 0, failed: 0, published: 1 },
+    },
+    totals: { queued: 1, leased: 1, failed: 1, published: 1 },
+  })
+})
+
+test("multipart submit publishes signed archive via staging, deletes staging, and strips /thorn/builder/", async () => {
+  assert.equal(maxArchiveSize, 1_073_741_824)
+  const payload = Buffer.alloc(200_000)
+  for (let i = 0; i < payload.length; i++) payload[i] = (i * 73 + 19) & 0xff
+  const b = built(key, "blood@1.0.0", payload)
+  const db = storage()
+  const bucket = r2()
+  const catalog = { [key]: b.entry }
+  const ctx = (now = 100) => ({ storage: db, bucket, catalog, secret, token: TOKEN, now })
+  const base = "https://anoma.ly/thorn/builder"
+
+  await enqueue({ storage: db, bucket, catalog, key, now: 10 })
+  const claimed = await claim({ storage: db, bucket, catalog, now: 20 })
+
+  const partBytes = 65_536
+  const partCount = Math.ceil(payload.length / partBytes)
+
+  // Reject > 1 GiB.
+  const tooBig = await handleRequest(new Request(`${base}/internal/submit/${key}/init`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      leaseId: claimed.leaseId, recordId: b.record.id, plan: b.plan, index: b.index, indexHash: b.indexHash,
+      archiveSize: maxArchiveSize + 1, partCount: 1,
+    }),
+  }), ctx(30))
+  assert.equal(tooBig.status, 400)
+
+  // Init.
+  const initRes = await handleRequest(new Request(`${base}/internal/submit/${key}/init`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      leaseId: claimed.leaseId, recordId: b.record.id, plan: b.plan, index: b.index, indexHash: b.indexHash,
+      archiveSize: payload.length, partCount,
+    }),
+  }), ctx(40))
+  assert.equal(initRes.status, 200)
+  const { state, uploadId } = await initRes.json()
+  assert.equal(state, "uploading")
+  assert.ok(uploadId)
+  // Staging upload must NOT carry signed customMetadata yet.
+  const [mpuRec] = [...bucket.multiparts.values()]
+  assert.ok(mpuRec.key.startsWith(`staging/${key}-`))
+  assert.equal(mpuRec.options?.customMetadata, undefined)
+  assert.equal(bucket.objects[`v1/${key}`], undefined)
+
+  // Upload parts.
+  for (let n = 1; n <= partCount; n++) {
+    const slice = payload.subarray((n - 1) * partBytes, Math.min(n * partBytes, payload.length))
+    const pRes = await handleRequest(new Request(`${base}/internal/submit/${key}/part/${n}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${TOKEN}`,
+        "X-Upload-Id": uploadId,
+        "X-Lease-Id": claimed.leaseId,
+        "X-Part-Size": String(slice.length),
+      },
+      body: slice,
+    }), ctx(50 + n))
+    assert.equal(pRes.status, 200)
+  }
+
+  // Complete.
+  const compRes = await handleRequest(new Request(`${base}/internal/submit/${key}/complete`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ uploadId, leaseId: claimed.leaseId }),
+  }), ctx(100))
+  assert.equal(compRes.status, 200)
+  assert.equal((await compRes.json()).state, "published")
+
+  // Verify signed object in R2 and zero leftover staging/DO state.
+  const obj = bucket.objects[`v1/${key}`]
+  assert.ok(obj)
+  assert.deepEqual(Buffer.from(obj.bytes), payload)
+  const meta = obj.customMetadata.meta
+  assert.ok(verify(null, Buffer.from(`anomaly.thorn.cache.v1\n${key}\n${b.record.blob}${b.record.digest}\n`), publicKey, Buffer.from(meta.slice(128), "hex")))
+  assert.deepEqual(Object.keys(bucket.objects).filter(k => k.startsWith("staging/")), [])
+  assert.equal(bucket.multiparts.size, 0)
+  assert.equal((await db.list({ prefix: "upload:" })).size, 0)
+
+  // Subsequent init returns exists without starting a multipart upload.
+  const again = await handleRequest(new Request(`${base}/internal/submit/${key}/init`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      leaseId: claimed.leaseId, recordId: b.record.id, plan: b.plan, index: b.index, indexHash: b.indexHash,
+      archiveSize: payload.length, partCount,
+    }),
+  }), ctx(110))
+  assert.equal(again.status, 200)
+  assert.equal((await again.json()).state, "exists")
+  assert.equal(bucket.multiparts.size, 0)
+})
+
+test("multipart submit rejects tampered bytes, wrong size, missing/bad part, wrong lease, and cleans up on abort", async () => {
+  const payload = Buffer.from("0123456789abcdef".repeat(100)) // 1600 bytes
+  const b = built(key, "gcc@1.0.0", payload)
+  const catalog = { [key]: b.entry }
+  const base = "https://anoma.ly/thorn/builder"
+
+  async function setup(partCount = 2) {
+    const db = storage()
+    const bucket = r2()
+    const ctx = { storage: db, bucket, catalog, secret, token: TOKEN, now: 100 }
+    await enqueue({ storage: db, bucket, catalog, key, now: 10 })
+    const claimed = await claim({ storage: db, bucket, catalog, now: 20 })
+    const init = async (leaseId = claimed.leaseId, archiveSize = payload.length) => handleRequest(
+      new Request(`${base}/internal/submit/${key}/init`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leaseId, recordId: b.record.id, plan: b.plan, index: b.index, indexHash: b.indexHash,
+          archiveSize, partCount,
+        }),
+      }),
+      ctx,
+    )
+    const part = (uploadId, n, bytes, { leaseId = claimed.leaseId, size = bytes.length } = {}) => handleRequest(
+      new Request(`${base}/internal/submit/${key}/part/${n}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${TOKEN}`,
+          "X-Upload-Id": uploadId,
+          "X-Lease-Id": leaseId,
+          "X-Part-Size": String(size),
+        },
+        body: bytes,
+      }),
+      ctx,
+    )
+    const complete = (uploadId, leaseId = claimed.leaseId) => handleRequest(
+      new Request(`${base}/internal/submit/${key}/complete`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ uploadId, leaseId }),
+      }),
+      ctx,
+    )
+    const abort = (uploadId, leaseId = claimed.leaseId) => handleRequest(
+      new Request(`${base}/internal/submit/${key}/abort`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ uploadId, leaseId }),
+      }),
+      ctx,
+    )
+    const assertClean = async () => {
+      assert.equal(bucket.objects[`v1/${key}`], undefined)
+      assert.deepEqual(Object.keys(bucket.objects).filter(k => k.startsWith("staging/")), [])
+      assert.equal(bucket.multiparts.size, 0)
+      assert.equal((await db.list({ prefix: "upload:" })).size, 0)
+    }
+    return { db, bucket, claimed, init, part, complete, abort, assertClean }
+  }
+
+  // 1. Tampered part bytes (same size, wrong digest) -> 422 and staging deleted.
+  {
+    const s = await setup(2)
+    const { uploadId } = await (await s.init()).json()
+    const bad = Buffer.from(payload.subarray(800))
+    bad[0] ^= 0xff
+    assert.equal((await s.part(uploadId, 1, payload.subarray(0, 800))).status, 200)
+    assert.equal((await s.part(uploadId, 2, bad)).status, 200)
+    const res = await s.complete(uploadId)
+    assert.equal(res.status, 422)
+    assert.match((await res.json()).error, /blob digest mismatch/)
+    await s.assertClean()
+  }
+
+  // 2. Wrong part size header -> 422; wrong total size -> 422 and aborted.
+  {
+    const s = await setup(2)
+    const { uploadId } = await (await s.init()).json()
+    const badPart = await s.part(uploadId, 1, payload.subarray(0, 800), { size: 801 })
+    assert.equal(badPart.status, 422)
+    assert.equal((await s.part(uploadId, 3, payload.subarray(0, 10))).status, 400)
+    assert.equal((await s.part(uploadId, 1, payload.subarray(0, 700))).status, 200)
+    assert.equal((await s.part(uploadId, 2, payload.subarray(800))).status, 200)
+    const res = await s.complete(uploadId)
+    assert.equal(res.status, 422)
+    assert.match((await res.json()).error, /archive size mismatch/)
+    assert.equal(s.bucket.aborted.length, 1)
+    await s.assertClean()
+  }
+
+  // 3. Missing part -> 422 and aborted.
+  {
+    const s = await setup(2)
+    const { uploadId } = await (await s.init()).json()
+    assert.equal((await s.part(uploadId, 1, payload.subarray(0, 800))).status, 200)
+    const res = await s.complete(uploadId)
+    assert.equal(res.status, 422)
+    assert.match((await res.json()).error, /missing part 2/)
+    assert.equal(s.bucket.aborted.length, 1)
+    await s.assertClean()
+  }
+
+  // 4. Wrong lease rejected on init, part, complete, abort; valid abort cleans up.
+  {
+    const s = await setup(2)
+    assert.equal((await s.init("wrong-lease")).status, 409)
+    const { uploadId } = await (await s.init()).json()
+    assert.equal((await s.part(uploadId, 1, payload.subarray(0, 800), { leaseId: "wrong-lease" })).status, 409)
+    assert.equal((await s.complete(uploadId, "wrong-lease")).status, 409)
+    assert.equal((await s.abort(uploadId, "wrong-lease")).status, 409)
+    assert.equal((await s.abort(uploadId)).status, 200)
+    assert.equal(s.bucket.aborted.length, 1)
+    await s.assertClean()
+  }
+})
+
+test("verifyAndStreamArchive uses crypto.DigestStream when available", async () => {
+  let used = 0
+  class FakeDigestStream extends WritableStream {
+    constructor(alg) {
+      assert.equal(alg, "SHA-256")
+      const h = createHash("sha256")
+      let resolveDigest
+      let rejectDigest
+      const digestPromise = new Promise((res, rej) => { resolveDigest = res; rejectDigest = rej })
+      super({
+        write(chunk) { h.update(chunk) },
+        close() {
+          const b = h.digest()
+          resolveDigest(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength))
+        },
+        abort(reason) { rejectDigest(reason) },
+      })
+      used += 1
+      this.digest = digestPromise
+    }
+  }
+  const prev = Object.getOwnPropertyDescriptor(crypto, "DigestStream")
+  Object.defineProperty(crypto, "DigestStream", { value: FakeDigestStream, configurable: true })
+  try {
+    const data = Buffer.from("digest-stream-payload")
+    const ok = verifyAndStreamArchive(new Response(data).body, digest(data), data.length)
+    const [, out] = await Promise.all([ok.transfer, new Response(ok.body).arrayBuffer()])
+    assert.deepEqual(Buffer.from(out), data)
+    assert.equal(used, 1)
+
+    const bad = verifyAndStreamArchive(new Response(data).body, "0".repeat(64), data.length)
+    await assert.rejects(
+      Promise.all([bad.transfer, new Response(bad.body).arrayBuffer()]),
+      /blob digest mismatch/,
+    )
+    assert.equal(used, 2)
+  } finally {
+    if (prev) Object.defineProperty(crypto, "DigestStream", prev)
+    else delete crypto.DigestStream
+  }
+})
+
 test("catalog and builder hash the same machine-readable plan", () => {
-  assert.match(readFileSync("cache/demand/catalog.mjs", "utf8"), /\["plan", spec, "--json"\]/)
-  assert.match(readFileSync("cache/builder/builder.mjs", "utf8"), /\["plan", entry\.spec, "--json"\]/)
+  const catalogSrc = readFileSync("cache/demand/catalog.mjs", "utf8")
+  const builderSrc = readFileSync("cache/builder/builder.mjs", "utf8")
+  assert.match(catalogSrc, /\["plan", spec, "--json"\]/)
+  assert.match(builderSrc, /\["plan", entry\.spec, "--json"\]/)
+  assert.match(catalogSrc, /planArgs\.push\("--platform", targetPlatform\)/)
+  assert.match(builderSrc, /planArgs\.push\("--platform", targetPlatform\)/)
 })

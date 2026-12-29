@@ -343,6 +343,7 @@ EXPECTED_PLAN="$(cat /mnt/job/plan 2>/dev/null || true)"
 CORES="$(cat /mnt/job/cores 2>/dev/null || true)"
 CACHE="$(cat /mnt/job/cache 2>/dev/null || true)"
 OFFLINE="$(cat /mnt/job/offline 2>/dev/null || true)"
+PLATFORM="$(cat /mnt/job/platform 2>/dev/null || true)"
 
 case "$SPEC" in
   ""|*[!a-z0-9@.-]*) fail_vm "invalid job spec" ;;
@@ -360,6 +361,13 @@ case "$CACHE" in
   0|1) ;;
   *) fail_vm "invalid cache flag" ;;
 esac
+if [ -n "$PLATFORM" ]; then
+  case "$PLATFORM" in
+    *[!a-z0-9-]*|-*|*-|*--*) fail_vm "invalid platform" ;;
+    *-*) ;;
+    *) fail_vm "invalid platform" ;;
+  esac
+fi
 
 # 7. Bring up loopback and (unless offline) static QEMU slirp networking.
 if command -v ip >/dev/null 2>&1; then
@@ -470,11 +478,20 @@ run_thorn() {
 }
 
 # 9. Run thorn plan, verify plan digest, then run thorn pack.
-if run_thorn plan "$SPEC" --json > "$OUT_DIR/plan.json" 2>> "$RAW_LOG"; then
-  :
+if [ -n "$PLATFORM" ]; then
+  if run_thorn plan "$SPEC" --json --platform "$PLATFORM" > "$OUT_DIR/plan.json" 2>> "$RAW_LOG"; then
+    :
+  else
+    rc=$?
+    fail_vm "plan exited $rc"
+  fi
 else
-  rc=$?
-  fail_vm "plan exited $rc"
+  if run_thorn plan "$SPEC" --json > "$OUT_DIR/plan.json" 2>> "$RAW_LOG"; then
+    :
+  else
+    rc=$?
+    fail_vm "plan exited $rc"
+  fi
 fi
 
 ACTUAL_PLAN="$(sha256sum "$OUT_DIR/plan.json" | awk '{print $1}')"
@@ -482,11 +499,20 @@ if [ "$ACTUAL_PLAN" != "$EXPECTED_PLAN" ]; then
   fail_vm "plan mismatch"
 fi
 
-if run_thorn pack "$OUT_DIR/pack" "$SPEC" > "$OUT_DIR/index" 2>> "$RAW_LOG"; then
-  :
+if [ -n "$PLATFORM" ]; then
+  if run_thorn pack "$OUT_DIR/pack" "$SPEC" --platform "$PLATFORM" > "$OUT_DIR/index" 2>> "$RAW_LOG"; then
+    :
+  else
+    rc=$?
+    fail_vm "pack exited $rc"
+  fi
 else
-  rc=$?
-  fail_vm "pack exited $rc"
+  if run_thorn pack "$OUT_DIR/pack" "$SPEC" > "$OUT_DIR/index" 2>> "$RAW_LOG"; then
+    :
+  else
+    rc=$?
+    fail_vm "pack exited $rc"
+  fi
 fi
 
 flush_output "ok"
