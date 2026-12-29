@@ -46,9 +46,10 @@ priv fn toolchain(a: Action) -> str needs { Machine } fails { Problem } {
 // those and lib64 into $deps/lib so the same -L$deps/lib works on both platforms.
 priv fn deps_alias(rel: str) -> str {
     if !std.os.linux() { return "" }
-    let multi = "lib/x86_64-linux-gnu"
-    if rel == multi { return "lib" }
-    if rel.starts_with("${multi}/") { return "lib/${rel[multi.len + 1..rel.len]}" }
+    for multi in ["lib/x86_64-linux-gnu", "lib/aarch64-linux-gnu"] {
+        if rel == multi { return "lib" }
+        if rel.starts_with("${multi}/") { return "lib/${rel[multi.len + 1..rel.len]}" }
+    }
     if rel == "lib64" { return "lib" }
     if rel.starts_with("lib64/") { return "lib/${rel[6..rel.len]}" }
     ""

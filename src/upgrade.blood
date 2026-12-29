@@ -108,7 +108,9 @@ priv fn upgrade_direct(exe: str, root: str, tmp: str, allow_downgrade: bool) -> 
         if v == r.version { fail problem("Thorn ${r.version} is revoked") }
         if v == current { revoked = true }
     }
-    let platform = if std.os.linux() { "linux-x64" } else if std.os.target_os() == 2u8 { "windows-x64" } else { "macos-arm64" }
+    let platform = if std.os.linux() {
+        if std.os.host_arch() is .Some { value: .Aarch64 } { "linux-arm64" } else { "linux-x64" }
+    } else if std.os.target_os() == 2u8 { "windows-x64" } else { "macos-arm64" }
     let target = upgrade_target(r, platform)?
     let record = UpgradeSeen { channel: channel.clone(), sequence: if m.sequence > floor { m.sequence } else { floor }, version: r.version.clone() }
     if file_hash(exe)? == target.sha256 {

@@ -1162,7 +1162,7 @@ static int rp_dir_rank(const char *root, const char *dir) {
     const char *rel = dir + n;
     if (*rel == '/')
         rel++;
-    if (!strcmp(rel, "lib/x86_64-linux-gnu"))
+    if (!strcmp(rel, "lib/x86_64-linux-gnu") || !strcmp(rel, "lib/aarch64-linux-gnu"))
         return 0;
     if (!strcmp(rel, "lib"))
         return 1;

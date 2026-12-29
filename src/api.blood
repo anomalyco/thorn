@@ -107,8 +107,9 @@ pub fn host_platform() -> str needs { std.sys.Env } fails { Problem } {
     if std.os.target_os() == 2u8 { return "windows-amd64" }
     let arch = std.os.host_arch()
     if std.os.linux() && arch is .Some { value: .X86_64 } { return "linux-amd64" }
+    if std.os.linux() && arch is .Some { value: .Aarch64 } { return "linux-arm64" }
     if std.os.macos() && arch is .Some { value: .Aarch64 } { return "darwin-arm64" }
-    fail problem("unsupported host: Thorn runs on linux-amd64, darwin-arm64 and windows-amd64")
+    fail problem("unsupported host: Thorn runs on linux-amd64, linux-arm64, darwin-arm64 and windows-amd64")
 }
 
 priv fn github_name(s: str, repository: bool) -> bool {

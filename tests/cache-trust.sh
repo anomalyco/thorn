@@ -3,7 +3,7 @@
 # to an isolated build that pins disposable keys. Each must fall back to a local build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ $(uname -sm) == "Linux x86_64" ]] || { echo 'skip: cache trust fixture requires Linux x64'; exit 77; }
+[[ $(uname -sm) == "Linux x86_64" || $(uname -sm) == "Linux aarch64" ]] || { echo 'skip: cache trust fixture requires Linux x64 or arm64'; exit 77; }
 mkdir -p .cache/cache-trust
 work=$(mktemp -d "$PWD/.cache/cache-trust/test.XXXXXXXX")
 trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT

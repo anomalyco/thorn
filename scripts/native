@@ -5,7 +5,14 @@ cd "$(dirname "$0")/.."
 mkdir -p .cache
 host=$(uname -s)
 sha=(sha256sum)
-[[ $host == Darwin ]] && sha=(shasum -a 256)
+deb_arch=
+multiarch=
+case $(uname -sm) in
+  'Linux x86_64') deb_arch=amd64; multiarch=x86_64-linux-gnu ;;
+  'Linux aarch64') deb_arch=arm64; multiarch=aarch64-linux-gnu ;;
+  'Darwin arm64') sha=(shasum -a 256) ;;
+  *) echo "unsupported build host: $(uname -sm)" >&2; exit 1 ;;
+esac
 # Every input of these libraries is in this script and the lock. Any change rebuilds them from scratch.
 stamp=$(cat scripts/native scripts/native.lock | "${sha[@]}" | cut -d' ' -f1)
 cd .cache
@@ -14,7 +21,7 @@ rm -rf native libarchive-3.8.2 curl-8.17.0 libgit2-1.9.2
 tar=bsdtar
 generator=Ninja
 prefix=$PWD/native/usr
-lib=$prefix/lib/x86_64-linux-gnu
+lib=$prefix/lib/$multiarch
 openssl=$prefix
 crypto=$lib
 options=(-DZLIB_LIBRARY="$lib/libz.a")
@@ -44,7 +51,11 @@ fetch() {
 }
 while read -r name hash url; do
   [[ $name == brew ]] && continue
-  if [[ $host == Darwin && $name != ca-certificates ]]; then continue; fi
+  if [[ $host == Darwin ]]; then
+    [[ $name == ca-certificates ]] || continue
+  elif [[ $url != *_"$deb_arch".deb && $url != *_all.deb ]]; then
+    continue
+  fi
   fetch "$hash" "$name.deb" "https://deb.debian.org/debian/$url"
   mkdir -p native
   "$tar" -xOf "$name.deb" 'data.tar.*' | "$tar" -xf - -C native
@@ -52,7 +63,7 @@ done < ../scripts/native.lock
 fetch db0dee91561cbd957689036a3a71281efefd131d35d1d98ebbc32720e4da58e2 libarchive-3.8.2.tar.xz https://www.libarchive.org/downloads/libarchive-3.8.2.tar.xz
 fetch 955f6e729ad6b3566260e8fef68620e76ba3c31acf0a18524416a185acf77992 curl-8.17.0.tar.xz https://curl.se/download/curl-8.17.0.tar.xz
 fetch 6f097c82fc06ece4f40539fb17e9d41baf1a5a2fc26b1b8562d21b89bc355fe6 v1.9.2 https://codeload.github.com/libgit2/libgit2/tar.gz/refs/tags/v1.9.2
-export CFLAGS="-Os -fdata-sections -ffunction-sections -I$prefix/include -I$prefix/include/x86_64-linux-gnu"
+export CFLAGS="-Os -fdata-sections -ffunction-sections -I$prefix/include${multiarch:+ -I$prefix/include/$multiarch}"
 compile() {
   local src=$1 archive=$2 target=$3
   shift 3
@@ -62,7 +73,7 @@ compile() {
     -DOPENSSL_ROOT_DIR="$openssl" -DOPENSSL_USE_STATIC_LIBS=ON -DOPENSSL_SSL_LIBRARY="$crypto/libssl.a" \
     -DOPENSSL_CRYPTO_LIBRARY="$crypto/libcrypto.a" "${options[@]}" "$@" > "$target.log" 2>&1 ||
     { tail -35 "$target.log"; exit 1; }
-  cmake --build "$src/out" -j8 >> "$target.log" 2>&1 || { tail -20 "$target.log"; exit 1; }
+  cmake --build "$src/out" -j"${THORN_CORES:-8}" >> "$target.log" 2>&1 || { tail -20 "$target.log"; exit 1; }
   cp "$(find "$src/out" -name "lib$target.a" | head -1)" "$lib/"
 }
 compile libarchive-3.8.2 libarchive-3.8.2.tar.xz archive -DENABLE_{MBEDTLS,NETTLE,OPENSSL,LIBB2,LZ4,LIBXML2,EXPAT,PCREPOSIX,PCRE2POSIX,TAR,CPIO,CAT,TEST,ACL,XATTR}=OFF

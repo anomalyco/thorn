@@ -2,7 +2,11 @@
 # Run after ./build.sh. Compile an isolated copy with a loopback origin and disposable trust roots.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ $(uname -sm) == "Linux x86_64" ]] || { echo 'skip: upgrade fixture requires Linux x64'; exit 77; }
+case $(uname -sm) in
+  'Linux x86_64') export THORN_TEST_TARGET=linux-x64 ;;
+  'Linux aarch64') export THORN_TEST_TARGET=linux-arm64 ;;
+  *) echo 'skip: upgrade fixture requires Linux x64 or arm64'; exit 77 ;;
+esac
 mkdir -p .cache/upgrade-check
 work=$(mktemp -d "$PWD/.cache/upgrade-check/test.XXXXXXXX")
 trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
@@ -30,7 +34,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -addext subjectAltName=IP:127.0.0.1 -keyout server.key -out server.crt 2>/dev/null
 openssl genpkey -algorithm ed25519 -out signer.key
 python3 - <<'PY'
-import hashlib, http.server, json, re, shutil, ssl, subprocess, threading
+import hashlib, http.server, json, os, re, shutil, ssl, subprocess, threading
 from pathlib import Path
 
 requests = []
@@ -97,9 +101,10 @@ def target(data):
     files[url] = data
     return dict(url=url, sha256=sha, size=len(data))
 
+plat = os.environ["THORN_TEST_TARGET"]
 manifest = "/release/thorn/cli/stable.json"
 def publish(binary, sequence=5, **extra):
-    r = dict(version="9.0.0", rollout_percent=100, distributions=[dict(kind="direct")], targets={"linux-x64": binary})
+    r = dict(version="9.0.0", rollout_percent=100, distributions=[dict(kind="direct")], targets={plat: binary})
     r.update(extra)
     files[manifest] = json.dumps(dict(schema=1, app="thorn", artifact="cli", channel="stable",
         sequence=sequence, published_at="2026-10-01T00:00:00Z", release=r)).encode()
@@ -124,31 +129,31 @@ assert int((root/".rollout").read_text()) < 100
 publish(binary, rollout_percent=25)
 run("not yet available", "upgrade", ok=True)
 publish(dict(binary, url="https://invalid.example/other"))
-run("invalid linux-x64 release target", "upgrade")
+run(f"invalid {plat} release target", "upgrade")
 assert all(path == manifest for path, _ in requests)
 publish(binary)
-run("missing linux-x64-sig-v2", "upgrade")
+run(f"missing {plat}-sig-v2", "upgrade")
 files[manifest] = files[manifest].replace(b'"stable"', b'"dev"')
 run("unexpected", "upgrade")
 def v2(version, channel="stable"):
     return target(sign(f"anomaly.thorn.{channel}.linux-artifact.v2\n{version}\n{binary['sha256']}\n"))
-publish(binary, targets={"linux-x64":binary, "linux-x64-sig-v2":target(bytes(64))})
+publish(binary, targets={plat:binary, f"{plat}-sig-v2":target(bytes(64))})
 run("invalid Thorn release signature", "upgrade")
-publish(binary, targets={"linux-x64":binary, "linux-x64-sig-v2":v2("9.0.0", "dev")})
+publish(binary, targets={plat:binary, f"{plat}-sig-v2":v2("9.0.0", "dev")})
 run("invalid Thorn release signature", "upgrade")
-publish(binary, targets={"linux-x64":binary, "linux-x64-sig-v2":v2("9.0.1")})
+publish(binary, targets={plat:binary, f"{plat}-sig-v2":v2("9.0.1")})
 run("invalid Thorn release signature", "upgrade")
 assert binary["url"] not in [path for path, _ in requests]
-v1 = {"linux-x64":binary, "linux-x64-sig":target(sign("anomaly.thorn.linux-artifact.v1\n" + binary["sha256"] + "\n"))}
+v1 = {plat:binary, f"{plat}-sig":target(sign("anomaly.thorn.linux-artifact.v1\n" + binary["sha256"] + "\n"))}
 publish(binary, targets=v1)
-run("missing linux-x64-sig-v2", "upgrade")
+run(f"missing {plat}-sig-v2", "upgrade")
 publish(binary, targets=v1, version="0.0.1")
 run("older than the installed", "upgrade")
 run("version check", "upgrade", "--allow-downgrade")
-targets = {"linux-x64":binary, "linux-x64-sig-v2":v2("9.0.0")}
+targets = {plat:binary, f"{plat}-sig-v2":v2("9.0.0")}
 publish(binary, targets=targets, revoked_versions=["9.0.0"])
 run("revoked", "upgrade")
-publish(binary, targets={"linux-x64":binary, "linux-x64-sig-v2":v2("9.0.1")}, version="9.0.1")
+publish(binary, targets={plat:binary, f"{plat}-sig-v2":v2("9.0.1")}, version="9.0.1")
 run("version check", "upgrade")
 publish(binary, targets=targets, required=True, rollout_percent=0, sequence=7)
 files[binary["url"]] = payload[:-1]

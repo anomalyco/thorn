@@ -9,7 +9,12 @@ trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 source tests/lib.sh
 export HOME=$tmp THORN_HOME=$tmp/home THORN_OFFLINE=1 THORN_CACHE=0
 host=$(uname -sm)
-if [[ $host == 'Linux x86_64' ]]; then
+if [[ $host == 'Linux x86_64' || $host == 'Linux aarch64' ]]; then
+  if [[ $host == 'Linux aarch64' ]]; then
+    multiarch=aarch64-linux-gnu; host_platform=linux-arm64
+  else
+    multiarch=x86_64-linux-gnu; host_platform=linux-amd64
+  fi
   mkdir -p "$tmp/project"/{stub-src,libfoo-src,app-src,hostbad,hostgood-src}
   mkdir -p "$tmp/make"
   # A forged stub with no symbols, linked with unresolved symbols ignored.
@@ -42,11 +47,11 @@ int main(void) { return foo() == 42 ? 0 : 1; }
 C
   cc -o "$tmp/project/app-src/app" "$tmp/make/main.c" -L"$tmp/make" -lfoo
   mv "$tmp/make/libfoo.so" "$tmp/project/libfoo-src/libfoo.so"
-  cat > "$tmp/project/libfoo.js" <<'JS'
+  cat > "$tmp/project/libfoo.js" <<JS
 export default thorn.build({
   name: "libfoo",
   source: "./libfoo-src",
-  script: 'mkdir -p "$out/lib/x86_64-linux-gnu"; mv libfoo.so "$out/lib/x86_64-linux-gnu/libfoo.so"',
+  script: 'mkdir -p "\$out/lib/$multiarch"; mv libfoo.so "\$out/lib/$multiarch/libfoo.so"',
 })
 JS
   cat > "$tmp/project/app.js" <<'JS'
@@ -133,29 +138,43 @@ JS
   mkdir -p "$tmp/project/selflib-src"
   cp "$tmp/project/libfoo-src/libfoo.so" "$tmp/project/selflib-src/libfoo.so"
   cc -o "$tmp/project/selflib-src/app" "$tmp/make/main.c" \
-    -L"$tmp/project/selflib-src" -lfoo -Wl,-rpath,/usr/lib/x86_64-linux-gnu
-  cat > "$tmp/project/fake-libc.js" <<'JS'
+    -L"$tmp/project/selflib-src" -lfoo -Wl,-rpath,"/usr/lib/$multiarch"
+  cat > "$tmp/project/fake-libc.js" <<JS
 export default thorn.build({
   name: "fake-libc",
-  script: 'mkdir -p "$out/lib/x86_64-linux-gnu"; : > "$out/lib/x86_64-linux-gnu/libc.so.6"',
+  script: 'mkdir -p "\$out/lib/$multiarch"; : > "\$out/lib/$multiarch/libc.so.6"',
 })
 JS
-  cat > "$tmp/project/selflib.js" <<'JS'
+  cat > "$tmp/project/selflib.js" <<JS
 const libc = thorn.import("./fake-libc.js")
 export default thorn.build({
   name: "selflib-app",
   source: "./selflib-src",
   requires: [libc],
-  script: 'mkdir -p "$out/bin" "$out/lib/x86_64-linux-gnu"; mv app "$out/bin/app"; mv libfoo.so "$out/lib/x86_64-linux-gnu/libfoo.so"',
+  script: 'mkdir -p "\$out/bin" "\$out/lib/$multiarch"; mv app "\$out/bin/app"; mv libfoo.so "\$out/lib/$multiarch/libfoo.so"',
 })
 JS
   out=$("$cli" build "$tmp/project/selflib.js")
   dyn=$(readelf -d "$out/bin/app")
-  ! grep -Fq /usr/lib/x86_64-linux-gnu <<<"$dyn"
+  ! grep -Fq "/usr/lib/$multiarch" <<<"$dyn"
   ! grep -Fq fake-libc <<<"$dyn"
-  grep -Fq '$ORIGIN/../lib/x86_64-linux-gnu' <<<"$dyn"
-  cmp "$tmp/project/selflib-src/libfoo.so" "$out/lib/x86_64-linux-gnu/libfoo.so"
+  grep -Fq "\$ORIGIN/../lib/$multiarch" <<<"$dyn"
+  cmp "$tmp/project/selflib-src/libfoo.so" "$out/lib/$multiarch/libfoo.so"
   "$out/bin/app"
+
+  # Cross-compiled outputs skip host ELF RPATH wiring and library auditing,
+  # even when the target shares the host's ELF machine (e.g. android-arm64 on
+  # linux-arm64).
+  cat > "$tmp/project/cross-stub.js" <<JS
+export default thorn.build({
+  name: "cross-stub",
+  runsOn: "$host_platform",
+  source: "./stub-src",
+  script: 'mkdir -p "\$out/bin"; mv app "\$out/bin/app"',
+})
+JS
+  cross_out=$("$cli" build "$tmp/project/cross-stub.js" --platform android-arm64)
+  cmp "$tmp/project/stub-src/app" "$cross_out/bin/app"
   echo 'Linux library audit passed'
 elif [[ $host == 'Darwin arm64' ]]; then
   mkdir -p "$tmp/project"/{fake-src,escape-src,good-src,sys-src,rel-src}
@@ -253,6 +272,6 @@ JS
   [[ -x "$out/bin/app" ]]
   echo 'macOS library audit passed'
 else
-  echo 'skip: library audit fixture requires Linux x86_64 or Darwin arm64'
+  echo 'skip: library audit fixture requires Linux x86_64/aarch64 or Darwin arm64'
   exit 77
 fi

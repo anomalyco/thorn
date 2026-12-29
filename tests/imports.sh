@@ -41,11 +41,11 @@ function helper() {
   return thorn.import("seed")
 }
 let deps = []
-if (thorn.platform === "linux-amd64") {
+if (thorn.platform.startsWith("linux-")) {
   deps.push(thorn.import("./leaf.js"))
 }
 const holder = { pkg: helper() }
-const picked = thorn.platform === "linux-amd64" ? holder.pkg : thorn.import("seed")
+const picked = thorn.platform.startsWith("linux-") ? holder.pkg : thorn.import("seed")
 deps.push(picked)
 export default thorn.build({
   name: "forms",
@@ -63,11 +63,11 @@ export default thorn.build({
 })
 JS
 cat > "$project/conditional.js" <<'JS'
-const mac = thorn.platform === "darwin-arm64"
+const linuxAmd64 = thorn.platform === "linux-amd64"
 export default thorn.build({
   name: "conditional",
   version: "1.0.0",
-  tools: mac ? [] : [thorn.import("linux-only")],
+  tools: linuxAmd64 ? [thorn.import("linux-only")] : [],
   script: "true",
 })
 JS

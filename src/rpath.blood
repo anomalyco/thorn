@@ -3,9 +3,11 @@ namespace thorn;
 // The host loader and C runtime stay on the host: pointing DT_RPATH at the
 // libc sysroot package would mix its glibc with the host's dynamic loader.
 priv fn c_runtime(ref: str) -> bool needs { std.sys.Fs } fails { Problem } {
-    exists("$ref/lib/x86_64-linux-gnu/libc.so.6")? || exists("$ref/lib/libc.so.6")? ||
+    exists("$ref/lib/x86_64-linux-gnu/libc.so.6")? || exists("$ref/lib/aarch64-linux-gnu/libc.so.6")? ||
+    exists("$ref/lib/libc.so.6")? ||
     exists("$ref/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2")? || exists("$ref/lib/ld-linux-x86-64.so.2")? ||
-    exists("$ref/lib64/ld-linux-x86-64.so.2")?
+    exists("$ref/lib64/ld-linux-x86-64.so.2")? ||
+    exists("$ref/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1")? || exists("$ref/lib/ld-linux-aarch64.so.1")?
 }
 
 priv fn collect_library_dirs(a: Action, refs: Vec<str>, canonical: bool) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
@@ -16,7 +18,7 @@ priv fn collect_library_dirs(a: Action, refs: Vec<str>, canonical: bool) -> Vec<
         let ref = refs[index - 1].clone()
         if c_runtime(ref)? { continue }
         let base = if canonical { builder_path(ref) } else { ref.clone() }
-        for sub in ["lib/x86_64-linux-gnu", "lib", "lib64"] {
+        for sub in ["lib/x86_64-linux-gnu", "lib/aarch64-linux-gnu", "lib", "lib64"] {
             if !dir("$ref/$sub")? { continue }
             let path = "$base/$sub"
             if !dirs.contains(path) { dirs.push(path) }

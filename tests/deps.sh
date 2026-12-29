@@ -11,7 +11,7 @@ export THORN_HOME=$tmp/home THORN_OFFLINE=1
 mkdir -p "$tmp/project"
 cat > "$tmp/project/package.js" <<'JS'
 const mac = thorn.platform === "darwin-arm64"
-const libdir = mac ? "lib" : "lib/x86_64-linux-gnu"
+const libdir = mac ? "lib" : (thorn.platform === "linux-arm64" ? "lib/aarch64-linux-gnu" : "lib/x86_64-linux-gnu")
 const base = thorn.build({
   name: "base",
   version: "1.0.0",
@@ -28,7 +28,7 @@ const foo = thorn.build({
   script: `
     mkdir -p "$out/include" "$out/${libdir}/pkgconfig" "$out/share/foo" "$out/bin" "$out/lib64"
     printf 'loader\\n' > "$out/${libdir}/loader"
-    ln -s /lib/x86_64-linux-gnu/loader "$out/lib64/loader"
+    ln -s /${libdir}/loader "$out/lib64/loader"
     printf '#define FOO 42\\n' > "$out/include/foo.h"
     printf 'libfoo\\n' > "$out/${libdir}/libfoo.a"
     printf 'Name: foo\\nVersion: 1.0.0\\n' > "$out/${libdir}/pkgconfig/foo.pc"

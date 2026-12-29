@@ -7,6 +7,14 @@ libssl-dev 43ef5c109056b1507a0972631ee8292e727029aeda1516b4672cb041730ae3af pool
 liblzma-dev 0f30921b4b7ce6baa8565f2b83145158267fb77c654aa431a6fea1e239019e1f pool/main/x/xz-utils/liblzma-dev_5.4.1-1+deb12u1_amd64.deb
 zlib1g-dev f9ce531f60cbd5df37996af9370e0171be96902a17ec2bdbd8d62038c354094f pool/main/z/zlib/zlib1g-dev_1.2.13.dfsg-1_amd64.deb
 base-files 3eb1ea6d85488f488cc2a163b98ad640ef88cee4c79287cf14e361aaf6206f47 pool/main/b/base-files/base-files_12.4+deb12u15_amd64.deb
+bash-static b592f626c16f70b65dc44a8018a49bd115c97249102f6a41260b10d9aa6428eb pool/main/b/bash/bash-static_5.2.15-2+b13_arm64.deb
+busybox-static 732c9135564fc71337e0e05fb4da4d11e6c28c1834bce3e405e575afef2a52f5 pool/main/b/busybox/busybox-static_1.35.0-4+deb12u1+b1_arm64.deb
+libbz2-dev c9827ab40420f1259b1a10983978ec8de87c11fc1a6b3c192adea1c4c490754f pool/main/b/bzip2/libbz2-dev_1.0.8-5+b1_arm64.deb
+libzstd-dev 3e734e9e8ff0fca4c213bf6e3367541e63e6ea847d30e0a3dfe229c7c101acb1 pool/main/libz/libzstd/libzstd-dev_1.5.4+dfsg2-5_arm64.deb
+libssl-dev c6941a83bebd83d2a1cd2db56418062d8f48b3200786aacafa194b75a93a3702 pool/main/o/openssl/libssl-dev_3.0.20-1~deb12u2_arm64.deb
+liblzma-dev ecc84637fe1563bd48f1ca14ac48e0a22e8d4a151837be1df40254f40214f0b6 pool/main/x/xz-utils/liblzma-dev_5.4.1-1+deb12u1_arm64.deb
+zlib1g-dev afb60f0bae432f2f0edfe2d674e99c1a13a147c9aa2b52f2f23e3df19ece76f5 pool/main/z/zlib/zlib1g-dev_1.2.13.dfsg-1_arm64.deb
+base-files b1272fbdc197f7d5bd22c05b741a03840f8bec66ca68c8d797f567ff2c99d42d pool/main/b/base-files/base-files_12.4+deb12u15_arm64.deb
 brew openssl@3 3.6.0
 brew xz 5.8.4
 brew zstd 1.5.7

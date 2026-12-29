@@ -30,7 +30,7 @@ cat > "$THORN_REGISTRY/dep/default.js" <<'JS'
 export default thorn.build({ name: "dep", script: "true" })
 JS
 cat > "$THORN_REGISTRY/linuxonly/default.js" <<'JS'
-if (thorn.platform !== "linux-amd64") throw new Error("linux only")
+if (!thorn.platform.startsWith("linux-")) throw new Error("linux only")
 export default thorn.build({ name: "linuxonly", script: "true" })
 JS
 cat > "$THORN_REGISTRY/sneaky/default.js" <<JS

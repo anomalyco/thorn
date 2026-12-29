@@ -7,7 +7,7 @@ imported=${THORN_MACOS_IR:-}
 if [[ -z $imported ]]; then source scripts/blood; fi
 host=$(uname -sm)
 case $host in
-  'Linux x86_64') sha=(sha256sum) ;;
+  'Linux x86_64'|'Linux aarch64') sha=(sha256sum) ;;
   'Darwin arm64') sha=(shasum -a 256); export THORN_DARWIN=1 THORN_OPT="$(brew --prefix)/opt" ;;
   *) echo "unsupported build host: $host" >&2; exit 1 ;;
 esac
@@ -100,11 +100,18 @@ fi
 export THORN_BUILD=$PWD
 THORN_CC=$(command -v clang) || { echo 'clang required' >&2; exit 1; }
 export THORN_CC
-export THORN_LIB=$PWD/.cache/native/usr/lib/x86_64-linux-gnu
-cflags=(-std=gnu11 -Os -ffunction-sections -fdata-sections -I.cache/native/usr/include -I.cache/native/usr/include/x86_64-linux-gnu -I.cache/libarchive-3.8.2/libarchive -I.cache/curl-8.17.0/include -I.cache/libgit2-1.9.2/include)
+case $host in
+  'Linux x86_64') multiarch=x86_64-linux-gnu ;;
+  'Linux aarch64') multiarch=aarch64-linux-gnu ;;
+  *) multiarch= ;;
+esac
+cflags=(-std=gnu11 -Os -ffunction-sections -fdata-sections -I.cache/native/usr/include -I.cache/libarchive-3.8.2/libarchive -I.cache/curl-8.17.0/include -I.cache/libgit2-1.9.2/include)
 if [[ $host == 'Darwin arm64' ]]; then
   export THORN_LIB=$PWD/.cache/native/usr/lib
   cflags+=(-I"$THORN_OPT/openssl@3/include")
+else
+  export THORN_LIB=$PWD/.cache/native/usr/lib/$multiarch
+  cflags+=(-I".cache/native/usr/include/$multiarch")
 fi
 host_obj=.cache/host.o
 if [[ ${1:-} == --library ]]; then host_obj=.cache/library.o; else cflags+=(-DTHORN_CLI);fi
@@ -128,7 +135,7 @@ if [[ ${1:-} == --library ]]; then
   echo "$blood_expected" > "$sdk/BLOOD_VERSION"
   echo "$blood" > "$sdk/BLOOD"
   cp "$THORN_LIB"/lib{git2,curl,archive}.a "$sdk/lib/"
-  if [[ $host == 'Linux x86_64' ]]; then
+  if [[ $host == 'Linux x86_64' || $host == 'Linux aarch64' ]]; then
     cp "$THORN_LIB"/lib{ssl,crypto,z,lzma,zstd,bz2}.a "$sdk/lib/"
     for cc in clang clang-{16..26};do ln -s "../../link" "$sdk/.cache/link/$cc";done
   fi

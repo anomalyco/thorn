@@ -24,5 +24,5 @@ shim_start:
 shim_end:
 #endif
 #if !defined(__APPLE__) && !defined(_WIN32)
-.section .note.GNU-stack,"",@progbits
+.section .note.GNU-stack,"",%progbits
 #endif

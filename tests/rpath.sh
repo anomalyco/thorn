@@ -3,7 +3,11 @@
 # libraries in $out and declared requires inputs in the store.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ $(uname -sm) == "Linux x86_64" ]] || { echo 'skip: store rpath fixture requires Linux x64'; exit 77; }
+case $(uname -sm) in
+  'Linux x86_64') multiarch=x86_64-linux-gnu ;;
+  'Linux aarch64') multiarch=aarch64-linux-gnu ;;
+  *) echo 'skip: store rpath fixture requires Linux x64 or arm64'; exit 77 ;;
+esac
 cli=${THORN_BIN:-"$PWD/bin/thorn"}
 mkdir -p .cache
 tmp=$(mktemp -d "$PWD/.cache/rpath.XXXXXXXX")
@@ -21,14 +25,14 @@ int main(void) { printf("foo=%d\n", foo()); return foo() == 42 ? 0 : 1; }
 C
 cc -shared -fPIC -Wl,-soname,libfoo.so -o project/libfoo/libfoo.so project/foo.c
 cc -o project/app/app project/main.c -Lproject/libfoo -lfoo
-cat > project/libfoo.js <<'JS'
+cat > project/libfoo.js <<JS
 export default thorn.build({
   name: "libfoo",
   source: "./libfoo",
-  script: `
-    mkdir -p "$out/lib/x86_64-linux-gnu"
-    mv libfoo.so "$out/lib/x86_64-linux-gnu/libfoo.so"
-  `,
+  script: \`
+    mkdir -p "\$out/lib/$multiarch"
+    mv libfoo.so "\$out/lib/$multiarch/libfoo.so"
+  \`,
 })
 JS
 cat > project/app.js <<'JS'
@@ -48,7 +52,7 @@ out=$("$cli" build "$tmp/project/app.js")
 [[ $("$out/bin/app") == foo=42 ]]
 dynamic=$(readelf -d "$out/bin/app")
 grep -Fq '(RPATH)' <<<"$dynamic"
-grep -Fq -- '-libfoo/files/out/lib/x86_64-linux-gnu' <<<"$dynamic"
+grep -Fq -- "-libfoo/files/out/lib/$multiarch" <<<"$dynamic"
 ! grep -Fq '$ORIGIN' <<<"$dynamic"
 ! grep -Fq '(RUNPATH)' <<<"$dynamic"
 ! grep -Fq 'lib/runtime' <<<"$dynamic"
@@ -62,7 +66,7 @@ out2=$("$cli" build "$tmp/project/app.js" 2>"$tmp/log")
 [[ $("$out2/bin/app") == foo=42 ]]
 grep -Fq 'reuse app' "$tmp/log"
 dynamic2=$(readelf -d "$out2/bin/app")
-grep -Fq -- '-libfoo/files/out/lib/x86_64-linux-gnu' <<<"$dynamic2"
+grep -Fq -- "-libfoo/files/out/lib/$multiarch" <<<"$dynamic2"
 ! grep -Fq "$tmp/a" <<<"$dynamic2"
 
 # 1-3. Self-contained package (no external requires): multiarch sibling,
@@ -93,29 +97,29 @@ cc -shared -fPIC -Wl,-soname,libpq.so.5 -o project/self-src/libpq.so.5 make/pq.c
 cc -o project/self-src/isolationtester make/iso.c -Lproject/self-src -l:libpq.so.5
 # Remove the symlink from source and recreate it inside the build script.
 rm project/self-src/libself.so.1
-cat > project/self.js <<'JS'
+cat > project/self.js <<JS
 export default thorn.build({
   name: "self",
   source: "./self-src",
-  script: `
-    mkdir -p "$out/bin" "$out/lib/x86_64-linux-gnu/plugins/sub" "$out/lib/pgxs/src/test/isolation"
-    mv libself.so.1.0.0 "$out/lib/x86_64-linux-gnu/"
-    ln -s libself.so.1.0.0 "$out/lib/x86_64-linux-gnu/libself.so.1"
-    mv tool "$out/bin/tool"
-    mv libb.so.1 liba.so.1 "$out/lib/x86_64-linux-gnu/"
-    mv p.so "$out/lib/x86_64-linux-gnu/plugins/sub/p.so"
-    mv libpq.so.5 "$out/lib/libpq.so.5"
-    mv isolationtester "$out/lib/pgxs/src/test/isolation/tool"
-  `,
+  script: \`
+    mkdir -p "\$out/bin" "\$out/lib/$multiarch/plugins/sub" "\$out/lib/pgxs/src/test/isolation"
+    mv libself.so.1.0.0 "\$out/lib/$multiarch/"
+    ln -s libself.so.1.0.0 "\$out/lib/$multiarch/libself.so.1"
+    mv tool "\$out/bin/tool"
+    mv libb.so.1 liba.so.1 "\$out/lib/$multiarch/"
+    mv p.so "\$out/lib/$multiarch/plugins/sub/p.so"
+    mv libpq.so.5 "\$out/lib/libpq.so.5"
+    mv isolationtester "\$out/lib/pgxs/src/test/isolation/tool"
+  \`,
 })
 JS
 self_out=$("$cli" build "$tmp/project/self.js")
 [[ $("$self_out/bin/tool") == self=7 ]]
 [[ $("$self_out/lib/pgxs/src/test/isolation/tool") == pq=17 ]]
-readelf -d "$self_out/bin/tool" | grep -Fq 'Library rpath: [$ORIGIN/../lib/x86_64-linux-gnu]'
-readelf -d "$self_out/lib/x86_64-linux-gnu/liba.so.1" | grep -Fq 'Library rpath: [$ORIGIN]'
-! readelf -d "$self_out/lib/x86_64-linux-gnu/libb.so.1" | grep -Eq '\((RPATH|RUNPATH)\)'
-readelf -d "$self_out/lib/x86_64-linux-gnu/plugins/sub/p.so" | grep -Fq 'Library rpath: [$ORIGIN/../..]'
+readelf -d "$self_out/bin/tool" | grep -Fq "Library rpath: [\$ORIGIN/../lib/$multiarch]"
+readelf -d "$self_out/lib/$multiarch/liba.so.1" | grep -Fq 'Library rpath: [$ORIGIN]'
+! readelf -d "$self_out/lib/$multiarch/libb.so.1" | grep -Eq '\((RPATH|RUNPATH)\)'
+readelf -d "$self_out/lib/$multiarch/plugins/sub/p.so" | grep -Fq 'Library rpath: [$ORIGIN/../..]'
 readelf -d "$self_out/lib/pgxs/src/test/isolation/tool" | grep -Fq 'Library rpath: [$ORIGIN/../../../..]'
 
 # 4. Byte-for-byte preservation when a binary only links libc, even with unused requires.

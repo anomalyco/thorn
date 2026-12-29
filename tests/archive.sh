@@ -34,7 +34,7 @@ unpack() {
   local sum
   sum=$(sha256sum "$1" | cut -d' ' -f1)
   cp "$1" "$THORN_HOME/sources/$sum"
-  echo "export default thorn.unpack({name:\"probe\",version:\"1.0.0\",archives:[{url:\"https://example.invalid/$1\",sha256:\"$sum\",prefix:\"$2\"}]})" > project.js
+  echo "export default thorn.unpack({name:\"probe\",version:\"1.0.0\",platform:thorn.platform,archives:[{url:\"https://example.invalid/$1\",sha256:\"$sum\",prefix:\"$2\"}]})" > project.js
   "$cli" build
 }
 if unpack dup.tar "*" 2>err; then exit 1; fi

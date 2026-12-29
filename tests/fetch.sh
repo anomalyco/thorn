@@ -24,6 +24,7 @@ for _ in $(seq 300); do [[ -s $testdir/port ]] && break; sleep 0.1; done
 port=$(<"$testdir/port")
 [[ -n $port ]] || { echo 'loopback server did not start' >&2; exit 1; }
 platform=linux-amd64
+[[ $(uname -sm) == 'Linux aarch64' ]] && platform=linux-arm64
 [[ $(uname -s) == Darwin ]] && platform=darwin-arm64
 cd "$testdir/project"
 recipe() {

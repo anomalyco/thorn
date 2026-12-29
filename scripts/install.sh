@@ -7,8 +7,9 @@ umask 077
 die() { echo "$*" >&2; exit 1; }
 case "$(uname -sm)" in
   "Linux x86_64") platform=linux-x64; hash=@LINUX@; digest=(sha256sum) ;;
+  "Linux aarch64") platform=linux-arm64; hash=@LINUX_ARM64@; digest=(sha256sum) ;;
   "Darwin arm64") platform=macos-arm64; hash=@MACOS@; digest=(shasum -a 256) ;;
-  *) die "Thorn requires Linux x86-64 or Apple Silicon." ;;
+  *) die "Thorn requires Linux x86-64, Linux arm64, or Apple Silicon." ;;
 esac
 if [[ $platform == macos-arm64 && $(sw_vers -productVersion | cut -d. -f1) -lt 26 ]]; then
   die "Thorn requires macOS 26 or newer."

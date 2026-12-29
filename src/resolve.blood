@@ -136,7 +136,7 @@ priv fn write_lock(engine: Engine, target: Target, pins: Pins, only: str) -> Loc
     let r = resolve(cfg, target, false)?
     let resolved: Vec<std.json.Value> = [r.resolved.clone()]
     let others: Vec<Step> = []
-    for platform in ["linux-amd64", "darwin-arm64", "windows-amd64"] {
+    for platform in ["linux-amd64", "linux-arm64", "darwin-arm64", "windows-amd64"] {
         if platform == r.cfg.platform { continue }
         let other = r.cfg.clone()
         other.platform = platform.clone()
