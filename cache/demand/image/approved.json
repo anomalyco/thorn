@@ -1,382 +1,578 @@
 {
-  "6c9d1da810339041c70312641fbbc69eefa3d6478d33205c4bbe14fdd916ebb8": {
+  "b76ffb8eca3d8d6a467ac27a54eb5359532b8d1c314c10e9c6e101eefb2d9f6a": {
     "spec": "atuin",
-    "plan": "f6724184fb4f157e669f899bb74aad227b656b160c7cda54511f604209f1b634"
+    "plan": "02da43b5d3f2893fc4ed299af4da331744a180f9b2630ed0f102af488c26d9f5",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "058f7326888de6d935d8863aa96e6ce2b9df25f80af3b528953266200354a2a4": {
     "spec": "bash",
-    "plan": "5a85e65e21e0e0e4118a15967c08c3869c5969d398459b6cf20e82a52b185854"
+    "plan": "5a85e65e21e0e0e4118a15967c08c3869c5969d398459b6cf20e82a52b185854",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "c99263f645a36e9a2693ca529b75981dac275aac83afb531242b954e130c45e6": {
+  "916612a42e234b3a33565ef2a50026e3a1f0266892415bb146d63d92c025e51d": {
     "spec": "bat",
-    "plan": "075ebdb23244e39fabac1e8406dc668bdf216617e12eadd33ba8076a2e557647"
+    "plan": "31dd6c7fd84d72e3b7b054adda66dc314be22024eeb4d4d6b62e2f32d61c899a",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "d95176bae5dc1c18e41daeab144bf4051522e57a20ee82c8e240dd185893a4ed": {
     "spec": "binutils",
-    "plan": "4ea0135aba08fa8c05e28ffcfde249bfe1824af8562bceb354b88722fd7aecee"
+    "plan": "4ea0135aba08fa8c05e28ffcfde249bfe1824af8562bceb354b88722fd7aecee",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "a81e94e11037d1ddc279c8c2d94dc4554beb6b9d695bf713e6e761b6fd8d0248": {
     "spec": "blood",
-    "plan": "b8bade6ea14e6c48a5076748d94acfa3eda4b433798457f0de2dfdf17594bd95"
+    "plan": "b8bade6ea14e6c48a5076748d94acfa3eda4b433798457f0de2dfdf17594bd95",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "c8724fd0f50aa2843d18c301eea40b44cc6c26deef9c2465257b5bd8187b754a": {
+  "94d41c062fa36e0f56c17f342d0fb6315d55d4aa2057f75fdc8ba33d68270ef8": {
     "spec": "bottom",
-    "plan": "02a344d648027aa91785a83cb06b7a1cf4c7f810e7a8dcfa88faa3b4b21f10c0"
+    "plan": "0478457aa7fbd66314d5492b4835aec477b6dc0923b512b7fd1f35e11bd54caf",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "5aadd6475bcfbda14f4e0ef3d7237ac04dca25ebd04fd0e95f39dcda26932a46": {
     "spec": "btop",
-    "plan": "2d0f93299d4fa35923b533a1212ff0edafc1dece41c5981c19991da519715c07"
+    "plan": "2d0f93299d4fa35923b533a1212ff0edafc1dece41c5981c19991da519715c07",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "4fe6436a865e54c3c9c3e0fe78ffa0c816abd315735839cd6b07bb325a347259": {
     "spec": "bzip2",
-    "plan": "0afcdff6e27df797e610232ed4abb0f843b5c2b38b8f2379d9df5579eefb2a23"
+    "plan": "0afcdff6e27df797e610232ed4abb0f843b5c2b38b8f2379d9df5579eefb2a23",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "f0925ac41bdc3d405c4f02d968d07b87ec44bc92c228f75c606c31785195d392": {
     "spec": "caddy",
-    "plan": "3fdbe2dea7b99cfd3f58ba1923e89e0d9bdd060791892ab8c62c70ec68df7b4c"
+    "plan": "3fdbe2dea7b99cfd3f58ba1923e89e0d9bdd060791892ab8c62c70ec68df7b4c",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "bcbcf834cf3acf7a81a49c779e9fc2fb81144ddba6cdba7389a615c593671563": {
     "spec": "cmake",
-    "plan": "dda1130e4582edbee173c783e403c1c5e55152f341299459ef1cd4f84b65dd20"
+    "plan": "dda1130e4582edbee173c783e403c1c5e55152f341299459ef1cd4f84b65dd20",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "db2b763d8d8511f48837564e25757111a3accb0081f0dd04770258f7f93cbf8e": {
     "spec": "coreutils",
-    "plan": "178630d9b9f3c143c84a78e8180d01d106ce18326daaa1fba1c54045658edc67"
+    "plan": "178630d9b9f3c143c84a78e8180d01d106ce18326daaa1fba1c54045658edc67",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "5edd00c11408b4911faceb50b5d8c125ff04afa58c051a9998e6ef695833008c": {
     "spec": "curl",
-    "plan": "f2c150ff7ee286efd96b1046a41f66ab7842c6689125e3e266870ea9d32a47f3"
+    "plan": "f2c150ff7ee286efd96b1046a41f66ab7842c6689125e3e266870ea9d32a47f3",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "4e2c01a83a6a118d2eb04ab77880fbe010ac2021fa9cc5ce3507bbace094f5f1": {
+  "dc904df86c205ef89b284dbfe51181d13a4932b53232c27ba894b371af099ceb": {
     "spec": "delta",
-    "plan": "e5bf08b176aab6fd1f5200aa9c366d7ad66d8984149d820d0cb0f133c06dc734"
+    "plan": "e350e75e53f8cb09184c309f61ea92687b006c34f6225c84078467e20dc71d1d",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "1e372c4f0a3f3e18c77167a5de46f02cb030e8de296213d462b692b641acf970": {
     "spec": "diffutils",
-    "plan": "75a4005b30631dc9d69785522e8140ee8f27e3f50ead73e800161e80d5bfc09d"
+    "plan": "75a4005b30631dc9d69785522e8140ee8f27e3f50ead73e800161e80d5bfc09d",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "6a2d2ce6bf32fe1fbf98ff27f5e89ea2ef40f559a35a426484b7283d45d29dbc": {
     "spec": "direnv",
-    "plan": "19da2d41e9ed66db6970bc1e83dc430ddd20e7100a4844783388847ebba805a6"
+    "plan": "19da2d41e9ed66db6970bc1e83dc430ddd20e7100a4844783388847ebba805a6",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "01670a04c0480a1b4d37e0ebedd66a715f640f7d736058f30a7523401d1f5b69": {
+  "4621ac7a4c25ac2c9a5c4bd1e0ee8f199e380f53d1f09d1597086a903574bf75": {
     "spec": "duckdb",
-    "plan": "b7f2bcd21fe999023e3ff6f5a6b2d05128ee62c7499de659d60e86006c67e350"
+    "plan": "ca0d5dd2aa5acd490c8afb99008c7c0e98aece3e58136fe324f240d0a8eccc95",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "979c0a80f0f9d663fb202d93ab6568c1ae23f56819188104618dbaeabb7c1abc": {
+  "0aaa67c1346b1f30d1169edac4912b6f1c0907502ae28e48fd67ff7f6702c95e": {
     "spec": "dust",
-    "plan": "189f69a132f9b628e3b02637d1e32173b9f95ba54395779ed492d493f4099f7d"
+    "plan": "3ce32251e8374228c70fe08af052bc946ac21702853bffc5f43d3650b1682d63",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "99704e21924481f7ecc3403bfdeec4d41b0d55c4de35e2aef108bb4cc51052ab": {
+  "251383465a0e12caaed60f61f21bf60adfb886d5027532b73acca26620ade7fe": {
     "spec": "emacs",
-    "plan": "4596eee6ad8a932144f400ee03864be6f6f8535cac1c52f6190b1cde16a067e2"
+    "plan": "d32b435dd2a65378aeef135c7ffe09d03f0c10d2c84994a1ffd7d9aa6046e9d9",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "aaca2b0ae9c57245530d6dfda307669e3eecd24ba2fe15d5887d863cf74ee2fa": {
     "spec": "expat",
-    "plan": "d1e4322b39917b0c284f9fd48dd070c586f282c5bf4d58d8958048a60ab9ff7c"
+    "plan": "d1e4322b39917b0c284f9fd48dd070c586f282c5bf4d58d8958048a60ab9ff7c",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "81b9e5cb1adbbd1490e3c9a83f5ff3c751f86a8ae4d5dc58c457168f9852b9c1": {
+  "2a0240d8e0c8d52f9c749f11f128fa0e0d163f3b2c57d753175158c11b609ad9": {
     "spec": "eza",
-    "plan": "39f775cd6a828c1f4993a75757b7b11ec38540a4f5904ac90e4d073d8951735d"
+    "plan": "fb8ff258262a3d4671cf4859874096442686646811729831de89f0cc5d0c0a3c",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "cc28130f9f1998beb72eea7ba2ca7b914bbe2062aebb448a8bfe9401ab806ac7": {
+  "1ce9663600646da380d7e10e43598b70dba51da67f40d253abba2662176029a2": {
     "spec": "fd",
-    "plan": "e482cfa2c165f30b0bc2c73ad2ee0cd486ef3a722e0fc54a036586eaaf9241af"
+    "plan": "60c5917829243637964b6fc22d3f1ad7eef20fb25037d3ee2f1a025c98c2e059",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "cceb8dc85d1b5c0694df0a7977c4d0d734496719b39edcf774cf51f280def6e1": {
     "spec": "ffi",
-    "plan": "e0dc8539cb8774aa79f491e0e43f64bc6e2252b8b9fda5eee44607f307203967"
+    "plan": "e0dc8539cb8774aa79f491e0e43f64bc6e2252b8b9fda5eee44607f307203967",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "2172758d2094870eb032e7b9b9092d1a937ef1730d87517c1b0ea226a9ffe278": {
     "spec": "ffmpeg",
-    "plan": "fca80f7bf607925472799d107fcf2bbc2108c3e4957331b5514fac2bc494e876"
+    "plan": "fca80f7bf607925472799d107fcf2bbc2108c3e4957331b5514fac2bc494e876",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "ea94987a046cbd4c4266f63c98f869c306cda0fc69f44c23439f5fa6badfa4bf": {
     "spec": "findutils",
-    "plan": "999d86a44ea13ed3f40bf3548bce50a6c202d045e3f3f311435bddb898a38bff"
+    "plan": "999d86a44ea13ed3f40bf3548bce50a6c202d045e3f3f311435bddb898a38bff",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "ecbbac5ea7795170a79ccf3573112929cd7d3bef5d37b37709ee77dca7881fdc": {
+  "e6dfc4570c570660d062605a9ac7f0878efaafc21f24fa6e83770e67b0431edc": {
     "spec": "fish",
-    "plan": "bdc1e818e78c816dd4d4f75c78cf4976862a94073bea585acc23e5e6cfa8280e"
+    "plan": "61950650f1067ece696fd15de26c7be003a3c9e6c420d13edb43fd3bc40fc2d6",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "44cfff6179bf626e22c66f88688a1b61d6b14dd1a3ce0d1559420c4434afa4d3": {
     "spec": "fzf",
-    "plan": "bfa439258f210221c51c2372229291c95bfb9dc2cb2da44bffb7cfeb24da97f7"
+    "plan": "bfa439258f210221c51c2372229291c95bfb9dc2cb2da44bffb7cfeb24da97f7",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "356cd79777ada0a918a81d77392cde211aa5c02bfcc1086dbeec2315766c3f6e": {
     "spec": "gawk",
-    "plan": "a43424ad8d065859250997c8ed2bbdf75c4c9dbe557cc82c4d5d39dccf9f2cd6"
+    "plan": "a43424ad8d065859250997c8ed2bbdf75c4c9dbe557cc82c4d5d39dccf9f2cd6",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "52af2a239aebf85e30fefe39fad3ef8183aa114d65ddcacfc6db5516b544e427": {
     "spec": "gcc",
-    "plan": "b6c580afa5ee4a242f6929cc7356aaa69e4f67ca4442d933dfdb7b463d82bd50"
+    "plan": "b6c580afa5ee4a242f6929cc7356aaa69e4f67ca4442d933dfdb7b463d82bd50",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "2184b39d39175a23a64324df508b7112ff9f9bf6ba99cedd392d367d0e782655": {
     "spec": "gh",
-    "plan": "42ebc9bacb33fab979db9192d0e208dcce8ed1ffeb4eaedcede06d7fc93ca2c7"
+    "plan": "42ebc9bacb33fab979db9192d0e208dcce8ed1ffeb4eaedcede06d7fc93ca2c7",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "37ca65791bd90bc7efdfcf0bb8effed579120675c32b2e52314423de164cd093": {
     "spec": "git",
-    "plan": "6006f397152893c87221d337be24063188a58a9ebab8b482ae8c0f47ccf30c3c"
+    "plan": "6006f397152893c87221d337be24063188a58a9ebab8b482ae8c0f47ccf30c3c",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "6c3454a51f8797c58c2f85cc019ac0e30e80ba4f13e7c9186cd1b42740086c94": {
     "spec": "gmp",
-    "plan": "71cd4505cc7834b182400e77ed57f2df7b5ae80e912115b69c382181ecd3b32f"
+    "plan": "71cd4505cc7834b182400e77ed57f2df7b5ae80e912115b69c382181ecd3b32f",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "50d1c6f88cdfa23d3c659a9d5bc259e9f7faebe27ddfd5d988b76e0a16357a77": {
     "spec": "go",
-    "plan": "dca27c07aefe91d6818ab1ef1c16d3ed95b853ac08f5b6d14d34b6269d1e6419"
+    "plan": "dca27c07aefe91d6818ab1ef1c16d3ed95b853ac08f5b6d14d34b6269d1e6419",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "98085f334f1cf0e0346b673101de9d36fd5f8298e7f60cdebc23ec198dd70719": {
     "spec": "grep",
-    "plan": "58663a19d2004c57b78ce4ae50ee4cde3c18398713db69fec12f0822cb758f13"
+    "plan": "58663a19d2004c57b78ce4ae50ee4cde3c18398713db69fec12f0822cb758f13",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "7c0336d66778ef9e373db05b1ec6e397da9dc7fb73a499926b780128682ce372": {
     "spec": "gzip",
-    "plan": "215af28102bf2a3b63218c36c02b5b005928438fe9c1755421cf9727d2c2eab0"
+    "plan": "215af28102bf2a3b63218c36c02b5b005928438fe9c1755421cf9727d2c2eab0",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "f79a070d44df541fd9dab4b64d4ba6d58b2e69954f977f544ce8e8d113e0b93a": {
     "spec": "haproxy",
-    "plan": "32618655f65404a089beb1b44676f7d9f3472d9f4e9d930fea53ec0570209fa7"
+    "plan": "32618655f65404a089beb1b44676f7d9f3472d9f4e9d930fea53ec0570209fa7",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "c2cd8103b04b109062a30e3b607319627e8ba706ecbaa7af021797fe3e8b682d": {
+  "f18837f960af839f70c906d1e7fe8506a84e2bee31601a7fab8300cf704e75c7": {
     "spec": "helix",
-    "plan": "0454af1fa258a616de7fb7d545981afb49d449323a37be71a4374793519764c2"
+    "plan": "a996f1a86d0f5a441be8e420a0324916350f5495a6fba1dbad1777fb473eb813",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "51a2344db01edb6487a22eb18b73598ed979e8c032d4bc5a851870ddaabbb5cf": {
     "spec": "hello",
-    "plan": "25bb2e1394f62d1e61e1d62737d6c411cc7ec21176ebf2ea68cc6f91d5ed4830"
+    "plan": "25bb2e1394f62d1e61e1d62737d6c411cc7ec21176ebf2ea68cc6f91d5ed4830",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "36d7b08177c4f3a083f04049be69524ca0c69600063954479d7e9af86fac3580": {
     "spec": "helm",
-    "plan": "074bf538e92bc90610f9aed3cf7766f357deaced781a013efbadb7f41b06ab28"
+    "plan": "074bf538e92bc90610f9aed3cf7766f357deaced781a013efbadb7f41b06ab28",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "dec9bec4e18c8d7745aad51d93f4abc9a725b4d7690a45f5227291bb9010af24": {
     "spec": "htop",
-    "plan": "abed104f91c10626fb6a2fa12f1ed5ebed008a8463d700a9ff35d8771e76365c"
+    "plan": "abed104f91c10626fb6a2fa12f1ed5ebed008a8463d700a9ff35d8771e76365c",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "40f292ab9bc07a80bf7ac32ef780c610aae9ad5c616e1c4ffe60271dcf214e56": {
+  "cb0046ea0b70735006c15bbc7d6eb88423e8f1ef20dae3eb4701dd591d7b1089": {
     "spec": "hyperfine",
-    "plan": "cf42ec5da2936f42caad5c8172e78cade55f2b34d8b196e8f892aa349c632024"
+    "plan": "29b5b055c50157a7dbfe872f916d017117641ffec11fd7d1e26addca104b2011",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "a14c260012166319471e121cae7da35621611f156b264efca1451ab11ec080c5": {
     "spec": "isl",
-    "plan": "cdd446658d95f40b77f2d970dcf9c9f632e3f33bc0557823d7009a4a6096333e"
+    "plan": "cdd446658d95f40b77f2d970dcf9c9f632e3f33bc0557823d7009a4a6096333e",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "e8dc566917649deb8d030e04388d6563cefa1d73c16a7889a6ee94ad930b4e4b": {
     "spec": "jq",
-    "plan": "443f6b738048f4d8985eb19721e80ebac2c53cae1439b4914632c591d9cf9d69"
+    "plan": "443f6b738048f4d8985eb19721e80ebac2c53cae1439b4914632c591d9cf9d69",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "0087ea03f521132d4ed4fca36f6a233d61236c2eb33fbac4856af7aacfabf1ea": {
+  "e9615ef39e9d8f75f6a66bc64601599827c811c8f3ca1b211ba53bb87d2ce7a9": {
     "spec": "just",
-    "plan": "ae231d8ac0f215a89f026dbed60a4fece04bfef260860f77864760da6d027bdc"
+    "plan": "a1a78b4d1fbbf9f059708b27c21f41c2dd038bf66b97195f5c7d53d59fa2b459",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "c243734860c77ec65f41ca43317111cdaeb55bd65af26c03b82d6e84ffc977a4": {
     "spec": "kubectl",
-    "plan": "1b3b1d008ac838e238831761907693f2503c1e2b11b5f323867ece67e6a82263"
+    "plan": "1b3b1d008ac838e238831761907693f2503c1e2b11b5f323867ece67e6a82263",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "9e09fb5efa593e1220683009ec6c25d9334a83f9891de2cc028ab63bacdcf896": {
     "spec": "kustomize",
-    "plan": "1cc39e51557e9d4aca05a8f3e398ee327e60b7d5ac570018559ce0a330663850"
+    "plan": "1cc39e51557e9d4aca05a8f3e398ee327e60b7d5ac570018559ce0a330663850",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "5e2036453d066c2a38fb7e5f1254a19dce0a1f6846e8d4fbede616fe1854ad4b": {
     "spec": "lazygit",
-    "plan": "acab230b382c26d4b13b309fde9e3b48943fcd255a8724ff201eba2284c51aa2"
+    "plan": "acab230b382c26d4b13b309fde9e3b48943fcd255a8724ff201eba2284c51aa2",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "4261ec717fb3d2cc0669c9d323565027cc7c708422425ef070591b4a60d7a4d0": {
     "spec": "libevent",
-    "plan": "a44b8c538ebe14b9035a747571ec9d9e0edb73710fd416a87bd682968cec5e53"
+    "plan": "a44b8c538ebe14b9035a747571ec9d9e0edb73710fd416a87bd682968cec5e53",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "7d5eabd2959cf75525cf7d04a611204cb0d7c0bf34f97ddffee464e884c9b89d": {
     "spec": "liblzma",
-    "plan": "0168cb4643d8e500fb3c1e5c7c04c377b23879dfcbe74a7342ad7724976aafa4"
+    "plan": "0168cb4643d8e500fb3c1e5c7c04c377b23879dfcbe74a7342ad7724976aafa4",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "a8968110ace45ba3998e2b52f978b6719a193a7ec3c39200879509c98f57deb5": {
     "spec": "lua",
-    "plan": "40e7da1899cef3a1ac55578ecc06f2ae946a97e71005395c8fd7e419bd688683"
+    "plan": "40e7da1899cef3a1ac55578ecc06f2ae946a97e71005395c8fd7e419bd688683",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "b75ed0a2995433a4d22ec1dfb011729eea78498715a7330739f08f51be68637f": {
     "spec": "luajit",
-    "plan": "6beb4c101e8dcc56f72d0eb0ecf7ae54ce36da120fccd8a21f0e50e207bcc217"
+    "plan": "6beb4c101e8dcc56f72d0eb0ecf7ae54ce36da120fccd8a21f0e50e207bcc217",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "c6827b2c41ec39bb8a91a201c51c8f8cc9570160555f35f42b6eaf1d3f6105e4": {
     "spec": "m4",
-    "plan": "b79e25651e112ce2baf7c1a34258d350acf3c5f4fa290fe320c26003a337a48d"
+    "plan": "b79e25651e112ce2baf7c1a34258d350acf3c5f4fa290fe320c26003a337a48d",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "922e6684bd1792daa1e096096dc2657a5f3b4c64283e525c8fa419c80bcfc35b": {
     "spec": "make",
-    "plan": "5b26f81eb50060ad3334a0c0f35a5081e6afad114e922e313f77a99fe154c541"
+    "plan": "5b26f81eb50060ad3334a0c0f35a5081e6afad114e922e313f77a99fe154c541",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "fc735206ad99798488b9c1b5bf577adfb226c926e86554b3ae39542258b50c83": {
     "spec": "mpc",
-    "plan": "89cdc9d7d660707685d3a3f997c9b4a9fe2905e1574098c6020004ed218aa122"
+    "plan": "89cdc9d7d660707685d3a3f997c9b4a9fe2905e1574098c6020004ed218aa122",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "d54cec57ebb021c54db86bbea094ea783de8d59d8767c9621692571aa7c303db": {
     "spec": "mpfr",
-    "plan": "d6c7052ba4947fecdb8a4357e05f2afab6826171c6339fcb6bd21d8ce9e81807"
+    "plan": "d6c7052ba4947fecdb8a4357e05f2afab6826171c6339fcb6bd21d8ce9e81807",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "ac708cfc8ff60ed3fcb3b4e63b553599ad88516ec11bbec36c9a7398a345cec8": {
     "spec": "ncurses",
-    "plan": "a08faeb39165bad330a8d0cc5371c615dace77c4f7a68f1a770691af066c3f31"
+    "plan": "a08faeb39165bad330a8d0cc5371c615dace77c4f7a68f1a770691af066c3f31",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "311a517bfb2148269b8d51d8c41d5b15aa3aecb17d555106cc5d44b6fc044d8f": {
     "spec": "neovim",
-    "plan": "80d47c87899032c65f38bb2de6c620948e6b08e18b6c87f2c34090d0d388ada8"
+    "plan": "80d47c87899032c65f38bb2de6c620948e6b08e18b6c87f2c34090d0d388ada8",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "3a7ff70f1d9c25346131bec9860158506fda7852eb7b06bc9639934bd0ffeebb": {
     "spec": "ninja",
-    "plan": "0bc077cba9b1081988fefb3ed51d918a913c2ea4c48bcbe16ac23e090845d754"
+    "plan": "0bc077cba9b1081988fefb3ed51d918a913c2ea4c48bcbe16ac23e090845d754",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "e6c3ff1ceeb5e7db95818c84c382eed49d2ab5c2e1571d38b0ad048a8363b2c0": {
+  "8f753edde23862a72579c16ef8914a8dd68ec2118369f26072025291a5e04a84": {
     "spec": "node",
-    "plan": "0c16f5b30a80a6528bddd1417ee8bf80f50437196a432ab2b02c367bdaeeb3fc"
+    "plan": "c9e9a16141c39d6cb9cfe5f43dfa920984a2397f850b3586254bc224fe4ebf00",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "ebeb8384bdc94f4310f22b8735c9663f401101539e4a07087c1c86833c5868ff": {
     "spec": "openssl",
-    "plan": "9f5888ea827a9562c530266e490e875d89eed7f2cd6b05b0fe371691e13993e5"
+    "plan": "9f5888ea827a9562c530266e490e875d89eed7f2cd6b05b0fe371691e13993e5",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "455d0c0b892bb62ae87f4837a956badbd596efda5acf1f6141e2559cc4a6a859": {
     "spec": "opentofu",
-    "plan": "a7ed64bd970ecacb456101599aa521b8ffebbc419dc640b27f7232810a651ad5"
+    "plan": "a7ed64bd970ecacb456101599aa521b8ffebbc419dc640b27f7232810a651ad5",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "0a35c4152f61d59c07a9e9884bd652015958f62185aebf15a83ea0aa05c7d148": {
     "spec": "pcre2",
-    "plan": "dcc40ba6e100f8ca647c2bd3607da5a00e6d12b67a52fb67e2ffda1c89c659c6"
+    "plan": "dcc40ba6e100f8ca647c2bd3607da5a00e6d12b67a52fb67e2ffda1c89c659c6",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "4f6a6743228c5e59588af55200d47d3329eae307203056dd47ffebf4af47d271": {
     "spec": "perl",
-    "plan": "5ba26d5886a155755bf5f0f43d36f05e1f210e18a795936bd87000cfc96cfa5b"
+    "plan": "5ba26d5886a155755bf5f0f43d36f05e1f210e18a795936bd87000cfc96cfa5b",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "96a19486d430157f5bb1a7daf9d1270d60c4422a400b75567d1f5db2a371052b": {
+  "e274374b8982bc8f882f78aaaf57df918627b524021aa91e270b1274a427babd": {
     "spec": "php",
-    "plan": "c80320c7d28fd11800ced0689e18af63b947e84e3ce121666e91c187ce52dcfa"
+    "plan": "87e02e5e260974e6fd32d4e7738b5de71f7d174d8e8fa808ba3fccf92a526ce9",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "eb5bdbda0d6bf686d12743e8f1f236a1b9d71f9db67a7e7971534c9d375d3bab": {
     "spec": "pkgconf",
-    "plan": "3cf04ca4e30ee74b34742c10f1b226b3a98891a89679c9177d6c4d98e17ab195"
+    "plan": "3cf04ca4e30ee74b34742c10f1b226b3a98891a89679c9177d6c4d98e17ab195",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "84b7703a03f43148aee502ccb1ac634ea91f4721465b9d142a83d92a6664cb2b": {
     "spec": "postgres",
-    "plan": "79031e28276ad99f2b9eaa5b738861d64341ea9fbf1c3c12bb9741576f24ff03"
+    "plan": "79031e28276ad99f2b9eaa5b738861d64341ea9fbf1c3c12bb9741576f24ff03",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "a6b43a8a67fe6fe94abbf7f10a1b8382ed7f2a8cb9478e3d720dd83f81490c34": {
+  "db714a7126e0a673dd975ae81a316b686be7ed8cc848003a709eee533ef3d19f": {
     "spec": "python",
-    "plan": "9123cef76f5bba1ad759998f6f88b726bb627727af2d638da7b17e2b9c7817c4"
+    "plan": "5c1f5a434712f33ddb8ca813d19db94454ca2d00bd1625701408fed2548110fa",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "645b3df65121389ae233414c12baddb7c7e1ef9534a201e543bdf756e314c197": {
     "spec": "readline",
-    "plan": "6b3b47ace4dc6b8ff57259ab9cf95f546539c1b60c0c069e861d41d2fa7d2944"
+    "plan": "6b3b47ace4dc6b8ff57259ab9cf95f546539c1b60c0c069e861d41d2fa7d2944",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "8ef8e553f39c76c11dc8257a7f472553f421156dd415e621fb83d6aacd8f721b": {
     "spec": "redis",
-    "plan": "846714741dd6f1d48b802a02d35e84f978fa9a295cccc85faebca5e515534fc1"
+    "plan": "846714741dd6f1d48b802a02d35e84f978fa9a295cccc85faebca5e515534fc1",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "d39539c168567553d541e7f28c79d581c2be99651683b0d9a66217d0acce800b": {
+  "8585ff36e7bfbd490b0b1aa7f154b03beb8cb00729b93c3524609cf220720c94": {
     "spec": "ripgrep",
-    "plan": "66664a2f4ce3e9bdc0968a9f4b7edcb72adeb955048cbff3b80baf75ebe15605"
+    "plan": "f9477ee5cefec6214e7d93a6e14be807eb687ef8403e68ee9a1b7f89fe43fed0",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "6f8c1926768c3fc7efc0608f7baaf4d2bb0fc905847e8b445d0f9294971d1716": {
+  "2ea7044ebc9de54c57138b976b58eecca78ba32d2bb81aedd7eb1b892586f646": {
     "spec": "ripgrep@15.0.0",
-    "plan": "33c27caee33cb8c8d39766f403a47c68e4d37219b847e067affc18a1f849d983"
+    "plan": "9f9e51efe1b29a72b2770f6e2032d1687c0c3e3d1b7837595b20b4d8dd2f81ed",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "53bef9fad6fba8096b19a6a78fb1b960408db7086f5bff6095e96de1865a3715": {
+  "4b9cf934f26f3a27ec6755d7f1106c5b8c933199dd92df4e79d8ea52c0d4e7d4": {
     "spec": "ripgrep@15.1.0",
-    "plan": "c66bb588251134a0a47524fdbfb2a64348ac7e0da6a7e2bc457e46e3ae54c554"
+    "plan": "e47bb4506cd893b00f5f5b444f6963a31e7a7ba6ac8356cc11a7c81e98db03d9",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "179e15d01521bb7058986983eb7f3258f4aaf81bf6342c44d095fd4b2cf9b60b": {
+  "f95ecca42bafe6add924955544131351327217723d2d22cc0d9269dc73710f5b": {
     "spec": "ripgrep@15.2.0",
-    "plan": "3d3dcc7ffd09b7b9174c2190641b5ddbbd8de2f84d11da13077efa71ea3acf5a"
+    "plan": "d3a526e316836302120e5d542a1df3635d1d9cec84ac40ac95ab40f3dbaf172d",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "e62413099ec162211975721d42a812bc1c0c04fe6977406af565547f6a215f8e": {
     "spec": "ruby",
-    "plan": "acc538f848289db66054509e9254c5aa9bf6ccbf6f43ee8ffba4fb06511371e7"
+    "plan": "acc538f848289db66054509e9254c5aa9bf6ccbf6f43ee8ffba4fb06511371e7",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "5d1f5ec03d2610f3f530407a3f54655f156b5aed019f6c3ee52aa3e103afdf09": {
+  "1888902fcf39717d2c47349c9261747fea24afd5f03f17c0a717379db1343d63": {
     "spec": "ruff",
-    "plan": "7b791ce735bd767b841028958b3f7a92b01c54a9bed372fca3d8528c94e94889"
+    "plan": "40e6ba625c41d87e319fa6ec974af04cc140a3ab17855e21d72f52ab1f9d04b2",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
+  },
+  "db3f61b2e002c84c2c6bcec28f89bd81113c1f839493733a5c2f8011c84aa9c9": {
+    "spec": "rust",
+    "plan": "747c5f6d9f6f190c17062abcb05e838912e18a1a205a5b36240ea47139a2a890",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "f734ebe66f3a27d5ce55cd54ce1948709e33b159eb2edc4c48f63582c88ba5f7": {
     "spec": "scc",
-    "plan": "f8d40cf8e21ca49f1dde5cd5354c9abc1c30468f20f6310c887f63c2eba7b19d"
+    "plan": "f8d40cf8e21ca49f1dde5cd5354c9abc1c30468f20f6310c887f63c2eba7b19d",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "5c93897bf5da37d7b9c78fdddfb612b32ed9827b8fc3dee2cad2cd768c83f891": {
     "spec": "sed",
-    "plan": "15de0c08ba16c331b94e5963c50b1f0da848532e56a6010acf2cf781da9e850e"
+    "plan": "15de0c08ba16c331b94e5963c50b1f0da848532e56a6010acf2cf781da9e850e",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "dd022e808eb022f965a1bd5ff430fc416086f7ded06be3510c9d30c4cadc5f38": {
     "spec": "shfmt",
-    "plan": "da1c076f82fa1db89e4e83ffb203c576cb5773e55ec55633bc2c8b4b09803d9c"
+    "plan": "da1c076f82fa1db89e4e83ffb203c576cb5773e55ec55633bc2c8b4b09803d9c",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "63d72ff1f7efab8da950750e09311d5c360ecd3204e01081508b1663019cba36": {
     "spec": "sqlite",
-    "plan": "d3b86043610828b5fa1dccddc2d4e9bc51148c723ef65590a5797bfbf26b06cd"
+    "plan": "d3b86043610828b5fa1dccddc2d4e9bc51148c723ef65590a5797bfbf26b06cd",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "b69d32a4dd717815aa353e0e2659e468e2647e2afba7ed832df05dd3475f7a27": {
+  "dbb3b6e266c1abafd425f2ad7756b9cd3b4a40b8664ee8110c7e7cf2953a9938": {
     "spec": "starship",
-    "plan": "3083a979865f44e12e6307f6f5b7428507a54620c44dd832e31e9999fd593bc2"
+    "plan": "cb87c76c31d936e084dff0fc5b18e57a2cc6653d9bb7813c942c9ffb659fe421",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "8d8280748c9523d59111aefd92d2a4ad300fab306e6b0520e82a94ac7ea24fb7": {
     "spec": "tar",
-    "plan": "7883dcb3df24dc0c67a7d6b0995841ab6e91909419a1a1ea7c9178d84d41b8bb"
+    "plan": "7883dcb3df24dc0c67a7d6b0995841ab6e91909419a1a1ea7c9178d84d41b8bb",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "651fb7d628ba63747fa5f92e6775f475b2b99544631fe2e463eab242aefab6f1": {
+  "819a82520f50ce14b48946a38a1d9e444ef29dadf29f9dbb0357302bc29d8712": {
     "spec": "tealdeer",
-    "plan": "34e8c4e07d84ce2664f2e9c9f375420161e008b907228dad2dd2f50591d80bf3"
+    "plan": "553c09d1d304f68f311d7d19af92b35043a86d90a7b0a8584c610eb2b53413ee",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "7c711d5a1a6a8dfcc80d5f086f3b09f5fffc2e5be9db13de8af7b80cabd1e7dc": {
     "spec": "terraform",
-    "plan": "38aa02a07ca996af840921815be8dbc9f9773757f4d6c839a3abc7309fb5275d"
+    "plan": "38aa02a07ca996af840921815be8dbc9f9773757f4d6c839a3abc7309fb5275d",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "4a62ab059e870f492cf6734daf31263a4f123b77e4105633440a743a9c6eb128": {
     "spec": "tmux",
-    "plan": "08de596a62311981eb7b68570a97199c7d4c98c7acf7e6e60195803491d7ecc2"
+    "plan": "08de596a62311981eb7b68570a97199c7d4c98c7acf7e6e60195803491d7ecc2",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "6b1de99dfcaa03f74537d150996f105d56c1892c56a8b5040f84f3ca9dbd940a": {
+  "ef56c6b3f29ebe8b357a310ab35a7cfb12e50353866f65068a341a218ea1fa4f": {
     "spec": "tokei",
-    "plan": "c8b8ff98586ef3b618179d2fdb51106f10e2722d2e60a9445ed78391e37f698d"
+    "plan": "9191dc157fc9a3b60925ad0db6c27176c44e1747f7e986612425a17cdf15bf12",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "6bb8c5c7060abaee1733dc9884f5ca1a4d82ac13ad533a85c45463e1d29fbc50": {
     "spec": "tree",
-    "plan": "5ee383501ed42fe18723cd08280c1d934d4c36be90e9188be7f3071c518eceaa"
+    "plan": "5ee383501ed42fe18723cd08280c1d934d4c36be90e9188be7f3071c518eceaa",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "8bce9be746d9309c636d9a5550e187b3aa03d50862e152489344416caaef1313": {
+  "a802eff756d994f5adfbcd9553c4c35391c0348c38c46d0f524c14fb48b3b624": {
     "spec": "uv",
-    "plan": "648f485f0534508c733f4d71a23c5527b93e63dc8a3ae970e2cc871608a56b4b"
+    "plan": "b315a1211b1f7f84b1f116a084be011f54f7c42cce35d226cbd2e498ad723699",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "31b95ceffbdae5daeb49e96164bd9b8c56480978c7c0648b54ffe615455f01dc": {
     "spec": "vim",
-    "plan": "5a721a98783f936ba41ef8e9a2318f0fa927a2459338e9cd427fd812ea4c5510"
+    "plan": "5a721a98783f936ba41ef8e9a2318f0fa927a2459338e9cd427fd812ea4c5510",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "483943270daff8e181cd118cf6c695e33edeb9e7b49062ec42dcaf431d2434ba": {
+  "417a77c5bde0c8523f4c5864ef465212fc221d48a73cfb8cd338be3becea3575": {
     "spec": "watchexec",
-    "plan": "1b7f007ddcc2d6ab46de7632b53ef730d79577a7206ef2d183e53d25bdb202e1"
+    "plan": "cab0b6a0dec51401a32cb603eeb6f089f8e70cbcefccd570cc75ffa25c8751eb",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "d43dcc2bbc9948a9a3cdfa5b6791767829e6785264e3990f16d20ce586344214": {
     "spec": "wget",
-    "plan": "cba6eede82e8b0242bcb99fcf743705cd37c852eced696427f889e816c45a13b"
+    "plan": "cba6eede82e8b0242bcb99fcf743705cd37c852eced696427f889e816c45a13b",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "d474091ef2401124eee4baa4a7ca9d047fa3fe8eb4eb6dbbe21cd283e8184272": {
     "spec": "xz",
-    "plan": "4d321bf32ec36d16d3e18da9810f199dfc8c1e76013ac8bf7ca8365c3825c60e"
+    "plan": "4d321bf32ec36d16d3e18da9810f199dfc8c1e76013ac8bf7ca8365c3825c60e",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "0b314afce61ec5aef6bb133745a721a314a1a88c24bfa12bc03f43587615478f": {
     "spec": "yq",
-    "plan": "d4712027b7f79035244c64ee79959e8662c770a1ad4708e7fb777b643c71dac2"
+    "plan": "d4712027b7f79035244c64ee79959e8662c770a1ad4708e7fb777b643c71dac2",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "e06aef3c73847ab95341f687ec99ebd3e7f11a1ef7d87373bb1cbfb74d95f616": {
     "spec": "zlib",
-    "plan": "ed4bcf520fbbb14ea3d211e4623020811e040f0887ca8bc85f7d69599983f8e4"
+    "plan": "ed4bcf520fbbb14ea3d211e4623020811e040f0887ca8bc85f7d69599983f8e4",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "7909ec39f1373766b26ee0942fc910270c7284361c5fff604f0c5dcc7b834e42": {
+  "a89c83570676dc0d5a27db9b893de8718bd79e8685c856fc5f353830719acfbf": {
     "spec": "zoxide",
-    "plan": "d726f57693d38720a5dbbbb7770b362149489acbcb8ca3ca01825c3e333d4fd5"
+    "plan": "1471851b2ee4c3cee37895ede500bd1794ddef8fec06de7240760781223e51c6",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
-  "a5a64ffc263a5a27f3c8399551f040e1faf5c331a5792a3f567e992ddc7728ed": {
+  "549a6492f977ea619a723cb1cc4e9a0030efcda7a49a0cd48247ee06be01c057": {
     "spec": "zsh",
-    "plan": "ea402b7c6e8ec67db681a6e7a55d59fb41aa248c87326b524db1f8e3c3dda5db"
+    "plan": "2214316c83238a8ef7c4e835373dc21ebdc8cc0e18c631620b0e1001f4febd38",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   },
   "979e1bbeaf480012674884a558b68724c88bd201b2f75ca78c2295a5d82bd776": {
     "spec": "zstd",
-    "plan": "1606a1013ce08c0234be528a10e501b821e0586a4601287f0fa2e62c170da315"
+    "plan": "1606a1013ce08c0234be528a10e501b821e0586a4601287f0fa2e62c170da315",
+    "platform": "linux-amd64",
+    "runsOn": "linux-amd64"
   }
 }
