@@ -122,9 +122,17 @@ for bad in '{"description":"Linux only","platforms":[]}' '{"description":"Linux 
   [[ $("$cli" info limited --json | jq -r '.platforms[0]') == linux-amd64 ]]
 done
 echo '{"description":"Linux only","platforms":["linux-amd64"]}' > limited/package.json
+mkdir android
+echo '{"description":"Android arm64 cross target","platforms":["android-arm64"]}' > android/package.json
+echo 'export default thorn.build({name:"android",version:thorn.version,runsOn:"linux-amd64",script:"echo android"})' > android/default.js
+echo '{"versions":["1.0.0"]}' > .index/android.json
 commit repaired-platform
 "$cli" registry update
 [[ $("$cli" info limited --json | jq -r '.platforms[0]') == linux-amd64 ]]
+"$cli" info android --json | jq -e '.platforms == ["android-arm64"]' >/dev/null
+"$cli" plan android --platform android-arm64 --json | jq -e '.steps[0] | .action.name == "android" and .action.platform == "android-arm64" and .action.runsOn == "linux-amd64"' >/dev/null
+if "$cli" plan android --platform linux-amd64 >"$tmp/log" 2>&1; then echo "unexpected success: android on linux-amd64" >&2; exit 1; fi
+grep -q 'android is only available for android-arm64, not linux-amd64' "$tmp/log"
 
 # A stored snapshot older than the embedded one is ignored offline.
 legacy=$tmp/legacy

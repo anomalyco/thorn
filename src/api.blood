@@ -100,7 +100,7 @@ pub fn version() -> str needs { Sys } { Sys.version() ?? "" }
 pub fn Step.label(step: Step) -> str { step_label(step) }
 
 /// Build targets a Target.platform can name.
-pub fn platforms() -> Vec<str> { ["linux-amd64", "linux-arm64", "darwin-arm64", "windows-amd64"] }
+pub fn platforms() -> Vec<str> { ["linux-amd64", "linux-arm64", "darwin-arm64", "windows-amd64", "android-arm64"] }
 
 /// The platform this process can run builds for.
 pub fn host_platform() -> str needs { std.sys.Env } fails { Problem } {
