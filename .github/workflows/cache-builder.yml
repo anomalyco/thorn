@@ -74,11 +74,11 @@ jobs:
           )
           URL="https://github.com/anomalyco/thorn/releases/download/v${VERSION}/thorn-linux-arm64"
           curl -fsSL "$URL" -o "$BASE/bin/thorn"
-          curl -fsSL "${URL}.sig" -o "$BASE/bin/thorn.sig"
+          curl -fsSL "${URL}.v2.sig" -o "$BASE/bin/thorn.v2.sig"
           node -e '
             const { createHash, createPublicKey, verify } = require("crypto");
             const fs = require("fs");
-            const [binPath, sigPath, expected, pubHex] = process.argv.slice(1);
+            const [binPath, sigPath, version, expected, pubHex] = process.argv.slice(1);
             const bin = fs.readFileSync(binPath);
             const sig = fs.readFileSync(sigPath);
             const sha = createHash("sha256").update(bin).digest("hex");
@@ -88,11 +88,11 @@ jobs:
               format: "der",
               type: "spki",
             });
-            if (!verify(null, Buffer.from(`anomaly.thorn.linux-artifact.v1\n${sha}\n`), key, sig)) {
+            if (!verify(null, Buffer.from(`anomaly.thorn.stable.linux-artifact.v2\n${version}\n${sha}\n`), key, sig)) {
               throw Error("invalid Thorn release signature");
             }
-          ' "$BASE/bin/thorn" "$BASE/bin/thorn.sig" "${EXPECTED_SHA:-}" "$THORN_RELEASE_PUBKEY"
-          rm -f "$BASE/bin/thorn.sig"
+          ' "$BASE/bin/thorn" "$BASE/bin/thorn.v2.sig" "$VERSION" "${EXPECTED_SHA:-}" "$THORN_RELEASE_PUBKEY"
+          rm -f "$BASE/bin/thorn.v2.sig"
           chmod 0755 "$BASE/bin/thorn"
           "$BASE/bin/thorn" --version
           curl -fsSL "https://github.com/anomalyco/thorn-packages/archive/${REG_REV}.tar.gz" \
@@ -180,16 +180,16 @@ jobs:
             if ($expectedSha -notmatch '^[0-9a-f]{64}$') { throw 'invalid windows-amd64 sha256' }
           }
           $binPath = Join-Path $base 'bin\thorn.exe'
-          $sigPath = Join-Path $base 'bin\thorn.exe.sig'
+          $sigPath = Join-Path $base 'bin\thorn.exe.v2.sig'
           $url = "https://github.com/anomalyco/thorn/releases/download/v$($rel.version)/thorn-windows-x64.exe"
           curl.exe -fsSL $url -o $binPath
           if ($LASTEXITCODE) { throw 'failed to download thorn-windows-x64.exe' }
-          curl.exe -fsSL "$url.sig" -o $sigPath
-          if ($LASTEXITCODE) { throw 'failed to download thorn-windows-x64.exe.sig' }
+          curl.exe -fsSL "$url.v2.sig" -o $sigPath
+          if ($LASTEXITCODE) { throw 'failed to download thorn-windows-x64.exe.v2.sig' }
           $verifyScript = @'
           const { createHash, createPublicKey, verify } = require("crypto");
           const fs = require("fs");
-          const [binPath, sigPath, expected, pubHex] = process.argv.slice(1);
+          const [binPath, sigPath, version, expected, pubHex] = process.argv.slice(1);
           const bin = fs.readFileSync(binPath);
           const sig = fs.readFileSync(sigPath);
           const sha = createHash("sha256").update(bin).digest("hex");
@@ -199,12 +199,12 @@ jobs:
             format: "der",
             type: "spki",
           });
-          if (!verify(null, Buffer.from(`anomaly.thorn.windows-artifact.v1\n${sha}\n`), key, sig)) {
+          if (!verify(null, Buffer.from(`anomaly.thorn.stable.windows-artifact.v2\n${version}\n${sha}\n`), key, sig)) {
             throw Error("invalid Thorn release signature");
           }
           '@
           $expectedArg = if ($expectedSha) { $expectedSha } else { '-' }
-          & node -e $verifyScript $binPath $sigPath $expectedArg $env:THORN_RELEASE_PUBKEY
+          & node -e $verifyScript $binPath $sigPath $rel.version $expectedArg $env:THORN_RELEASE_PUBKEY
           if ($LASTEXITCODE) { throw 'Thorn release verification failed' }
           Remove-Item -Force $sigPath
           & $binPath --version
