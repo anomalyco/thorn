@@ -32,7 +32,7 @@ jobs:
       github.repository == 'anomalyco/thorn' &&
       github.ref == 'refs/heads/dev' &&
       (inputs.platform == 'linux-arm64' || inputs.platform == 'all')
-    environment: release
+    environment: builder
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm
     timeout-minutes: 180
     permissions:
@@ -102,7 +102,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd
         with:
           aws-region: us-east-1
-          role-to-assume: arn:aws:iam::604439173067:role/github/thorn-release
+          role-to-assume: arn:aws:iam::604439173067:role/github/thorn-builder
           role-duration-seconds: 900
           output-env-credentials: false
           output-credentials: true
@@ -139,7 +139,7 @@ jobs:
       github.repository == 'anomalyco/thorn' &&
       github.ref == 'refs/heads/dev' &&
       (inputs.platform == 'windows-amd64' || inputs.platform == 'all')
-    environment: release
+    environment: builder
     runs-on: blacksmith-8vcpu-windows-2025
     timeout-minutes: 180
     permissions:
@@ -221,7 +221,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd
         with:
           aws-region: us-east-1
-          role-to-assume: arn:aws:iam::604439173067:role/github/thorn-release
+          role-to-assume: arn:aws:iam::604439173067:role/github/thorn-builder
           role-duration-seconds: 900
           output-env-credentials: false
           output-credentials: true
