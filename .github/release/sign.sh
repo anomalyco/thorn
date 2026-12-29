@@ -22,13 +22,15 @@ sign_file() {
   openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$tmp/public.der" -in "$tmp/message" -sigfile "$1" >/dev/null
 }
 
-for platform in linux-x64 macos-arm64; do
+for platform in linux-x64 linux-arm64 macos-arm64 windows-x64; do
   file="dist/thorn-$platform"
+  [[ $platform == windows-* ]] && file+=".exe"
   [[ -f $file ]] || die "Missing $file"
   hash=$(sha256sum < "$file" | cut -d' ' -f1)
   printf 'anomaly.thorn.%s.%s-artifact.v2\n%s\n%s\n' "$channel" "${platform%-*}" "$v" "$hash" > "$tmp/message"
   sign_file "$file.v2.sig"
-  if [[ $channel == stable ]]; then
+  # Only linux-x64 and macos-arm64 had pre-v2 clients that check v1 signatures.
+  if [[ $channel == stable && ( $platform == linux-x64 || $platform == macos-arm64 ) ]]; then
     printf 'anomaly.thorn.%s-artifact.v1\n%s\n' "${platform%-*}" "$hash" > "$tmp/message"
     sign_file "$file.sig"
   fi

@@ -1,7 +1,7 @@
 # Thorn self-upgrade
 
 `thorn upgrade` explicitly follows Anomaly Release's `thorn/cli/stable`
-manifest on Linux x64 and Apple Silicon. `thorn update` updates a lockfile.
+manifest on Linux (x64 and arm64), Apple Silicon, and Windows x64. `thorn update` updates a lockfile.
 No other command checks for a Thorn release. `THORN_OFFLINE=1` refuses the check.
 
 The direct installer writes an `install.json` receipt beside the executable in
@@ -10,7 +10,7 @@ executable and receipt before updating. Homebrew users run
 `brew upgrade anomalyco/tap/thorn`; npm users upgrade `@anomaly/thorn`.
 
 The client fetches `https://anoma.ly/release/thorn/cli/stable.json` and
-follows `linux-x64` or `macos-arm64` plus the `-sig-v2` signature, which
+follows `linux-x64`, `linux-arm64`, `macos-arm64`, or `windows-x64` plus the `-sig-v2` signature, which
 binds the channel, version and digest ([RELEASING.md](RELEASING.md)). The
 manifest itself is unsigned, so the client also refuses:
 

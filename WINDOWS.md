@@ -2,8 +2,8 @@
 
 Thorn builds and runs natively on Windows 10/11 and Windows Server 2025
 (x86-64-v3, NTFS) as `windows-amd64`, without WSL, a daemon, administrator
-rights or Developer Mode. Prebuilt Windows release downloads are not published
-yet; build from source using the steps below.
+rights or Developer Mode. Releases publish `thorn-windows-x64.exe` (and
+`thorn-<version>-windows-x64.zip`), or build from source using the steps below.
 
 ## Prerequisites
 

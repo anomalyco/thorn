@@ -6,7 +6,9 @@ v=$(<VERSION)
 [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid VERSION $v" >&2; exit 1; }
 channel=${THORN_CHANNEL:-stable}
 [[ $channel == stable || $channel == dev ]] || { echo 'THORN_CHANNEL must be stable or dev' >&2; exit 1; }
+: "${THORN_LINUX_ARM64_BINARY:?set THORN_LINUX_ARM64_BINARY to the tested Linux arm64 executable}"
 : "${THORN_MAC_BINARY:?set THORN_MAC_BINARY to the tested Apple Silicon executable}"
+: "${THORN_WINDOWS_BINARY:?set THORN_WINDOWS_BINARY to the tested Windows x64 executable}"
 : "${THORN_RELEASE_KEY:?set THORN_RELEASE_KEY to the Ed25519 release key file}"
 [[ -z $(git status --porcelain) ]] || { echo 'commit or remove local changes first' >&2; exit 1; }
 head=$(git rev-parse HEAD)
@@ -28,8 +30,13 @@ built() {
     { echo "$file was not built by build.sh from $head, registry $revision and Blood $blood" >&2; exit 1; }
 }
 built bin/thorn bin/thorn.build
+built "$THORN_LINUX_ARM64_BINARY" "$THORN_LINUX_ARM64_BINARY.build"
 built "$THORN_MAC_BINARY" "$THORN_MAC_BINARY.build"
+built "$THORN_WINDOWS_BINARY" "$THORN_WINDOWS_BINARY.build"
+file "$THORN_LINUX_ARM64_BINARY" | grep 'ELF 64-bit LSB executable, ARM aarch64' >/dev/null
+! readelf -l "$THORN_LINUX_ARM64_BINARY" | grep -q INTERP
 file "$THORN_MAC_BINARY" | grep 'Mach-O 64-bit arm64' >/dev/null
+file "$THORN_WINDOWS_BINARY" | grep 'PE32+ executable.*x86-64' >/dev/null
 # Everything in dest is uploaded, and SHA256SUMS lists all of it.
 dest=$PWD/dist/$v
 rm -rf "$dest"
@@ -121,27 +128,38 @@ install -m644 README.md DOGFOOD.md UPGRADE.md MACOS.md THIRD_PARTY.md "$stage/$m
 tar -C "$stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "$mac" | gzip -n -9 > "$dest/$mac.tar.gz"
 macsha=$(sha256sum < "$dest/$mac.tar.gz" | cut -d' ' -f1)
 macurl=https://github.com/anomalyco/thorn/releases/download/v$v/$mac.tar.gz
+arm=thorn-$v-linux-arm64
+mkdir -p "$stage/$arm"
+install -m755 "$THORN_LINUX_ARM64_BINARY" "$dest/thorn-linux-arm64"
+install -m644 "$THORN_LINUX_ARM64_BINARY.build" "$dest/thorn-linux-arm64.build"
+install -m755 "$THORN_LINUX_ARM64_BINARY" "$stage/$arm/thorn"
+install -m644 README.md DOGFOOD.md UPGRADE.md MACOS.md WINDOWS.md THIRD_PARTY.md "$stage/$arm/"
+tar -C "$stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "$arm" | gzip -n -9 > "$dest/$arm.tar.gz"
+install -m755 "$THORN_WINDOWS_BINARY" "$dest/thorn-windows-x64.exe"
+install -m644 "$THORN_WINDOWS_BINARY.build" "$dest/thorn-windows-x64.exe.build"
 openssl pkey -in "$THORN_RELEASE_KEY" -pubout -outform DER > "$stage/public.der"
 key=$(tail -c 32 "$stage/public.der" | od -An -tx1 | tr -d ' \n')
 grep -Fq "let release_key = \"$key\"" src/upgrade.blood
-grep -Fq "302a300506032b6570032100$key" .github/workflows/publish.yml
+grep -Fq "expected_pub=$key" .github/release/sign.sh
 sign() {
   openssl pkeyutl -sign -rawin -inkey "$THORN_RELEASE_KEY" -in "$stage/message" -out "$1"
   openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$stage/public.der" -in "$stage/message" -sigfile "$1"
 }
-for platform in linux-x64 macos-arm64; do
+for platform in linux-x64 linux-arm64 macos-arm64 windows-x64; do
   file=$dest/thorn-$platform
+  [[ $platform == windows-* ]] && file+=".exe"
   hash=$(sha256sum < "$file" | cut -d' ' -f1)
   # v2 binds the channel and version. Clients before v2 only check v1, so only stable gets it.
   printf 'anomaly.thorn.%s.%s-artifact.v2\n%s\n%s\n' "$channel" "${platform%-*}" "$v" "$hash" > "$stage/message"
   sign "$file.v2.sig"
-  if [[ $channel == stable ]]; then
+  if [[ $channel == stable && ( $platform == linux-x64 || $platform == macos-arm64 ) ]]; then
     printf 'anomaly.thorn.%s-artifact.v1\n%s\n' "${platform%-*}" "$hash" > "$stage/message"
     sign "$file.sig"
   fi
   printf '%s' "$hash" > "$stage/$platform.sha"
 done
 sed -e "s/@VERSION@/$v/g" -e "s/@LINUX@/$(cat "$stage/linux-x64.sha")/" \
+  -e "s/@LINUX_ARM64@/$(cat "$stage/linux-arm64.sha")/" \
   -e "s/@MACOS@/$(cat "$stage/macos-arm64.sha")/" scripts/install.sh > "$dest/install.sh"
 bash -n "$dest/install.sh"
 cat > "$dest/thorn.rb" <<RB

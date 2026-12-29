@@ -8,10 +8,11 @@ echo "1bd87dd8ee6249d7d2ace5c407edd79b9e5d667814eae4b508d5b28c355c630c  $client"
 case "$1" in
   publish)
     targets=()
-    for platform in linux-x64 macos-arm64; do
+    for platform in linux-x64 linux-arm64 macos-arm64 windows-x64; do
       file="dist/thorn-$platform"
+      [[ $platform == windows-* ]] && file+=".exe"
       targets+=(--target "$platform=$file" --target "$platform-sig-v2=$file.v2.sig")
-      if [[ $CHANNEL == stable ]]; then
+      if [[ $CHANNEL == stable && ( $platform == linux-x64 || $platform == macos-arm64 ) ]]; then
         targets+=(--target "$platform-sig=$file.sig")
       fi
     done

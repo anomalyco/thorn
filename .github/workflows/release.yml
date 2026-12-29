@@ -33,6 +33,9 @@ env:
   CHANNEL: ${{ inputs.channel || 'dev' }}
   THORN_BOOTSTRAP_VERSION: "0.3.11"
   THORN_BOOTSTRAP_SHA256: "67148705493e2055ff7b361d729d6f5e7cf98fca8efc8734ee15465ff8e4691c"
+  # No thorn-linux-arm64 bootstrap release exists yet; use the locked Blood tarball directly.
+  BLOOD_BOOTSTRAP_VERSION: "0.0.19"
+  BLOOD_BOOTSTRAP_ARM64_SHA256: "248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90"
 
 jobs:
   linux:
@@ -151,6 +154,76 @@ jobs:
         with:
           name: win-ir
           path: thorn/.cache/win-ir.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  linux-arm64:
+    needs: linux
+    runs-on: blacksmith-8vcpu-ubuntu-2404-arm
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: thorn
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: anomalyco/thorn-packages
+          ref: ${{ needs.linux.outputs.registry_rev }}
+          fetch-depth: 1
+          path: thorn-packages
+          persist-credentials: false
+
+      - name: Install host build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            clang lld cmake ninja-build libarchive-tools binutils
+          # Ubuntu 24.04 restricts unprivileged user namespaces via AppArmor;
+          # Casket's Linux sandbox requires them.
+          [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Install pinned Blood for linux-arm64
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/blood/lib/blood" "$RUNNER_TEMP/blood/bin"
+          curl -fsSL "https://github.com/anomalyco/blood/releases/download/v${BLOOD_BOOTSTRAP_VERSION}/blood-${BLOOD_BOOTSTRAP_VERSION}-linux-arm64.tar.gz" \
+            -o "$RUNNER_TEMP/blood.tar.gz"
+          echo "${BLOOD_BOOTSTRAP_ARM64_SHA256}  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP/blood/lib/blood" -xzf "$RUNNER_TEMP/blood.tar.gz"
+          ln -s ../lib/blood/blood "$RUNNER_TEMP/blood/bin/blood"
+          echo "BLOOD=$RUNNER_TEMP/blood/bin/blood" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/blood/bin/blood" --version
+
+      - name: Build and test Thorn on Linux arm64
+        working-directory: thorn
+        env:
+          THORN_VERSION: ${{ needs.linux.outputs.version }}
+        run: |
+          set -euo pipefail
+          ./build.sh
+          source scripts/blood
+          "$blood" check
+          readelf -h bin/thorn | grep -q 'AArch64'
+          ! readelf -l bin/thorn | grep -q INTERP
+          ./bin/thorn --version
+          cat bin/thorn.build
+          tests/all.sh
+
+      - id: hash
+        working-directory: thorn
+        run: echo "digest=$(sha256sum bin/thorn | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-arm64
+          path: |
+            thorn/bin/thorn
+            thorn/bin/thorn.build
           retention-days: 1
           if-no-files-found: error
 
@@ -286,7 +359,7 @@ jobs:
           if-no-files-found: error
 
   package:
-    needs: [linux, macos]
+    needs: [linux, linux-arm64, macos, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -317,24 +390,42 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          name: linux-arm64
+          path: thorn/staging/linux-arm64
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
           name: macos
           path: thorn/staging/macos
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows
+          path: thorn/staging/windows
 
       - id: hash
         working-directory: thorn
         env:
           LINUX: ${{ needs.linux.outputs.linux }}
+          LINUX_ARM64: ${{ needs.linux-arm64.outputs.digest }}
           MAC: ${{ needs.macos.outputs.digest }}
+          WINDOWS: ${{ needs.windows.outputs.digest }}
           VERSION: ${{ needs.linux.outputs.version }}
         run: |
           set -euo pipefail
           mv staging/linux/thorn staging/thorn-linux-x64
           mv staging/linux/thorn.build staging/thorn-linux-x64.build
+          mv staging/linux-arm64/thorn staging/thorn-linux-arm64
+          mv staging/linux-arm64/thorn.build staging/thorn-linux-arm64.build
           mv staging/macos/thorn staging/thorn-macos-arm64
           mv staging/macos/thorn.build staging/thorn-macos-arm64.build
-          chmod 755 staging/thorn-linux-x64 staging/thorn-macos-arm64
+          mv staging/windows/thorn.exe staging/thorn-windows-x64.exe
+          mv staging/windows/thorn.build staging/thorn-windows-x64.exe.build
+          chmod 755 staging/thorn-linux-x64 staging/thorn-linux-arm64 staging/thorn-macos-arm64 staging/thorn-windows-x64.exe
           echo "$LINUX  staging/thorn-linux-x64" | sha256sum -c -
+          echo "$LINUX_ARM64  staging/thorn-linux-arm64" | sha256sum -c -
           echo "$MAC  staging/thorn-macos-arm64" | sha256sum -c -
+          echo "$WINDOWS  staging/thorn-windows-x64.exe" | sha256sum -c -
           [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bash .github/release/package.sh
           echo "digest=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -348,7 +439,7 @@ jobs:
           if-no-files-found: error
 
   check:
-    needs: [linux, macos, windows, package]
+    needs: [linux, linux-arm64, macos, windows, package]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     outputs:
@@ -357,10 +448,11 @@ jobs:
       - name: Require all build and packaging checks
         env:
           LINUX: ${{ needs.linux.result }}
+          LINUX_ARM64: ${{ needs.linux-arm64.result }}
           MACOS: ${{ needs.macos.result }}
           WINDOWS: ${{ needs.windows.result }}
           PACKAGE: ${{ needs.package.result }}
-        run: '[[ "$LINUX:$MACOS:$WINDOWS:$PACKAGE" == success:success:success:success ]]'
+        run: '[[ "$LINUX:$LINUX_ARM64:$MACOS:$WINDOWS:$PACKAGE" == success:success:success:success:success ]]'
 
   sign:
     needs: [linux, check]

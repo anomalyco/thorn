@@ -1,6 +1,6 @@
 # thorn
 
-Thorn installs command-line tools for Linux x86-64 and Apple Silicon (macOS 26+) from JavaScript recipes. Each version lives in its own immutable directory. Try a tool without adding it to your PATH, or install it for your user.
+Thorn installs command-line tools for Linux (x86-64 and arm64), Apple Silicon (macOS 26+), and Windows x64 from JavaScript recipes. Each version lives in its own immutable directory. Try a tool without adding it to your PATH, or install it for your user.
 
 You can also [embed Thorn in a Blood application](LIBRARY.md). The CLI uses the same typed package API.
 
