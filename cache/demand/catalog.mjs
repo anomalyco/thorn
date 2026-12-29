@@ -137,14 +137,14 @@ if (thornPath) {
     if (!response.ok) throw Error(`${path}: HTTP ${response.status}`)
     return Buffer.from(await response.arrayBuffer())
   }
-  const [cli, sig] = await Promise.all([download(url), download(`${url}.sig`)])
+  const [cli, sig] = await Promise.all([download(url), download(`${url}.v2.sig`)])
   cliSha = sha(cli)
   const key = createPublicKey({
     key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(releaseKey, "hex")]),
     format: "der",
     type: "spki",
   })
-  if (!verify(null, Buffer.from(`anomaly.thorn.${sigOs}-artifact.v1\n${cliSha}\n`), key, sig)) {
+  if (!verify(null, Buffer.from(`anomaly.thorn.stable.${sigOs}-artifact.v2\n${version}\n${cliSha}\n`), key, sig)) {
     throw Error("invalid Thorn release signature")
   }
   cliPath = resolve(join("image", process.platform === "win32" ? "thorn.exe" : "thorn"))
