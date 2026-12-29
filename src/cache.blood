@@ -258,7 +258,7 @@ priv fn fetch_signed(cfg: Config, work: str, key: str, dest: str, identity: Iden
     }
     if !trusted { fail problem("invalid cache signature") }
     let blob = "$work/cache.tar.zst"
-    ok(Sys.download(c("${cfg.cache_origin}/$key.tar.zst")?, c(blob)?, c("${cfg.root}/ca.pem")?, 100000000, 0, 0, 3))?
+    ok(Sys.download(c("${cfg.cache_origin}/$key.tar.zst")?, c(blob)?, c("${cfg.root}/ca.pem")?, 1073741824, 0, 0, 3))?
     if file_hash(blob)? != body[0..64] { fail problem("invalid cache blob") }
     import_record("$work/record", dest, blob, identity, body[64..128])?
 }
