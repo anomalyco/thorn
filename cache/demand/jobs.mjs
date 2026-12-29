@@ -1,11 +1,18 @@
 const hash = /^[a-f0-9]{64}$/
+export const PLATFORM_RE = /^[a-z][a-z0-9]*-[a-z0-9]+$/
+export const DEFAULT_PLATFORM = "linux-amd64"
 export const approved = (catalog, key) => hash.test(key) && Object.hasOwn(catalog, key)
+export const entryPlatform = entry => entry?.platform ?? DEFAULT_PLATFORM
+export const entryRunsOn = entry => entry?.runsOn ?? entry?.platform ?? DEFAULT_PLATFORM
 
 export const leaseTtl = 10 * 60_000
 export const limit = 6 * 60 * 60_000
 export const cooldown = 7 * 24 * 60 * 60_000
 export const maxAttempts = 3
-export const maxArchiveSize = 100_000_000
+export const maxArchiveSize = 1_073_741_824 // 1 GiB
+export const maxSingleSubmitSize = 50 * 1024 * 1024 // 50 MiB (under Cloudflare Pro's 100 MB body cap)
+export const maxPartSize = 64 * 1024 * 1024 // 64 MiB per multipart upload request
+export const maxPartCount = 10_000 // R2 multipart upload limit
 export const maxHeaderSize = 8 * 1024 * 1024
 export const SUBMIT_CONTENT_TYPE = "application/vnd.thorn.submit-v1"
 
@@ -243,44 +250,94 @@ export async function parseSubmitFrame(bodyStream) {
   return { header, archiveStream }
 }
 
+// Stream bytes while enforcing an exact length (and wrapping in FixedLengthStream
+// when available so R2 receives a known-length stream). Zero hashing CPU.
+function streamExactSize(sourceStream, expectedSize, label = "part") {
+  let total = 0
+  const checker = new TransformStream({
+    transform(chunk, controller) {
+      const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
+      total += bytes.length
+      if (total > expectedSize) {
+        controller.error(final(`${label} size mismatch: exceeded ${expectedSize}`))
+        return
+      }
+      controller.enqueue(bytes)
+    },
+    flush(controller) {
+      if (total !== expectedSize) {
+        controller.error(final(`${label} size mismatch: got ${total}, expected ${expectedSize}`))
+      }
+    },
+  })
+  if (typeof FixedLengthStream === "function") {
+    const fixed = new FixedLengthStream(expectedSize)
+    const transfer = sourceStream.pipeThrough(checker).pipeTo(fixed.writable)
+    return { body: fixed.readable, transfer }
+  }
+  const transfer = sourceStream.pipeTo(checker.writable)
+  return { body: checker.readable, transfer }
+}
+
 // Stream archive bytes through an incremental SHA-256 + exact-size verifier.
+// Uses Cloudflare Workers' native crypto.DigestStream when available (~0 ms JS CPU),
+// falling back to the pure-JS incremental SHA-256 in Node.js (no nodejs_compat needed).
 // Errors BEFORE emitting EOF if the size or SHA-256 does not match, so R2 never commits.
 export function verifyAndStreamArchive(archiveStream, expectedBlob, expectedSize) {
   if (!Number.isSafeInteger(expectedSize) || expectedSize < 1 || expectedSize > maxArchiveSize) {
     throw final(`invalid archive size ${expectedSize}`)
   }
-  const hasher = createSha256()
+  const digestStream = typeof crypto?.DigestStream === "function" ? new crypto.DigestStream("SHA-256") : null
+  const digestWriter = digestStream ? digestStream.getWriter() : null
+  if (digestStream) digestStream.digest.catch(() => {})
+  const hasher = digestStream ? null : createSha256()
   let total = 0
+  const abortDigest = () => { digestWriter?.abort().catch(() => {}) }
+
   const verifier = new TransformStream({
-    transform(chunk, controller) {
+    async transform(chunk, controller) {
       const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
       total += bytes.length
       if (total > expectedSize || total > maxArchiveSize) {
+        abortDigest()
         controller.error(final(`archive size mismatch: exceeded ${expectedSize}`))
         return
       }
-      hasher.update(bytes)
+      if (digestWriter) await digestWriter.write(bytes)
+      else hasher.update(bytes)
       controller.enqueue(bytes)
     },
-    flush(controller) {
+    async flush(controller) {
       if (total !== expectedSize) {
+        abortDigest()
         controller.error(final(`archive size mismatch: got ${total}, expected ${expectedSize}`))
         return
       }
-      const actual = hasher.digestHex()
+      let actual
+      if (digestWriter) {
+        await digestWriter.close()
+        actual = hex(new Uint8Array(await digestStream.digest))
+      } else {
+        actual = hasher.digestHex()
+      }
       if (actual !== expectedBlob) {
         controller.error(final(`blob digest mismatch: got ${actual}, expected ${expectedBlob}`))
-        return
       }
     },
   })
 
   if (typeof FixedLengthStream === "function") {
     const fixed = new FixedLengthStream(expectedSize)
-    const transfer = archiveStream.pipeThrough(verifier).pipeTo(fixed.writable)
+    const transfer = archiveStream.pipeThrough(verifier).pipeTo(fixed.writable).catch(err => {
+      abortDigest()
+      throw err
+    })
     return { body: fixed.readable, transfer }
   }
-  const transfer = archiveStream.pipeTo(verifier.writable)
+  const transfer = archiveStream.pipeTo(verifier.writable).catch(err => {
+    abortDigest()
+    throw err
+  })
   return { body: verifier.readable, transfer }
 }
 
@@ -340,6 +397,8 @@ export async function publish(bucket, secret, key, { blob, digest: tree, body, t
 }
 
 const jobKey = key => `job:${key}`
+const uploadKey = (key, uploadId) => `upload:${key}:${uploadId}`
+const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status,
   headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
@@ -373,7 +432,8 @@ export async function enqueue({ storage, bucket, catalog, key, now = Date.now() 
   return enqueued
 }
 
-export async function claim({ storage, bucket, catalog, release = null, now = Date.now() }) {
+export async function claim({ storage, bucket, catalog, release = null, platforms = [DEFAULT_PLATFORM], now = Date.now() }) {
+  const allowed = new Set(platforms)
   const entries = await storage.list({ prefix: "job:" })
   const queued = []
   const expired = []
@@ -416,6 +476,7 @@ export async function claim({ storage, bucket, catalog, release = null, now = Da
   queued.sort((a, b) => (a.queuedAt ?? 0) - (b.queuedAt ?? 0))
 
   for (const candidate of queued) {
+    if (!allowed.has(entryRunsOn(catalog[candidate.key]))) continue
     if (await bucket.head(`v1/${candidate.key}`)) {
       await storage.put(jobKey(candidate.key), {
         key: candidate.key,
@@ -443,10 +504,15 @@ export async function claim({ storage, bucket, catalog, release = null, now = Da
       await tx.put(jobKey(candidate.key), claimed)
     })
     if (claimed) {
+      const rawEntry = catalog[claimed.key]
       await writeStatus(bucket, claimed.key, "building", now, claimed.attempt, { leaseId })
       return {
         key: claimed.key,
-        entry: catalog[claimed.key],
+        entry: {
+          ...rawEntry,
+          platform: entryPlatform(rawEntry),
+          runsOn: entryRunsOn(rawEntry),
+        },
         leaseId,
         leaseExpiresAt: claimed.leaseExpiresAt,
         ...(release ? { release } : {}),
@@ -454,6 +520,23 @@ export async function claim({ storage, bucket, catalog, release = null, now = Da
     }
   }
   return null
+}
+
+export async function queueStatus({ storage, catalog }) {
+  const entries = await storage.list({ prefix: "job:" })
+  const platforms = {}
+  const totals = { queued: 0, leased: 0, failed: 0, published: 0 }
+  for (const [, job] of entries) {
+    if (!job || !approved(catalog, job.key)) continue
+    if (!Object.hasOwn(totals, job.state)) continue
+    const host = entryRunsOn(catalog[job.key])
+    if (!Object.hasOwn(platforms, host)) {
+      platforms[host] = { queued: 0, leased: 0, failed: 0, published: 0 }
+    }
+    platforms[host][job.state] += 1
+    totals[job.state] += 1
+  }
+  return { platforms, totals }
 }
 
 export async function heartbeat({ storage, bucket, catalog, key, leaseId, now = Date.now() }) {
@@ -573,6 +656,224 @@ export async function submit({ storage, bucket, catalog, secret, key, archiveSiz
   }
 }
 
+function isLeaseMismatch(existing, leaseId, now, upload = null) {
+  if (upload?.leaseId && leaseId !== upload.leaseId) return true
+  if (existing && existing.state === "leased" && existing.leaseExpiresAt > now && leaseId !== existing.leaseId) {
+    return true
+  }
+  return false
+}
+
+// Start a staged R2 multipart upload (no signature is created until complete()
+// verifies the assembled object's exact size and R2 enforces its SHA-256).
+export async function submitInit({ storage, bucket, catalog, key, header, now = Date.now() }) {
+  if (!approved(catalog, key)) return { status: 404 }
+  if (!header || typeof header !== "object") return { status: 400, body: { error: "invalid JSON body" } }
+  const { archiveSize, partCount } = header
+  if (!Number.isSafeInteger(archiveSize) || archiveSize < 1 || archiveSize > maxArchiveSize) {
+    return { status: 400, body: { error: `invalid archive size ${archiveSize}` } }
+  }
+  if (!Number.isSafeInteger(partCount) || partCount < 1 || partCount > maxPartCount || partCount > archiveSize) {
+    return { status: 400, body: { error: `invalid part count ${partCount}` } }
+  }
+
+  const existing = await storage.get(jobKey(key))
+  if (isLeaseMismatch(existing, header.leaseId, now)) {
+    return { status: 409, body: { error: "lease mismatch" } }
+  }
+
+  if (await bucket.head(`v1/${key}`)) {
+    const attempt = existing?.attempt ?? 0
+    await storage.put(jobKey(key), { key, state: "published", at: now, attempt })
+    await writeStatus(bucket, key, "exists", now, attempt)
+    return { status: 200, body: { state: "exists", key } }
+  }
+
+  let record
+  try {
+    record = await verifySubmission(header, catalog[key], key)
+  } catch (err) {
+    return { status: 422, body: { error: err.message } }
+  }
+
+  const uploadId = crypto.randomUUID()
+  const stagingKey = `staging/${key}-${uploadId}`
+  const mpu = await bucket.createMultipartUpload(stagingKey)
+  await storage.put(uploadKey(key, uploadId), {
+    uploadId,
+    r2UploadId: mpu.uploadId,
+    stagingKey,
+    key,
+    leaseId: header.leaseId ?? null,
+    blob: record.blob,
+    digest: record.digest,
+    archiveSize,
+    partCount,
+    parts: {},
+    createdAt: now,
+  })
+  return { status: 200, body: { state: "uploading", key, uploadId, partCount } }
+}
+
+export async function submitPart({ storage, bucket, catalog, key, uploadId, leaseId, partNumber, partSize, bodyStream, now = Date.now() }) {
+  const cancelBody = () => bodyStream?.cancel?.().catch(() => {})
+  if (!approved(catalog, key)) {
+    await cancelBody()
+    return { status: 404 }
+  }
+  if (typeof uploadId !== "string" || !UUID_RE.test(uploadId)) {
+    await cancelBody()
+    return { status: 400, body: { error: "invalid uploadId" } }
+  }
+  const upload = await storage.get(uploadKey(key, uploadId))
+  if (!upload) {
+    await cancelBody()
+    return { status: 404, body: { error: "upload not found" } }
+  }
+  const existing = await storage.get(jobKey(key))
+  if (isLeaseMismatch(existing, leaseId, now, upload)) {
+    await cancelBody()
+    return { status: 409, body: { error: "lease mismatch" } }
+  }
+  if (!Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > upload.partCount) {
+    await cancelBody()
+    return { status: 400, body: { error: `invalid part number ${partNumber}` } }
+  }
+  if (!Number.isSafeInteger(partSize) || partSize < 1 || partSize > maxPartSize || partSize > upload.archiveSize) {
+    await cancelBody()
+    return { status: 400, body: { error: `invalid part size ${partSize}` } }
+  }
+  if (!bodyStream) {
+    return { status: 400, body: { error: "missing request body" } }
+  }
+
+  try {
+    const mpu = bucket.resumeMultipartUpload(upload.stagingKey, upload.r2UploadId)
+    const { body, transfer } = streamExactSize(bodyStream, partSize, "part")
+    const [, uploaded] = await Promise.all([
+      transfer,
+      mpu.uploadPart(partNumber, body),
+    ])
+    let saved = false
+    await storage.transaction(async tx => {
+      const fresh = await tx.get(uploadKey(key, uploadId))
+      if (!fresh) return
+      fresh.parts[partNumber] = { partNumber, etag: uploaded.etag, size: partSize }
+      await tx.put(uploadKey(key, uploadId), fresh)
+      saved = true
+    })
+    if (!saved) return { status: 404, body: { error: "upload not found" } }
+    return { status: 200, body: { ok: true, partNumber, etag: uploaded.etag, size: partSize } }
+  } catch (err) {
+    return { status: err.final ? 422 : 500, body: { error: err.message } }
+  }
+}
+
+export async function submitComplete({ storage, bucket, catalog, secret, key, uploadId, leaseId, now = Date.now() }) {
+  if (!approved(catalog, key)) return { status: 404 }
+  if (typeof uploadId !== "string" || !UUID_RE.test(uploadId)) {
+    return { status: 400, body: { error: "invalid uploadId" } }
+  }
+  const uKey = uploadKey(key, uploadId)
+  const upload = await storage.get(uKey)
+  if (!upload) return { status: 404, body: { error: "upload not found" } }
+
+  const existing = await storage.get(jobKey(key))
+  if (isLeaseMismatch(existing, leaseId, now, upload)) {
+    return { status: 409, body: { error: "lease mismatch" } }
+  }
+
+  const mpu = bucket.resumeMultipartUpload(upload.stagingKey, upload.r2UploadId)
+  const abortAndClear = async () => {
+    await mpu.abort().catch(() => {})
+    await bucket.delete(upload.stagingKey).catch(() => {})
+    await storage.delete(uKey)
+  }
+
+  const orderedParts = []
+  let totalSize = 0
+  for (let n = 1; n <= upload.partCount; n++) {
+    const part = upload.parts[n]
+    if (!part || !part.etag) {
+      await abortAndClear()
+      return { status: 422, body: { error: `missing part ${n}` } }
+    }
+    orderedParts.push({ partNumber: n, etag: part.etag })
+    totalSize += part.size
+  }
+  if (totalSize !== upload.archiveSize) {
+    await abortAndClear()
+    return { status: 422, body: { error: `archive size mismatch: got ${totalSize}, expected ${upload.archiveSize}` } }
+  }
+
+  if (await bucket.head(`v1/${key}`)) {
+    await abortAndClear()
+    const attempt = existing?.attempt ?? 0
+    await storage.put(jobKey(key), { key, state: "published", at: now, attempt })
+    await writeStatus(bucket, key, "exists", now, attempt)
+    return { status: 200, body: { state: "exists", key } }
+  }
+
+  try {
+    await mpu.complete(orderedParts)
+  } catch (err) {
+    await abortAndClear()
+    return { status: 422, body: { error: `multipart complete failed: ${err.message}` } }
+  }
+
+  try {
+    const staged = await bucket.get(upload.stagingKey)
+    if (!staged) throw final("staged archive missing")
+    if (staged.size !== upload.archiveSize) {
+      await staged.body?.cancel?.().catch(() => {})
+      throw final(`archive size mismatch: got ${staged.size}, expected ${upload.archiveSize}`)
+    }
+    // Stream the staged object directly to v1/<key>: R2 natively enforces both
+    // sha256 === upload.blob and onlyIf: { etagDoesNotMatch: "*" } atomically
+    // before committing the signed object (zero JS hashing CPU).
+    const state = await publish(bucket, secret, key, {
+      blob: upload.blob,
+      digest: upload.digest,
+      body: staged.body,
+      transfer: Promise.resolve(),
+    })
+    const attempt = existing?.attempt ?? 1
+    await storage.put(jobKey(key), { key, state: "published", at: now, attempt })
+    await writeStatus(bucket, key, state, now, attempt)
+    return { status: 200, body: { state, key, blob: upload.blob, digest: upload.digest } }
+  } catch (err) {
+    if (err.final) return { status: 422, body: { error: err.message } }
+    if (/sha-?256|checksum|digest/i.test(err.message ?? "")) {
+      return { status: 422, body: { error: `blob digest mismatch: ${err.message}` } }
+    }
+    return { status: 500, body: { error: err.message } }
+  } finally {
+    await bucket.delete(upload.stagingKey).catch(() => {})
+    await storage.delete(uKey)
+  }
+}
+
+export async function submitAbort({ storage, bucket, catalog, key, uploadId, leaseId, now = Date.now() }) {
+  if (!approved(catalog, key)) return { status: 404 }
+  if (typeof uploadId !== "string" || !UUID_RE.test(uploadId)) {
+    return { status: 400, body: { error: "invalid uploadId" } }
+  }
+  const uKey = uploadKey(key, uploadId)
+  const upload = await storage.get(uKey)
+  if (!upload) return { status: 404, body: { error: "upload not found" } }
+
+  const existing = await storage.get(jobKey(key))
+  if (isLeaseMismatch(existing, leaseId, now, upload)) {
+    return { status: 409, body: { error: "lease mismatch" } }
+  }
+
+  const mpu = bucket.resumeMultipartUpload(upload.stagingKey, upload.r2UploadId)
+  await mpu.abort().catch(() => {})
+  await bucket.delete(upload.stagingKey).catch(() => {})
+  await storage.delete(uKey)
+  return { status: 200, body: { ok: true } }
+}
+
 export async function handleRequest(req, { storage, bucket, catalog, secret, token, release = null, now = Date.now() }) {
   if (req.method !== "POST") return statusResp(404)
   const raw = new URL(req.url).pathname
@@ -583,8 +884,29 @@ export async function handleRequest(req, { storage, bucket, catalog, secret, tok
     if (!await verifyToken(req.headers.get("Authorization"), token)) return statusResp(401)
 
     if (pathname === "/internal/claim") {
-      const claimed = await claim({ storage, bucket, catalog, release, now })
+      let platforms = [DEFAULT_PLATFORM]
+      const rawBody = await req.text()
+      if (rawBody.trim()) {
+        let payload
+        try {
+          payload = JSON.parse(rawBody)
+        } catch {
+          return json({ error: "invalid JSON body" }, 400)
+        }
+        if (payload?.platforms !== undefined) {
+          if (!Array.isArray(payload.platforms) || payload.platforms.length === 0 ||
+              !payload.platforms.every(p => typeof p === "string" && PLATFORM_RE.test(p))) {
+            return json({ error: "invalid platforms" }, 400)
+          }
+          platforms = [...new Set(payload.platforms)]
+        }
+      }
+      const claimed = await claim({ storage, bucket, catalog, release, platforms, now })
       return claimed ? json(claimed, 200) : statusResp(204)
+    }
+
+    if (pathname === "/internal/queue-status") {
+      return json(await queueStatus({ storage, catalog }), 200)
     }
 
     const hb = /^\/internal\/heartbeat\/([a-f0-9]{64})$/.exec(pathname)
@@ -596,6 +918,64 @@ export async function handleRequest(req, { storage, bucket, catalog, secret, tok
       }
       const res = await heartbeat({ storage, bucket, catalog, key: hb[1], leaseId, now })
       return res.status === 200 ? json({ ok: true, leaseExpiresAt: res.leaseExpiresAt }, 200) : statusResp(res.status)
+    }
+
+    const subInit = /^\/internal\/submit\/([a-f0-9]{64})\/init$/.exec(pathname)
+    if (subInit) {
+      const header = await req.json().catch(() => null)
+      const res = await submitInit({ storage, bucket, catalog, key: subInit[1], header, now })
+      return res.body ? json(res.body, res.status) : statusResp(res.status)
+    }
+
+    const subPart = /^\/internal\/submit\/([a-f0-9]{64})\/part\/([1-9][0-9]*)$/.exec(pathname)
+    if (subPart) {
+      const uploadId = req.headers.get("X-Upload-Id")
+      const leaseId = req.headers.get("X-Lease-Id") ?? undefined
+      const partSize = Number(req.headers.get("X-Part-Size") ?? req.headers.get("Content-Length"))
+      const res = await submitPart({
+        storage,
+        bucket,
+        catalog,
+        key: subPart[1],
+        uploadId,
+        leaseId,
+        partNumber: Number(subPart[2]),
+        partSize,
+        bodyStream: req.body,
+        now,
+      })
+      return res.body ? json(res.body, res.status) : statusResp(res.status)
+    }
+
+    const subComplete = /^\/internal\/submit\/([a-f0-9]{64})\/complete$/.exec(pathname)
+    if (subComplete) {
+      const payload = await req.json().catch(() => ({}))
+      const res = await submitComplete({
+        storage,
+        bucket,
+        catalog,
+        secret,
+        key: subComplete[1],
+        uploadId: payload?.uploadId ?? req.headers.get("X-Upload-Id"),
+        leaseId: payload?.leaseId ?? req.headers.get("X-Lease-Id") ?? undefined,
+        now,
+      })
+      return res.body ? json(res.body, res.status) : statusResp(res.status)
+    }
+
+    const subAbort = /^\/internal\/submit\/([a-f0-9]{64})\/abort$/.exec(pathname)
+    if (subAbort) {
+      const payload = await req.json().catch(() => ({}))
+      const res = await submitAbort({
+        storage,
+        bucket,
+        catalog,
+        key: subAbort[1],
+        uploadId: payload?.uploadId ?? req.headers.get("X-Upload-Id"),
+        leaseId: payload?.leaseId ?? req.headers.get("X-Lease-Id") ?? undefined,
+        now,
+      })
+      return res.body ? json(res.body, res.status) : statusResp(res.status)
     }
 
     const sub = /^\/internal\/submit\/([a-f0-9]{64})$/.exec(pathname)
