@@ -1,0 +1,272 @@
+name: Cache Builder
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Builder host platform to drain
+        type: choice
+        options: [linux-arm64, windows-amd64, all]
+        required: true
+        default: all
+      max_jobs:
+        description: Maximum jobs to build per platform runner
+        type: string
+        required: true
+        default: "10"
+      stage:
+        description: Cache coordinator stage
+        type: choice
+        options: [production, dev]
+        required: true
+        default: production
+
+permissions:
+  contents: read
+
+env:
+  THORN_RELEASE_PUBKEY: "283b72400871191a76edd2680d03ce48df5969ae4259ab4494481694532f9441"
+
+jobs:
+  linux-arm64:
+    if: >-
+      github.repository == 'anomalyco/thorn' &&
+      github.ref == 'refs/heads/dev' &&
+      (inputs.platform == 'linux-arm64' || inputs.platform == 'all')
+    environment: release
+    runs-on: blacksmith-8vcpu-ubuntu-2404-arm
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: thorn-cache-builder-linux-arm64-${{ inputs.stage }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+
+      - name: Enable unprivileged user namespaces for Casket
+        run: |
+          set -euo pipefail
+          [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Install and verify pinned Thorn CLI and registry
+        run: |
+          set -euo pipefail
+          BASE="$RUNNER_TEMP/thorn-builder"
+          mkdir -p "$BASE/bin" "$BASE/registry" "$BASE/store" "$BASE/work"
+          read -r VERSION REG_REV EXPECTED_SHA < <(
+            node -e '
+              const r = JSON.parse(require("fs").readFileSync("cache/demand/image/release.json", "utf8"));
+              if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(r.version)) throw Error("invalid release version");
+              if (!/^[0-9a-f]{40}$/.test(r.registry)) throw Error("invalid registry commit");
+              const sha = r.binaries?.["linux-arm64"] || "";
+              if (sha && !/^[0-9a-f]{64}$/.test(sha)) throw Error("invalid linux-arm64 sha256");
+              console.log(r.version, r.registry, sha);
+            '
+          )
+          URL="https://github.com/anomalyco/thorn/releases/download/v${VERSION}/thorn-linux-arm64"
+          curl -fsSL "$URL" -o "$BASE/bin/thorn"
+          curl -fsSL "${URL}.sig" -o "$BASE/bin/thorn.sig"
+          node -e '
+            const { createHash, createPublicKey, verify } = require("crypto");
+            const fs = require("fs");
+            const [binPath, sigPath, expected, pubHex] = process.argv.slice(1);
+            const bin = fs.readFileSync(binPath);
+            const sig = fs.readFileSync(sigPath);
+            const sha = createHash("sha256").update(bin).digest("hex");
+            if (expected && expected !== "-" && sha !== expected) throw Error(`sha256 mismatch: got ${sha}, expected ${expected}`);
+            const key = createPublicKey({
+              key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(pubHex, "hex")]),
+              format: "der",
+              type: "spki",
+            });
+            if (!verify(null, Buffer.from(`anomaly.thorn.linux-artifact.v1\n${sha}\n`), key, sig)) {
+              throw Error("invalid Thorn release signature");
+            }
+          ' "$BASE/bin/thorn" "$BASE/bin/thorn.sig" "${EXPECTED_SHA:-}" "$THORN_RELEASE_PUBKEY"
+          rm -f "$BASE/bin/thorn.sig"
+          chmod 0755 "$BASE/bin/thorn"
+          "$BASE/bin/thorn" --version
+          curl -fsSL "https://github.com/anomalyco/thorn-packages/archive/${REG_REV}.tar.gz" \
+            | tar -xzf - --strip-components=1 -C "$BASE/registry"
+
+      - id: aws
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd
+        with:
+          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::604439173067:role/github/thorn-release
+          role-duration-seconds: 900
+          output-env-credentials: false
+          output-credentials: true
+
+      - name: Drain linux-arm64 build queue
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
+          STAGE: ${{ inputs.stage }}
+          MAX_JOBS: ${{ inputs.max_jobs }}
+        run: |
+          set -euo pipefail
+          [[ "$MAX_JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "invalid max_jobs" >&2; exit 1; }
+          case "$STAGE" in
+            production) COORDINATOR_URL="https://anoma.ly/thorn/builder" ;;
+            dev) COORDINATOR_URL="https://dev.anoma.ly/thorn/builder" ;;
+            *) echo "invalid stage" >&2; exit 1 ;;
+          esac
+          BASE="$RUNNER_TEMP/thorn-builder"
+          export COORDINATOR_URL
+          export THORN_BUILDER_VM=0
+          export THORN_BUILDER_PLATFORMS=linux-arm64
+          export THORN_BIN="$BASE/bin/thorn"
+          export THORN_REGISTRY="$BASE/registry"
+          export THORN_HOME="$BASE/store"
+          export THORN_WORK_DIR="$BASE/work"
+          export THORN_CACHE=1
+          bash .github/release/with-secrets.sh "BUILDER_TOKEN=thorn/${STAGE}/BUILDER_TOKEN" \
+            -- node cache/builder/builder.mjs --drain --max-jobs "$MAX_JOBS"
+
+  windows-amd64:
+    if: >-
+      github.repository == 'anomalyco/thorn' &&
+      github.ref == 'refs/heads/dev' &&
+      (inputs.platform == 'windows-amd64' || inputs.platform == 'all')
+    environment: release
+    runs-on: blacksmith-8vcpu-windows-2025
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: thorn-cache-builder-windows-amd64-${{ inputs.stage }}
+      cancel-in-progress: false
+    steps:
+      - name: Preserve LF line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+
+      - name: Install and verify pinned Thorn CLI and registry
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = Join-Path $env:RUNNER_TEMP 'thorn-builder'
+          foreach ($sub in @('bin', 'registry', 'store', 'work')) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $base $sub) | Out-Null
+          }
+          $rel = Get-Content -Raw 'cache/demand/image/release.json' | ConvertFrom-Json
+          if ($rel.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'invalid release version' }
+          if ($rel.registry -notmatch '^[0-9a-f]{40}$') { throw 'invalid registry commit' }
+          $expectedSha = ''
+          if ($rel.binaries -and $rel.binaries.'windows-amd64') {
+            $expectedSha = [string]$rel.binaries.'windows-amd64'
+            if ($expectedSha -notmatch '^[0-9a-f]{64}$') { throw 'invalid windows-amd64 sha256' }
+          }
+          $binPath = Join-Path $base 'bin\thorn.exe'
+          $sigPath = Join-Path $base 'bin\thorn.exe.sig'
+          $url = "https://github.com/anomalyco/thorn/releases/download/v$($rel.version)/thorn-windows-x64.exe"
+          curl.exe -fsSL $url -o $binPath
+          if ($LASTEXITCODE) { throw 'failed to download thorn-windows-x64.exe' }
+          curl.exe -fsSL "$url.sig" -o $sigPath
+          if ($LASTEXITCODE) { throw 'failed to download thorn-windows-x64.exe.sig' }
+          $verifyScript = @'
+          const { createHash, createPublicKey, verify } = require("crypto");
+          const fs = require("fs");
+          const [binPath, sigPath, expected, pubHex] = process.argv.slice(1);
+          const bin = fs.readFileSync(binPath);
+          const sig = fs.readFileSync(sigPath);
+          const sha = createHash("sha256").update(bin).digest("hex");
+          if (expected && expected !== "-" && sha !== expected) throw Error(`sha256 mismatch: got ${sha}, expected ${expected}`);
+          const key = createPublicKey({
+            key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(pubHex, "hex")]),
+            format: "der",
+            type: "spki",
+          });
+          if (!verify(null, Buffer.from(`anomaly.thorn.windows-artifact.v1\n${sha}\n`), key, sig)) {
+            throw Error("invalid Thorn release signature");
+          }
+          '@
+          $expectedArg = if ($expectedSha) { $expectedSha } else { '-' }
+          & node -e $verifyScript $binPath $sigPath $expectedArg $env:THORN_RELEASE_PUBKEY
+          if ($LASTEXITCODE) { throw 'Thorn release verification failed' }
+          Remove-Item -Force $sigPath
+          & $binPath --version
+          if ($LASTEXITCODE) { throw 'thorn.exe --version failed' }
+
+          $regTar = Join-Path $base 'registry.tar.gz'
+          curl.exe -fsSL "https://github.com/anomalyco/thorn-packages/archive/$($rel.registry).tar.gz" -o $regTar
+          if ($LASTEXITCODE) { throw 'failed to download thorn-packages' }
+          tar.exe -xzf $regTar --strip-components=1 -C (Join-Path $base 'registry')
+          if ($LASTEXITCODE) { throw 'failed to extract thorn-packages' }
+          Remove-Item -Force $regTar
+
+      - id: aws
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd
+        with:
+          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::604439173067:role/github/thorn-release
+          role-duration-seconds: 900
+          output-env-credentials: false
+          output-credentials: true
+
+      - name: Drain windows-amd64 build queue
+        shell: pwsh
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
+          STAGE: ${{ inputs.stage }}
+          MAX_JOBS: ${{ inputs.max_jobs }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:MAX_JOBS -notmatch '^[1-9][0-9]*$') { throw 'invalid max_jobs' }
+          switch ($env:STAGE) {
+            'production' { $env:COORDINATOR_URL = 'https://anoma.ly/thorn/builder' }
+            'dev' { $env:COORDINATOR_URL = 'https://dev.anoma.ly/thorn/builder' }
+            default { throw 'invalid stage' }
+          }
+          $secretId = "thorn/$($env:STAGE)/BUILDER_TOKEN"
+          $token = (& aws secretsmanager get-secret-value --region us-east-1 --secret-id $secretId --query SecretString --output text)
+          if ($LASTEXITCODE -or [string]::IsNullOrWhiteSpace($token) -or $token -eq 'None') {
+            throw "Could not read $secretId"
+          }
+          $token = ($token -join "`n").Trim()
+          foreach ($line in ($token -split "`r?`n")) {
+            if ($line) { Write-Output "::add-mask::$line" }
+          }
+          # Drop AWS credentials before invoking the builder (mirrors with-secrets.sh).
+          Remove-Item Env:AWS_ACCESS_KEY_ID, Env:AWS_SECRET_ACCESS_KEY, Env:AWS_SESSION_TOKEN -ErrorAction SilentlyContinue
+
+          $base = Join-Path $env:RUNNER_TEMP 'thorn-builder'
+          $env:BUILDER_TOKEN = $token
+          $token = $null
+          $env:THORN_BUILDER_VM = '0'
+          $env:THORN_BUILDER_PLATFORMS = 'windows-amd64'
+          $env:THORN_BIN = Join-Path $base 'bin\thorn.exe'
+          $env:THORN_REGISTRY = Join-Path $base 'registry'
+          $env:THORN_HOME = Join-Path $base 'store'
+          $env:THORN_WORK_DIR = Join-Path $base 'work'
+          $env:THORN_CACHE = '1'
+          try {
+            & node cache/builder/builder.mjs --drain --max-jobs $env:MAX_JOBS
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item Env:BUILDER_TOKEN -ErrorAction SilentlyContinue
+          }
