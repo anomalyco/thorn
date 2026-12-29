@@ -21,7 +21,7 @@ for test in "${tests[@]}"; do
   case $? in
     0) echo "pass $test" ;;
     77) echo "skip $test: $(tail -1 .cache/all.log)" ;;
-    *) echo "FAIL $test"; tail -20 .cache/all.log; failed=1 ;;
+    *) echo "FAIL $test"; grep -n -A 12 '^not ok ' .cache/all.log | head -40 || true; tail -30 .cache/all.log; failed=1 ;;
   esac
 done
 rm -f .cache/all.log

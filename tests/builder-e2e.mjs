@@ -191,8 +191,9 @@ test("end-to-end: real bin/thorn + builder.mjs --once -> local coordinator -> ve
       shell: rootStep.action.script ? shell : "",
     }
     const buildKey = sha256(JSON.stringify(identity))
+    const hostPlatform = rootStep.action.platform
     const catalog = {
-      [buildKey]: { spec: "tiny", plan: sha256(planRaw) },
+      [buildKey]: { spec: "tiny", plan: sha256(planRaw), platform: hostPlatform, runsOn: rootStep.action.runsOn },
     }
 
     // 3. Spin up a local HTTP coordinator running the real cache/demand/jobs.mjs handler.
@@ -259,6 +260,7 @@ test("end-to-end: real bin/thorn + builder.mjs --once -> local coordinator -> ve
       THORN_HOME: builderHome,
       THORN_WORK_DIR: builderWork,
       THORN_BUILDER_VM: "0",
+      THORN_BUILDER_PLATFORMS: rootStep.action.runsOn,
       THORN_CORES: "4",
       THORN_CACHE: "0",
       THORN_OFFLINE: "1",
