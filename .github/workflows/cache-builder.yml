@@ -163,19 +163,73 @@ jobs:
           node-version: 24.24.0
           package-manager-cache: false
 
-      - name: Install Windows build tools (ninja, nasm) and grant AppContainer read access
+      - name: Install Windows build tools (ninja, nasm) and grant LPAC read access
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           choco install -y ninja nasm --no-progress
           if ($LASTEXITCODE) { throw 'choco install failed' }
-          # Casket runs Windows builds inside an AppContainer (ALL APPLICATION PACKAGES = S-1-15-2-1).
-          # Program Files and Windows already grant RX; ensure tool directories outside them do too.
-          foreach ($dir in @('C:\ProgramData\chocolatey\bin', 'C:\ProgramData\chocolatey\lib\ninja', 'C:\Program Files\NASM', 'C:\Strawberry', 'C:\hostedtoolcache\windows\go')) {
+          # Casket runs Windows builds inside an LPAC (Less Privileged AppContainer),
+          # which ignores ALL APPLICATION PACKAGES (S-1-15-2-1) and requires
+          # ALL RESTRICTED APPLICATION PACKAGES (S-1-15-2-2) on read/exec paths.
+          # Only grant to build toolchain directories (never workspace, RUNNER_TEMP, or Users).
+          $dirs = @(
+            'C:\Program Files\Microsoft Visual Studio',
+            'C:\Program Files (x86)\Microsoft Visual Studio',
+            'C:\Program Files (x86)\Windows Kits',
+            'C:\Program Files\CMake',
+            'C:\Program Files\NASM',
+            'C:\Program Files\Go',
+            'C:\Program Files\LLVM',
+            'C:\Program Files\Git',
+            'C:\Program Files\PowerShell',
+            'C:\ProgramData\chocolatey\bin',
+            'C:\ProgramData\chocolatey\lib\ninja',
+            'C:\Strawberry',
+            'C:\hostedtoolcache\windows\go'
+          )
+          # Non-recursive (OI)(CI) propagates automatically via NTFS inheritance and is fast.
+          foreach ($dir in $dirs) {
             if (Test-Path -LiteralPath $dir) {
-              icacls $dir /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /C /Q | Out-Null
+              Write-Output "granting LPAC RX: $dir"
+              icacls $dir /grant '*S-1-15-2-2:(OI)(CI)(RX)' /C /Q | Out-Null
             }
           }
+          # Also grant LPAC RX on parent traversal dirs (non-inheriting) so path lookup succeeds.
+          foreach ($p in @('C:\Program Files', 'C:\Program Files (x86)', 'C:\ProgramData', 'C:\ProgramData\chocolatey', 'C:\ProgramData\chocolatey\lib', 'C:\hostedtoolcache', 'C:\hostedtoolcache\windows')) {
+            if (Test-Path -LiteralPath $p) {
+              icacls $p /grant '*S-1-15-2-2:(RX)' /C /Q | Out-Null
+            }
+          }
+          # System32 utilities invoked by recipes and vcvars64.bat (owned by TrustedInstaller).
+          $sysFiles = @(
+            'C:\Windows\System32\cmd.exe',
+            'C:\Windows\System32\reg.exe',
+            'C:\Windows\System32\findstr.exe',
+            'C:\Windows\System32\find.exe',
+            'C:\Windows\System32\where.exe',
+            'C:\Windows\System32\chcp.com',
+            'C:\Windows\System32\xcopy.exe',
+            'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+          )
+          foreach ($f in $sysFiles) {
+            if (Test-Path -LiteralPath $f) {
+              takeown /f $f /a | Out-Null
+              icacls $f /grant '*S-1-15-2-2:(RX)' /C /Q | Out-Null
+            }
+          }
+          foreach ($sd in @('C:\Windows\System32\WindowsPowerShell\v1.0', 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319', 'C:\Windows\Microsoft.NET\assembly')) {
+            if (Test-Path -LiteralPath $sd) {
+              takeown /f $sd /a | Out-Null
+              icacls $sd /grant '*S-1-15-2-2:(OI)(CI)(RX)' /C /Q | Out-Null
+            }
+          }
+          Write-Output "=== tool locations ==="
+          foreach ($t in @('cmake','ninja','nasm','go','perl','pwsh','powershell','llvm-nm')) {
+            $c = Get-Command $t -ErrorAction SilentlyContinue
+            Write-Output ("{0}: {1}" -f $t, $(if ($c) { $c.Source } else { 'MISSING' }))
+          }
+          Get-ChildItem -Path 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Auxiliary\Build\vcvars64.bat','C:\Program Files (x86)\Microsoft Visual Studio\*\*\VC\Auxiliary\Build\vcvars64.bat' -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "vcvars64: $($_.FullName)" }
 
       - name: Install and verify pinned Thorn CLI and registry
         shell: pwsh
@@ -230,6 +284,32 @@ jobs:
           tar.exe -xzf $regTar --strip-components=1 -C (Join-Path $base 'registry')
           if ($LASTEXITCODE) { throw 'failed to extract thorn-packages' }
           Remove-Item -Force $regTar
+
+      - name: Probe LPAC toolchain access
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $base = Join-Path $env:RUNNER_TEMP 'thorn-builder'
+          $probeDir = Join-Path $env:RUNNER_TEMP 'lpac-probe'
+          New-Item -ItemType Directory -Force -Path $probeDir | Out-Null
+          $probes = @{
+            'powershell' = '["cmd.exe","/d","/c","%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","-NoProfile","-NonInteractive","-Command","echo PS_OK"]'
+            'pwsh'       = '["cmd.exe","/d","/c","\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoProfile -NonInteractive -Command echo PWSH_OK"]'
+            'cmake'      = '["cmd.exe","/d","/c","\"C:\\Program Files\\CMake\\bin\\cmake.exe\" --version"]'
+            'ninja'      = '["cmd.exe","/d","/c","C:\\ProgramData\\chocolatey\\bin\\ninja.exe","--version"]'
+            'nasm'       = '["cmd.exe","/d","/c","\"C:\\Program Files\\NASM\\nasm.exe\" -v"]'
+            'perl'       = '["cmd.exe","/d","/c","C:\\Strawberry\\perl\\bin\\perl.exe","-v"]'
+          }
+          $env:THORN_HOME = Join-Path $probeDir 'home'
+          $env:THORN_OFFLINE = '1'
+          foreach ($k in $probes.Keys) {
+            $f = Join-Path $probeDir "$k.js"
+            [IO.File]::WriteAllText($f, "export default thorn.build({ name: 'p-$k', run: $($probes[$k]) })`n")
+            $out = & (Join-Path $base 'bin\thorn.exe') build $f 2>&1
+            Write-Output "PROBE $k rc=$LASTEXITCODE : $($out -join ' | ')"
+          }
+          Remove-Item Env:THORN_HOME, Env:THORN_OFFLINE -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force $probeDir -ErrorAction SilentlyContinue
 
       - id: aws
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd

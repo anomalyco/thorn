@@ -1053,10 +1053,17 @@ export async function handleRequest(req, { storage, bucket, catalog, secret, tok
     }
 
     if (pathname === "/internal/requeue-failed") {
+      let onlyKeys = null
+      const raw = await req.text()
+      if (raw.trim()) {
+        const body = JSON.parse(raw)
+        if (Array.isArray(body?.keys)) onlyKeys = new Set(body.keys)
+      }
       const entries = await storage.list({ prefix: "job:" })
       const requeued = []
       for (const [k, job] of entries) {
         if (job?.state !== "failed" || !approved(catalog, job.key)) continue
+        if (onlyKeys && !onlyKeys.has(job.key)) continue
         if (await bucket.head(`v1/${job.key}`)) continue
         await storage.put(k, { key: job.key, state: "queued", queuedAt: now, attempt: 0 })
         await writeStatus(bucket, job.key, "queued", now, 0)
