@@ -38,8 +38,11 @@ PLIST_DST="/Library/LaunchDaemons/com.anomaly.thorn-builder.plist"
 command -v node >/dev/null || { echo "error: node is required (install via brew install node)" >&2; exit 1; }
 command -v tart >/dev/null || { echo "error: tart is required (install via brew install cirruslabs/cli/tart)" >&2; exit 1; }
 
-install -d -m 0700 -o root -g wheel /etc/thorn-builder
-install -d -m 0750 -o root -g wheel "$BASE" "$BASE/work" "$BASE/store" "$BASE/tart"
+BUILDER_USER="thorn-builder"
+id "$BUILDER_USER" >/dev/null 2>&1 || { echo "error: user $BUILDER_USER does not exist" >&2; exit 1; }
+install -d -m 0750 -o root -g staff /etc/thorn-builder
+install -d -m 0755 -o root -g wheel "$BASE"
+install -d -m 0750 -o "$BUILDER_USER" -g staff "$BASE/work" "$BASE/store" "$BASE/tart"
 install -d -m 0755 -o root -g wheel \
   "$BASE/bin" \
   "$BASE/builder/cache/builder" \

@@ -36,12 +36,12 @@ const DARWIN_SAFE_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sb
 const VM_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/
 const MAX_OUT_TAR_BYTES = 2 * 1024 * 1024 * 1024 + 16 * 1024 * 1024
 
-export function tartEnv({ tartHome, tmpDir } = {}) {
+export function tartEnv({ tartHome, home, tmpDir } = {}) {
   const env = { ...sanitizedEnv(tmpDir), PATH: DARWIN_SAFE_PATH }
-  if (tartHome) {
-    env.TART_HOME = tartHome
-    env.HOME = tartHome
-  }
+  if (tartHome) env.TART_HOME = tartHome
+  // macOS 15+ Virtualization.framework requires HOME pointing at the user with
+  // an unlocked ~/Library/Keychains/login.keychain-db for its HostKey.
+  if (home || tartHome) env.HOME = home || tartHome
   return env
 }
 
@@ -190,7 +190,7 @@ export async function runDarwinVmBuild(cfg, { spec, expectedPlan, platform, jobD
   mkdirSync(outDir, { recursive: true })
   mkdirSync(packDir, { recursive: true })
 
-  const env = tartEnv({ tartHome: cfg.vmTartHome, tmpDir: vmDir })
+  const env = tartEnv({ tartHome: cfg.vmTartHome, home: cfg.vmHome || process.env.HOME, tmpDir: vmDir })
   const vmName = `thorn-job-${randomBytes(8).toString("hex")}`
   const storeDir = cfg.vmStoreDir && existsSync(cfg.vmStoreDir) ? cfg.vmStoreDir : ""
   let cloned = false

@@ -4,16 +4,24 @@
 <dict>
   <key>Label</key>
   <string>com.anomaly.thorn-builder</string>
+  <key>UserName</key>
+  <string>thorn-builder</string>
+  <key>GroupName</key>
+  <string>staff</string>
+  <key>SessionCreate</key>
+  <true/>
   <key>ProgramArguments</key>
   <array>
     <string>/bin/sh</string>
     <string>-c</string>
-    <string>set -a; . /etc/thorn-builder/env; set +a; exec /opt/homebrew/bin/node /var/lib/thorn-builder/builder/cache/builder/builder.mjs</string>
+    <string>set -e; KC="$HOME/Library/Keychains/login.keychain-db"; if [ -f /etc/thorn-builder/keychain.pw ] &amp;&amp; [ -f "$KC" ]; then /usr/bin/security unlock-keychain -p "$(cat /etc/thorn-builder/keychain.pw)" "$KC"; /usr/bin/security set-keychain-settings "$KC"; fi; set -a; . /etc/thorn-builder/env; set +a; exec /opt/homebrew/bin/node /var/lib/thorn-builder/builder/cache/builder/builder.mjs</string>
   </array>
   <key>WorkingDirectory</key>
   <string>/var/lib/thorn-builder</string>
   <key>EnvironmentVariables</key>
   <dict>
+    <key>HOME</key>
+    <string>/Users/thorn-builder</string>
     <key>PATH</key>
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>THORN_BUILDER_VM</key>
