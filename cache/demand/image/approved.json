@@ -769,17 +769,17 @@
     "platform": "ios-sim-arm64",
     "runsOn": "darwin-arm64"
   },
-  "6152de21366ca21abbd3e6b71e2f1d540318d68de4e3aec08647c79018291781": {
+  "ff575b864013ebfb44280bc5204cac94720d2d0dea5d555351d838e2de22bc78": {
     "spec": "awslc",
     "version": "5.19.0",
-    "plan": "9b2ac636be299eaf87b91467270aa02b41a2da3c44f0726418df11fc212457b2",
+    "plan": "18a79993d2eefe6b6410d76ea4c2efa1fcd2196ae226a61b46947c980c230351",
     "platform": "windows-amd64",
     "runsOn": "windows-amd64"
   },
-  "98e5d177bc088678e0133e5ee181478a0bc16064db71ad8551c9b4d618a00197": {
+  "555153d566daa2d360bee1dfe011b921cb83e14e576369c209182fcd960d9214": {
     "spec": "argon2",
     "version": "20190702",
-    "plan": "61d26ecd48b0a7f70e847961791123be9c5e699feb93d8cf21d827b78ef39f61",
+    "plan": "103503566202f0d60dc596883eda201f03aeb654534b4aa901b672cb96e2a830",
     "platform": "windows-amd64",
     "runsOn": "windows-amd64"
   }

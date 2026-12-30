@@ -141,7 +141,7 @@ jobs:
       (inputs.platform == 'windows-amd64' || inputs.platform == 'all')
     environment: builder
     runs-on: blacksmith-8vcpu-windows-2025
-    timeout-minutes: 180
+    timeout-minutes: 45
     permissions:
       contents: read
       id-token: write
