@@ -417,7 +417,8 @@ function planVersion(rawPlan) {
   if (typeof rawPlan !== "string") return ""
   try {
     const p = JSON.parse(rawPlan)
-    const v = p?.steps?.[p?.roots?.[0]]?.action?.version
+    const step = p?.steps?.[p?.roots?.[0]]
+    const v = step?.version || step?.action?.version
     return typeof v === "string" ? v : ""
   } catch {
     return ""

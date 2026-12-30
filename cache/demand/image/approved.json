@@ -673,36 +673,42 @@
   },
   "49a961794fd4b751b9578c9220d0bbbcbf80dfc3fbca9d34ff1732c84cb8e307": {
     "spec": "awslc",
+    "version": "5.19.0",
     "plan": "06eaa9686fb67f0c1fd13468764c871b07646321dd358d14e8f650b3a8a3a10a",
     "platform": "linux-amd64",
     "runsOn": "linux-amd64"
   },
   "f3f7d18a3ea9b79b4029c2473f461ff70285c12ceeffad91190c5fb1099a67b0": {
     "spec": "argon2",
+    "version": "20190702",
     "plan": "94acc0584bb76c3526bcc3f01152cff064082df510078f6fe40f762417ea3bac",
     "platform": "linux-amd64",
     "runsOn": "linux-amd64"
   },
   "6b0d760009227f355bae185fd3ca0362a2ebf38e592d325ab6053f7d8721bb6d": {
     "spec": "awslc",
+    "version": "5.19.0",
     "plan": "0a77abd92a3ae3e0261cc13a41a841999b7788c58294d67ef1f129f122bfde74",
     "platform": "linux-arm64",
     "runsOn": "linux-amd64"
   },
   "2321d6f29fd54c91be3779b3a5651a70da7d86074c1cb5f3fe5d199fc5dcc2e6": {
     "spec": "argon2",
+    "version": "20190702",
     "plan": "101b27560c5e390d0e1f009dc1523b46a6b3fb78550a7e225730339538ad9642",
     "platform": "linux-arm64",
     "runsOn": "linux-amd64"
   },
   "a94a72958293166c1796b31a05012395f8fc7d47de83c7e7899f9181361411f0": {
     "spec": "awslc",
+    "version": "5.19.0",
     "plan": "544e80776bbd685ea614edbbdef4445ec69d71b5a26a48a324f0c732241b0e2d",
     "platform": "android-arm64",
     "runsOn": "linux-amd64"
   },
   "23a73ccd050ecf15e3de21d60d31e48ea5f3fc152937e4d3d3d8c99a579d770b": {
     "spec": "argon2",
+    "version": "20190702",
     "plan": "26d998095413f96bd91be150f54f647f3782683e37a547891860eee2b8043d93",
     "platform": "android-arm64",
     "runsOn": "linux-amd64"
