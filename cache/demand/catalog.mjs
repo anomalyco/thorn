@@ -220,6 +220,7 @@ try {
     const rootRunsOn = action.runsOn || rootPlatform
     approved[ids[root].slice(0, 64)] = {
       spec,
+      ...(action.version ? { version: action.version } : {}),
       plan: sha(raw),
       platform: rootPlatform,
       runsOn: rootRunsOn,

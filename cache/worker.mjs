@@ -4,6 +4,23 @@ const reply = status => new Response(null, { status, headers: { "Cache-Control":
 
 export async function serve(request, bucket, key, onMiss) {
   const { pathname } = new URL(request.url)
+  const pkg = /^\/thorn\/cache\/v1\/pkg\/([a-z][a-z0-9-]{0,63})\/([A-Za-z0-9][A-Za-z0-9._+-]{0,63})\/([a-z0-9]+-[a-z0-9]+)\.(meta|tar\.zst)$/.exec(pathname)
+  if (pkg) {
+    if (request.method !== "GET" && request.method !== "HEAD") return reply(405)
+    const [, name, version, platform, type] = pkg
+    if (version.includes("..")) return reply(404)
+    const ptr = await bucket.head(`pkg/${name}/${version}/${platform}`)
+    const target = ptr?.customMetadata?.key
+    if (!target || !/^[0-9a-f]{64}$/.test(target)) return reply(404)
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: `/thorn/cache/v1/${target}.${type}`,
+        "Cache-Control": "public, max-age=60",
+        "X-Content-Type-Options": "nosniff",
+      },
+    })
+  }
   const match = /^\/thorn\/cache\/v1\/([0-9a-f]{64})\.(meta|tar\.zst)$/.exec(pathname)
   if (!match) return reply(404)
   const [, id, type] = match

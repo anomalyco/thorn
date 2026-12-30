@@ -409,6 +409,41 @@ async function writeStatus(bucket, key, state, now, attempt, extra) {
   await bucket.put(`jobs/${key}`, JSON.stringify({ state, at: now, attempt, ...extra }))
 }
 
+const PKG_NAME_RE = /^[a-z][a-z0-9-]{0,63}$/
+const PKG_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/
+const PKG_PLATFORM_RE = /^[a-z0-9]+-[a-z0-9]+$/
+
+function planVersion(rawPlan) {
+  if (typeof rawPlan !== "string") return ""
+  try {
+    const p = JSON.parse(rawPlan)
+    const v = p?.steps?.[p?.roots?.[0]]?.action?.version
+    return typeof v === "string" ? v : ""
+  } catch {
+    return ""
+  }
+}
+
+async function writePointers(bucket, key, entry, version, now) {
+  if (!entry?.spec) return false
+  const [name, pinned] = entry.spec.split("@")
+  const platform = entry.platform || "linux-amd64"
+  const ver = version || entry.version || pinned || ""
+  if (!PKG_NAME_RE.test(name) || !PKG_PLATFORM_RE.test(platform)) return false
+  const payload = JSON.stringify({ key, name, version: ver, platform, at: now })
+  const opts = { customMetadata: { key } }
+  let wrote = false
+  if (ver && !ver.includes("..") && PKG_VERSION_RE.test(ver)) {
+    await bucket.put(`pkg/${name}/${ver}/${platform}`, payload, opts)
+    wrote = true
+  }
+  if (!pinned) {
+    await bucket.put(`pkg/${name}/latest/${platform}`, payload, opts)
+    wrote = true
+  }
+  return wrote
+}
+
 export async function enqueue({ storage, bucket, catalog, key, now = Date.now() }) {
   if (!approved(catalog, key)) return false
   if (await bucket.head(`v1/${key}`)) return false
@@ -650,6 +685,7 @@ export async function submit({ storage, bucket, catalog, secret, key, archiveSiz
     const attempt = existing?.attempt ?? 1
     await storage.put(jobKey(key), { key, state: "published", at: now, attempt })
     await writeStatus(bucket, key, state, now, attempt)
+    await writePointers(bucket, key, catalog[key], planVersion(header.plan), now)
     return { status: 200, body: { state, key, blob: record.blob, digest: record.digest } }
   } catch (err) {
     return { status: err.final ? 422 : 500, body: { error: err.message } }
@@ -707,6 +743,7 @@ export async function submitInit({ storage, bucket, catalog, key, header, now = 
     leaseId: header.leaseId ?? null,
     blob: record.blob,
     digest: record.digest,
+    version: planVersion(header.plan),
     archiveSize,
     partCount,
     parts: {},
@@ -840,6 +877,7 @@ export async function submitComplete({ storage, bucket, catalog, secret, key, up
     const attempt = existing?.attempt ?? 1
     await storage.put(jobKey(key), { key, state: "published", at: now, attempt })
     await writeStatus(bucket, key, state, now, attempt)
+    await writePointers(bucket, key, catalog[key], upload.version, now)
     return { status: 200, body: { state, key, blob: upload.blob, digest: upload.digest } }
   } catch (err) {
     if (err.final) return { status: 422, body: { error: err.message } }
@@ -1001,6 +1039,16 @@ export async function handleRequest(req, { storage, bucket, catalog, secret, tok
         now,
       })
       return res.status === 200 ? json({ ok: true }, 200) : statusResp(res.status)
+    }
+
+    if (pathname === "/internal/sync-pointers") {
+      let synced = 0
+      for (const [k, entry] of Object.entries(catalog)) {
+        if (!approved(catalog, k)) continue
+        if (!await bucket.head(`v1/${k}`)) continue
+        if (await writePointers(bucket, k, entry, entry.version, now)) synced++
+      }
+      return json({ synced }, 200)
     }
 
     if (pathname === "/internal/requeue-failed") {

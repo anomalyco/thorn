@@ -115,3 +115,25 @@ test("edge cache serves immutable hits and never caches misses", async () => {
   assert.equal((await worker.fetch(other, env, ctx, cache)).status, 429)
   assert.equal(misses.length, 1)
 })
+
+test("named package URLs redirect to the immutable build key or 404", async () => {
+  const id = "a".repeat(64)
+  const bucket = {
+    head: async k => (k === "pkg/jq/1.8.2/linux-amd64" || k === "pkg/jq/latest/linux-amd64")
+      ? { customMetadata: { key: id } }
+      : null,
+  }
+  const hit = await serve(new Request("https://anoma.ly/thorn/cache/v1/pkg/jq/1.8.2/linux-amd64.tar.zst"), bucket, "")
+  assert.equal(hit.status, 302)
+  assert.equal(hit.headers.get("Location"), `/thorn/cache/v1/${id}.tar.zst`)
+  assert.equal(hit.headers.get("Cache-Control"), "public, max-age=60")
+  const meta = await serve(new Request("https://anoma.ly/thorn/cache/v1/pkg/jq/latest/linux-amd64.meta", { method: "HEAD" }), bucket, "")
+  assert.equal(meta.status, 302)
+  assert.equal(meta.headers.get("Location"), `/thorn/cache/v1/${id}.meta`)
+  const miss = await serve(new Request("https://anoma.ly/thorn/cache/v1/pkg/jq/9.9.9/linux-amd64.tar.zst"), bucket, "")
+  assert.equal(miss.status, 404)
+  const put = await serve(new Request("https://anoma.ly/thorn/cache/v1/pkg/jq/1.8.2/linux-amd64.tar.zst", { method: "PUT" }), bucket, "")
+  assert.equal(put.status, 405)
+  const bad = await serve(new Request("https://anoma.ly/thorn/cache/v1/pkg/jq/1..2/linux-amd64.tar.zst"), bucket, "")
+  assert.equal(bad.status, 404)
+})
