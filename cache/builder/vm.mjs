@@ -15,6 +15,7 @@ import {
   constants as fsConstants,
   cpSync,
   existsSync,
+  fstatSync,
   ftruncateSync,
   lstatSync,
   mkdirSync,
@@ -23,7 +24,6 @@ import {
   readFileSync,
   readSync,
   rmSync,
-  statSync,
   writeFileSync,
   writeSync,
 } from "node:fs"
@@ -280,8 +280,13 @@ export function extractOutputTar(imagePath, destDir, options = {}) {
   mkdirSync(destDir, { recursive: true })
   mkdirSync(packDir, { recursive: true })
 
-  const fileSize = statSync(imagePath).size
-  const fd = openSync(imagePath, fsConstants.O_RDONLY)
+  const fd = openSync(imagePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW)
+  const fileStat = fstatSync(fd)
+  if (!fileStat.isFile()) {
+    closeSync(fd)
+    throw Error("output tar is not a regular file")
+  }
+  const fileSize = fileStat.size
   const header = Buffer.alloc(512)
   const copyBuf = Buffer.alloc(1024 * 1024)
   const seen = new Set()

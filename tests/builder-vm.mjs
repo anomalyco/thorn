@@ -14,6 +14,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { join, resolve } from "node:path"
@@ -27,6 +28,11 @@ import {
   sanitizedEnv,
   validateJobSpec,
 } from "../cache/builder/vm.mjs"
+import {
+  buildTartRunArgs,
+  runDarwinVmBuild,
+  tartEnv,
+} from "../cache/builder/vm-darwin.mjs"
 
 const sha256 = data => createHash("sha256").update(data).digest("hex")
 
@@ -371,5 +377,147 @@ test("KVM integration: real thorn build, no BUILDER_TOKEN leak, and read-only ov
     if (prevToken === undefined) delete process.env.BUILDER_TOKEN
     else process.env.BUILDER_TOKEN = prevToken
     execFileSync("chmod", ["-R", "u+w", probeHome], { stdio: "ignore" })
+  }
+})
+
+test("tartEnv strips secrets and buildTartRunArgs mounts inputs read-only", () => {
+  const base = { COORDINATOR_URL: "https://example.invalid", BUILDER_TOKEN: "secret" }
+  assert.equal(loadConfig({ ...base, THORN_VM_BACKEND: "tart" }, []).vmBackend, "tart")
+  assert.equal(loadConfig({ ...base, THORN_VM_BACKEND: "qemu" }, []).vmBackend, "qemu")
+  assert.throws(() => loadConfig({ ...base, THORN_VM_BACKEND: "vbox" }, []), /invalid THORN_VM_BACKEND/)
+
+  const prev = process.env.BUILDER_TOKEN
+  process.env.BUILDER_TOKEN = "canary-secret"
+  try {
+    const env = tartEnv({ tartHome: "/var/lib/thorn-builder/tart", tmpDir: "/tmp/x" })
+    assert.equal(env.BUILDER_TOKEN, undefined)
+    assert.equal(env.TART_HOME, "/var/lib/thorn-builder/tart")
+    assert.equal(env.HOME, "/var/lib/thorn-builder/tart")
+    assert.equal(env.TMPDIR, "/tmp/x")
+  } finally {
+    if (prev === undefined) delete process.env.BUILDER_TOKEN
+    else process.env.BUILDER_TOKEN = prev
+  }
+
+  const args = buildTartRunArgs({
+    vmName: "thorn-job-1234",
+    roDir: "/j/ro",
+    jobDir: "/j/job",
+    outShareDir: "/j/out",
+    storeDir: "/s",
+    softnet: true,
+  })
+  assert.ok(args.includes("--no-graphics"))
+  assert.ok(args.includes("--dir=ro:/j/ro:ro"))
+  assert.ok(args.includes("--dir=job:/j/job:ro"))
+  assert.ok(args.includes("--dir=store:/s:ro"))
+  assert.ok(args.includes("--dir=out:/j/out"))
+  assert.ok(args.includes("--net-softnet"))
+  assert.equal(args.at(-1), "thorn-job-1234")
+})
+
+test("extractOutputTar rejects symlinked archive path", t => {
+  const dir = withTmp(t, "builder-vm-sym-")
+  const real = join(dir, "real.tar")
+  const link = join(dir, "link.tar")
+  writeFileSync(real, makeTar([{ name: "status", data: "ok\n" }]))
+  symlinkSync(real, link)
+  assert.throws(() => extractOutputTar(link, join(dir, "out")), /ELOOP|not a regular file/)
+})
+
+test("runDarwinVmBuild extracts ustar output, strips BUILDER_TOKEN, rejects symlink out.tar, and deletes VM", async t => {
+  const dir = withTmp(t, "builder-tart-")
+  const thornBin = join(dir, "thorn")
+  const registry = join(dir, "registry")
+  const tartHome = join(dir, "tart-home")
+  const callsFile = join(dir, "calls.log")
+  const fakeTar = join(dir, "fixture.tar")
+  const fakeTart = join(dir, "fake-tart")
+  writeFileSync(thornBin, "#!/bin/sh\n", { mode: 0o755 })
+  mkdirSync(registry)
+  mkdirSync(tartHome)
+  writeFileSync(join(registry, "README"), "r")
+
+  const plan = Buffer.from('{"steps":[]}')
+  const planHash = sha256(plan)
+  const idxHash = "a".repeat(64)
+  const blobHash = "b".repeat(64)
+  writeFileSync(fakeTar, makeTar([
+    { name: "status", data: "ok\n" },
+    { name: "plan.json", data: plan },
+    { name: "index", data: `${idxHash}\n` },
+    { name: "build.log", data: "built\n" },
+    { name: "pack", type: "5" },
+    { name: `pack/${idxHash}.json`, data: "{}" },
+    { name: `pack/${blobHash}.tar.zst`, data: "zstd" },
+  ]))
+
+  writeFileSync(fakeTart, [
+    "#!/bin/sh",
+    "set -eu",
+    `printf '%s\\n' "$*" >> "${callsFile}"`,
+    `if env | grep -q 'canary-tart-token'; then echo 'LEAK' >> "${callsFile}"; exit 9; fi`,
+    'if [ "$1" = "run" ]; then',
+    '  out=""',
+    '  for a in "$@"; do case "$a" in --dir=out:*) out="${a#--dir=out:}" ;; esac; done',
+    `  if [ -f "${dir}/make-symlink" ]; then ln -s "${fakeTar}" "$out/out.tar"; else cp "${fakeTar}" "$out/out.tar"; fi`,
+    "fi",
+    "",
+  ].join("\n"), { mode: 0o755 })
+
+  const prev = process.env.BUILDER_TOKEN
+  process.env.BUILDER_TOKEN = "canary-tart-token"
+  try {
+    const cfg = {
+      thornBin,
+      registry,
+      cores: "4",
+      thornCache: "1",
+      vmTartBin: fakeTart,
+      vmTartHome: tartHome,
+      vmTartBase: "thorn-macos-base",
+      vmMemoryMb: 8192,
+      vmTimeoutMs: 30_000,
+    }
+    const job1 = join(dir, "job1")
+    const pack1 = join(job1, "pack")
+    const res = await runDarwinVmBuild(cfg, {
+      spec: "argon2",
+      expectedPlan: planHash,
+      platform: "darwin-arm64",
+      jobDir: job1,
+      packDir: pack1,
+    })
+    assert.equal(res.status, "ok")
+    assert.equal(res.indexHash, idxHash)
+    assert.equal(sha256(res.planBytes), planHash)
+    assert.equal(readFileSync(join(pack1, `${blobHash}.tar.zst`), "utf8"), "zstd")
+    assert.ok(!existsSync(join(job1, "vm")), "per-job vm dir must be cleaned up")
+
+    const calls1 = readFileSync(callsFile, "utf8")
+    assert.ok(!calls1.includes("LEAK"))
+    assert.match(calls1, /^clone thorn-macos-base thorn-job-/m)
+    assert.match(calls1, /^set thorn-job-\S+ --cpu 4 --memory 8192$/m)
+    assert.match(calls1, /^delete thorn-job-/m)
+
+    // Symlink out.tar must be rejected and VM still deleted.
+    writeFileSync(join(dir, "make-symlink"), "1")
+    writeFileSync(callsFile, "")
+    const job2 = join(dir, "job2")
+    await assert.rejects(
+      () => runDarwinVmBuild(cfg, {
+        spec: "argon2",
+        expectedPlan: planHash,
+        platform: "darwin-arm64",
+        jobDir: job2,
+        packDir: join(job2, "pack"),
+      }),
+      /not a regular file/,
+    )
+    assert.match(readFileSync(callsFile, "utf8"), /^delete thorn-job-/m)
+    assert.ok(!existsSync(join(job2, "vm")))
+  } finally {
+    if (prev === undefined) delete process.env.BUILDER_TOKEN
+    else process.env.BUILDER_TOKEN = prev
   }
 })

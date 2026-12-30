@@ -38,6 +38,7 @@ import {
   runVmBuild,
   sanitizedEnv,
 } from "./vm.mjs"
+import { runDarwinVmBuild } from "./vm-darwin.mjs"
 
 export const DEFAULT_UPLOAD_PART_BYTES = 32 * 1024 * 1024 // 32 MiB (>= 5 MiB R2 min, < 100 MB CF Pro cap)
 export const DEFAULT_UPLOAD_THRESHOLD_BYTES = maxSingleSubmitSize // 50 MiB
@@ -51,6 +52,12 @@ function parseVmFlag(raw) {
   if (raw === undefined || raw === "" || raw === "1") return true
   if (raw === "0") return false
   throw Error(`invalid THORN_BUILDER_VM value: ${JSON.stringify(raw)} (expected 0 or 1)`)
+}
+
+function parseVmBackend(raw) {
+  if (raw === undefined || raw === "") return process.platform === "darwin" ? "tart" : "qemu"
+  if (raw === "qemu" || raw === "tart") return raw
+  throw Error(`invalid THORN_VM_BACKEND value: ${JSON.stringify(raw)} (expected qemu or tart)`)
 }
 
 function parsePlatforms(raw) {
@@ -126,7 +133,13 @@ export function loadConfig(env = process.env, argv = process.argv.slice(2)) {
       { min: 0 },
     ),
     vm: parseVmFlag(env.THORN_BUILDER_VM),
+    vmBackend: parseVmBackend(env.THORN_VM_BACKEND),
     vmQemuBin: env.THORN_VM_QEMU || "qemu-system-x86_64",
+    vmTartBin: env.THORN_VM_TART || "tart",
+    vmTartHome: env.THORN_VM_TART_HOME || join(defaultBase, "tart"),
+    vmTartBase: env.THORN_VM_TART_BASE || "thorn-macos-base",
+    vmStoreDir: env.THORN_VM_STORE_DIR || "",
+    vmSoftnet: env.THORN_VM_SOFTNET === "1",
     vmKernel: env.THORN_VM_KERNEL || join(defaultBase, "vm", "vmlinuz"),
     vmInitrd: env.THORN_VM_INITRD || join(defaultBase, "vm", "initrd.img"),
     vmRoImage: env.THORN_VM_RO_IMAGE || "",
@@ -365,7 +378,8 @@ export async function processOnce(cfg, { signal } = {}) {
     let indexHash
 
     if (cfg.vm) {
-      const vmRes = await runVmBuild(cfg, {
+      const runner = cfg.vmBackend === "tart" ? runDarwinVmBuild : runVmBuild
+      const vmRes = await runner(cfg, {
         spec: entry.spec,
         expectedPlan: entry.plan,
         platform: targetPlatform,

@@ -68,6 +68,7 @@ install -d -m 0755 -o root -g thorn-builder \
 # Install builder code (root-owned, read-only to thorn-builder).
 install -m 0755 -o root -g thorn-builder "$SCRIPT_DIR/builder.mjs" "$BASE/builder/cache/builder/builder.mjs"
 install -m 0644 -o root -g thorn-builder "$SCRIPT_DIR/vm.mjs" "$BASE/builder/cache/builder/vm.mjs"
+install -m 0644 -o root -g thorn-builder "$SCRIPT_DIR/vm-darwin.mjs" "$BASE/builder/cache/builder/vm-darwin.mjs"
 install -m 0755 -o root -g thorn-builder "$SCRIPT_DIR/build-initrd.sh" "$BASE/builder/cache/builder/build-initrd.sh"
 install -m 0755 -o root -g thorn-builder "$SCRIPT_DIR/build-store-image.sh" "$BASE/builder/cache/builder/build-store-image.sh"
 install -m 0755 -o root -g thorn-builder "$SCRIPT_DIR/bootstrap.sh" "$BASE/builder/cache/builder/bootstrap.sh"
