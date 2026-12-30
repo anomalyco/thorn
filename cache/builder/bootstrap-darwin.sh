@@ -126,6 +126,9 @@ if [[ "$SKIP_PINS" -eq 0 ]]; then
   fi
 fi
 
+touch /var/log/thorn-builder.log
+chown "$BUILDER_USER":staff /var/log/thorn-builder.log
+chmod 0640 /var/log/thorn-builder.log
 install -m 0644 -o root -g wheel "$SCRIPT_DIR/com.anomaly.thorn-builder.plist" "$PLIST_DST"
 
 if [[ ! -f /etc/thorn-builder/env ]]; then
