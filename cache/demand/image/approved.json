@@ -713,20 +713,6 @@
     "platform": "android-arm64",
     "runsOn": "linux-amd64"
   },
-  "0850c3f7bb6102c920a1743b3101430aaed8b5d1c85ceda9ac037468e79bca74": {
-    "spec": "awslc",
-    "version": "5.19.0",
-    "plan": "7cdc35ff5859d498621b48f2f6dd7908a239d3959397ff9b061751524de35eaf",
-    "platform": "windows-amd64",
-    "runsOn": "windows-amd64"
-  },
-  "965be42d61b477b02af7612ca97165e611a7fcc4639b38b5b9a07f604c70f0a1": {
-    "spec": "argon2",
-    "version": "20190702",
-    "plan": "c5a0fd6fba2d5894b8603aa4f892157bd337fabf6baa809fca7a2e62a0d02869",
-    "platform": "windows-amd64",
-    "runsOn": "windows-amd64"
-  },
   "b24427b0aee84ada38990133b598dee7896149f2026cec3741d58334fbfc7dba": {
     "spec": "awslc",
     "version": "5.19.0",
@@ -782,5 +768,19 @@
     "plan": "82280a96250aeddbc9c0c1be7c1516ff7b677ba9d6be214179188078338a2923",
     "platform": "ios-sim-arm64",
     "runsOn": "darwin-arm64"
+  },
+  "81a908d51bb37ab9d490ef07954297e63e17a36d68bc3036c29c11cb56045dcc": {
+    "spec": "awslc",
+    "version": "5.19.0",
+    "plan": "4214089e903bd7fbde8da76c94935195ed6dfae0e18d9e8daa612f8737ee46c5",
+    "platform": "windows-amd64",
+    "runsOn": "windows-amd64"
+  },
+  "d8ae85ab11abd9e0dabe746a07559ad65e43a8427f7b9c8d716477ff636ab718": {
+    "spec": "argon2",
+    "version": "20190702",
+    "plan": "8feffe97e6415f825a04399d5b428718c82f28f14136a37ce88749030a143bb6",
+    "platform": "windows-amd64",
+    "runsOn": "windows-amd64"
   }
 }
