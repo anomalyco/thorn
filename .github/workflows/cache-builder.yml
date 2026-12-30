@@ -289,21 +289,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          # Ensure C:\ and Program Files allow LPAC traversal (non-inheriting).
-          icacls 'C:\' /grant '*S-1-15-2-2:(RX)' /C /Q
-          foreach ($p in @('C:\Program Files', 'C:\Program Files (x86)')) {
-            $acl = (icacls $p) -join ' '
-            if ($acl -notmatch 'ALL RESTRICTED APPLICATION PACKAGES|S-1-15-2-2') {
-              takeown /f $p /a | Out-Null
-              icacls $p /grant '*S-1-15-2-2:(RX)' /C /Q
-            }
-          }
-          # Also check/grant on C:\Windows\System32\conhost.exe and cmd.exe.mui? Print ACLs first.
-          Write-Output "=== ACLs ==="
-          foreach ($f in @('C:\', 'C:\Windows\System32\kernel32.dll', 'C:\Windows\System32\cmd.exe', 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe', 'C:\ProgramData\chocolatey\bin\ninja.exe', 'C:\Strawberry\perl\bin\perl.exe', 'C:\Program Files\CMake\bin\cmake.exe', 'C:\Program Files\PowerShell\7\pwsh.exe')) {
-            Write-Output "--- $f ---"
-            icacls $f
-          }
+          icacls 'C:\' /grant '*S-1-15-2-2:(RX)' /C /Q | Out-Null
           $base = Join-Path $env:RUNNER_TEMP 'thorn-builder'
           $probeDir = Join-Path $env:RUNNER_TEMP 'lpac-probe'
           New-Item -ItemType Directory -Force -Path "$probeDir\wsrc" | Out-Null
@@ -316,36 +302,37 @@ jobs:
             [IO.File]::WriteAllText($f, $js + "`n")
             $out = & (Join-Path $base 'bin\thorn.exe') build $f 2>&1
             $rc = $LASTEXITCODE
-            Write-Output "PROBE $name rc=$rc : $($out -join ' | ')"
+            Write-Host "PROBE $name rc=$rc : $($out -join ' | ')"
             if ($rc -eq 0) {
               $outPath = ($out | Select-Object -Last 1).ToString().Trim()
               $txt = Join-Path $outPath 'o.txt'
               if (Test-Path -LiteralPath $txt) {
-                Write-Output "  OUT: $((Get-Content -Raw $txt).Trim())"
+                $body = (Get-Content -Raw $txt).Trim()
+                if ($body.Length -gt 1500) { $body = $body.Substring(0, 1500) }
+                Write-Host "  OUT: $body"
               }
             }
             return $rc
           }
-          # 1. Can cmd.exe spawn a child exe that IS inside the staged work dir?
-          Run-Probe 'staged-whoami' 'export default thorn.build({ name: "p-who", source: "./wsrc", run: ["cmd.exe","/d","/c","whoami.exe /groups >%out%\\o.txt 2>&1"] })' | Out-Null
-          Run-Probe 'staged-ninja'  'export default thorn.build({ name: "p-sn",  source: "./wsrc", run: ["cmd.exe","/d","/c","ninja.exe --version >%out%\\o.txt 2>&1"] })' | Out-Null
-          # 2. Can cmd.exe dir/copy from S-1-15-2-2 dirs?
-          Run-Probe 'dir-perl'   'export default thorn.build({ name: "p-dp", run: ["cmd.exe","/d","/c","dir C:\\Strawberry\\perl\\bin\\perl.exe >%out%\\o.txt 2>&1"] })' | Out-Null
-          Run-Probe 'copy-perl'  'export default thorn.build({ name: "p-cp", run: ["cmd.exe","/d","/c","copy C:\\Strawberry\\perl\\bin\\perl.exe %out%\\p.exe >%out%\\o.txt 2>&1"] })' | Out-Null
-          Run-Probe 'exec-cmd'   'export default thorn.build({ name: "p-ec", run: ["cmd.exe","/d","/c","C:\\Windows\\System32\\cmd.exe /d /c echo SUB_OK >%out%\\o.txt 2>&1"] })' | Out-Null
-          Run-Probe 'exec-perl'  'export default thorn.build({ name: "p-ep", run: ["cmd.exe","/d","/c","C:\\Strawberry\\perl\\bin\\perl.exe -e print(123) >%out%\\o.txt 2>&1"] })' | Out-Null
-          Run-Probe 'exec-ninja' 'export default thorn.build({ name: "p-en", run: ["cmd.exe","/d","/c","C:\\ProgramData\\chocolatey\\bin\\ninja.exe --version >%out%\\o.txt 2>&1"] })' | Out-Null
-          Run-Probe 'exec-cmake' 'export default thorn.build({ name: "p-cm", run: ["cmd.exe","/d","/c","set PATH=C:\\Program Files\\CMake\\bin&& cmake.exe --version >%out%\\o.txt 2>&1"] })' | Out-Null
-          Run-Probe 'exec-pwsh'  'export default thorn.build({ name: "p-pw", run: ["cmd.exe","/d","/c","set PATH=C:\\Program Files\\PowerShell\\7&& pwsh.exe -NoProfile -NonInteractive -Command echo PWSH_OK >%out%\\o.txt 2>&1"] })' | Out-Null
-          $psRc = Run-Probe 'exec-ps' 'export default thorn.build({ name: "p-ps", run: ["cmd.exe","/d","/c","%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -Command echo PS_OK >%out%\\o.txt 2>&1"] })'
-          # 3. Also test granting Casket's registryRead capability SID on perl.exe if exec-perl failed
+          $null = Run-Probe 'staged-whoami' 'export default thorn.build({ name: "p-who", source: "./wsrc", run: ["cmd.exe","/d","/c","whoami.exe /groups >%out%\\o.txt 2>&1 & echo RC=%ERRORLEVEL% >>%out%\\o.txt & exit /b 0"] })'
+          $null = Run-Probe 'staged-ninja'  'export default thorn.build({ name: "p-sn",  source: "./wsrc", run: ["cmd.exe","/d","/c","ninja.exe --version >%out%\\o.txt 2>&1 & exit /b 0"] })'
+          $null = Run-Probe 'dir-perl'      'export default thorn.build({ name: "p-dp", run: ["cmd.exe","/d","/c","dir C:\\Strawberry\\perl\\bin\\perl.exe >%out%\\o.txt 2>&1 & exit /b 0"] })'
+          $null = Run-Probe 'copy-perl'     'export default thorn.build({ name: "p-cp", run: ["cmd.exe","/d","/c","copy C:\\Strawberry\\perl\\bin\\perl.exe %out%\\p.exe >%out%\\o.txt 2>&1 & exit /b 0"] })'
+          $null = Run-Probe 'exec-cmd'      'export default thorn.build({ name: "p-ec", run: ["cmd.exe","/d","/c","C:\\Windows\\System32\\cmd.exe /d /c echo SUB_OK >%out%\\o.txt 2>&1 & exit /b 0"] })'
+          $null = Run-Probe 'exec-perl'     'export default thorn.build({ name: "p-ep", run: ["cmd.exe","/d","/c","C:\\Strawberry\\perl\\bin\\perl.exe -e print(123) >%out%\\o.txt 2>&1 & exit /b 0"] })'
+          $null = Run-Probe 'exec-ninja'    'export default thorn.build({ name: "p-en", run: ["cmd.exe","/d","/c","C:\\ProgramData\\chocolatey\\bin\\ninja.exe --version >%out%\\o.txt 2>&1 & exit /b 0"] })'
+          $null = Run-Probe 'exec-cmake'    'export default thorn.build({ name: "p-cm", run: ["cmd.exe","/d","/c","set PATH=C:\\Program Files\\CMake\\bin&& cmake.exe --version >%out%\\o.txt 2>&1 & exit /b 0"] })'
+          $null = Run-Probe 'exec-pwsh'     'export default thorn.build({ name: "p-pw", run: ["cmd.exe","/d","/c","set PATH=C:\\Program Files\\PowerShell\\7&& pwsh.exe -NoProfile -NonInteractive -Command echo PWSH_OK >%out%\\o.txt 2>&1 & exit /b 0"] })'
+          $null = Run-Probe 'exec-ps-out'   'export default thorn.build({ name: "p-pso", run: ["cmd.exe","/d","/c","%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -Command echo PS_OK >%out%\\o.txt 2>&1 & exit /b 0"] })'
+          $null = Run-Probe 'exec-cl'       'export default thorn.build({ name: "p-cl", run: ["cmd.exe","/d","/c","set PATH=C:\\Windows\\System32&& call C:\\Progra~1\\Micros~1\\2022\\Enterprise\\VC\\Auxiliary\\Build\\vcvars64.bat >%out%\\o.txt 2>&1 & cl.exe >>%out%\\o.txt 2>&1 & exit /b 0"] })'
           $cap = '*S-1-15-3-1024-1065365936-1281604716-3511738428-1654721687-432734479-3232135806-4053264122-3456934681'
           icacls 'C:\Strawberry\perl\bin' /grant "${cap}:(OI)(CI)(RX)" /C /Q | Out-Null
-          Run-Probe 'exec-perl-cap' 'export default thorn.build({ name: "p-epc", run: ["cmd.exe","/d","/c","C:\\Strawberry\\perl\\bin\\perl.exe -e print(456) >%out%\\o.txt 2>&1"] })' | Out-Null
+          $null = Run-Probe 'exec-perl-cap' 'export default thorn.build({ name: "p-epc", run: ["cmd.exe","/d","/c","C:\\Strawberry\\perl\\bin\\perl.exe -e print(456) >%out%\\o.txt 2>&1 & exit /b 0"] })'
+          $psRc = Run-Probe 'exec-ps'       'export default thorn.build({ name: "p-ps", run: ["cmd.exe","/d","/c","%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","-NoProfile","-NonInteractive","-Command","echo PS_OK"] })'
           Remove-Item Env:THORN_HOME, Env:THORN_OFFLINE -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force $probeDir -ErrorAction SilentlyContinue
           if ($psRc -ne 0) {
-            Write-Output "powershell probe failed (rc=$psRc); stopping before drain so queued jobs stay queued"
+            Write-Host "powershell probe failed (rc=$psRc); stopping before drain"
             exit 1
           }
           exit 0
