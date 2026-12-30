@@ -205,45 +205,45 @@ jobs:
           # and CMake/Ninja can open NUL as stdin/stdout without EACCES.
           try {
             Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class NulAcl {
-  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
-  static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
-  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-  [DllImport("advapi32.dll", SetLastError=true)]
-  static extern uint GetSecurityInfo(IntPtr h, int type, uint info, out IntPtr owner, out IntPtr group, out IntPtr dacl, out IntPtr sacl, out IntPtr sd);
-  [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
-  static extern bool ConvertSecurityDescriptorToStringSecurityDescriptorW(IntPtr sd, uint rev, uint info, out IntPtr str, out uint len);
-  [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
-  static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string str, uint rev, out IntPtr sd, out uint size);
-  [DllImport("advapi32.dll", SetLastError=true)]
-  static extern bool GetSecurityDescriptorDacl(IntPtr sd, out bool present, out IntPtr dacl, out bool defaulted);
-  [DllImport("advapi32.dll", SetLastError=true)]
-  static extern uint SetSecurityInfo(IntPtr h, int type, uint info, IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
-  public static string Grant() {
-    // READ_CONTROL (0x20000) | WRITE_DAC (0x40000)
-    IntPtr h = CreateFileW(@"\\.\NUL", 0x60000, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
-    if (h == new IntPtr(-1)) return "open err=" + Marshal.GetLastWin32Error();
-    try {
-      IntPtr o, g, d, s, sd;
-      uint rc = GetSecurityInfo(h, 1, 4, out o, out g, out d, out s, out sd);
-      if (rc != 0) return "get err=" + rc;
-      IntPtr pStr; uint len;
-      if (!ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, 1, 4, out pStr, out len)) return "toStr err=" + Marshal.GetLastWin32Error();
-      string sddl = Marshal.PtrToStringUni(pStr);
-      if (sddl.Contains("S-1-15-2-2")) return "already: " + sddl;
-      string next = sddl + "(A;;GRGW;;;S-1-15-2-2)";
-      IntPtr nsd; uint nsz;
-      if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(next, 1, out nsd, out nsz)) return "fromStr err=" + Marshal.GetLastWin32Error();
-      bool pres, def; IntPtr nd;
-      if (!GetSecurityDescriptorDacl(nsd, out pres, out nd, out def)) return "getDacl err=" + Marshal.GetLastWin32Error();
-      uint src = SetSecurityInfo(h, 1, 4, IntPtr.Zero, IntPtr.Zero, nd, IntPtr.Zero);
-      return src == 0 ? "ok: " + next : "set err=" + src + " (was " + sddl + ")";
-    } finally { CloseHandle(h); }
-  }
-}
-'@
+          using System;
+          using System.Runtime.InteropServices;
+          public static class NulAcl {
+            [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+            static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
+            [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+            [DllImport("advapi32.dll", SetLastError=true)]
+            static extern uint GetSecurityInfo(IntPtr h, int type, uint info, out IntPtr owner, out IntPtr group, out IntPtr dacl, out IntPtr sacl, out IntPtr sd);
+            [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+            static extern bool ConvertSecurityDescriptorToStringSecurityDescriptorW(IntPtr sd, uint rev, uint info, out IntPtr str, out uint len);
+            [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+            static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string str, uint rev, out IntPtr sd, out uint size);
+            [DllImport("advapi32.dll", SetLastError=true)]
+            static extern bool GetSecurityDescriptorDacl(IntPtr sd, out bool present, out IntPtr dacl, out bool defaulted);
+            [DllImport("advapi32.dll", SetLastError=true)]
+            static extern uint SetSecurityInfo(IntPtr h, int type, uint info, IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
+            public static string Grant() {
+              // READ_CONTROL (0x20000) | WRITE_DAC (0x40000)
+              IntPtr h = CreateFileW(@"\\.\NUL", 0x60000, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
+              if (h == new IntPtr(-1)) return "open err=" + Marshal.GetLastWin32Error();
+              try {
+                IntPtr o, g, d, s, sd;
+                uint rc = GetSecurityInfo(h, 1, 4, out o, out g, out d, out s, out sd);
+                if (rc != 0) return "get err=" + rc;
+                IntPtr pStr; uint len;
+                if (!ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, 1, 4, out pStr, out len)) return "toStr err=" + Marshal.GetLastWin32Error();
+                string sddl = Marshal.PtrToStringUni(pStr);
+                if (sddl.Contains("S-1-15-2-2")) return "already: " + sddl;
+                string next = sddl + "(A;;GRGW;;;S-1-15-2-2)";
+                IntPtr nsd; uint nsz;
+                if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(next, 1, out nsd, out nsz)) return "fromStr err=" + Marshal.GetLastWin32Error();
+                bool pres, def; IntPtr nd;
+                if (!GetSecurityDescriptorDacl(nsd, out pres, out nd, out def)) return "getDacl err=" + Marshal.GetLastWin32Error();
+                uint src = SetSecurityInfo(h, 1, 4, IntPtr.Zero, IntPtr.Zero, nd, IntPtr.Zero);
+                return src == 0 ? "ok: " + next : "set err=" + src + " (was " + sddl + ")";
+              } finally { CloseHandle(h); }
+            }
+          }
+          '@
             Write-Host "NUL ACL: $([NulAcl]::Grant())"
           } catch {
             Write-Host "NUL ACL skipped: $_"
