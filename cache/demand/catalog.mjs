@@ -82,17 +82,18 @@ function thornEnv(homeAbs, extra = {}) {
   return env
 }
 
-// Compute the tree digest of the CLI's bundled shell runtime from a local probe build.
-const shellDigest = (cliPath, homeAbs) => {
+// Compute the CLI's bundled shell runtime digest (and macOS CLT/SDK toolchain
+// identity, when present) from a local probe build.
+const probeRuntime = (cliPath, homeAbs) => {
   const probe = join(homeAbs, "probe.js")
   writeFileSync(probe, 'export default thorn.build({ name: "probe", script: "true" })\n')
   const out = execFileSync(cliPath, ["build", probe], {
     env: thornEnv(homeAbs, { THORN_OFFLINE: "1" }),
     encoding: "utf8",
   }).trim()
-  const { shell } = JSON.parse(readFileSync(join(out, "..", "..", "identity.json"), "utf8"))
+  const { shell, toolchain = "" } = JSON.parse(readFileSync(join(out, "..", "..", "identity.json"), "utf8"))
   if (!/^[a-f0-9]{64}$/.test(shell ?? "")) throw Error("missing shell runtime digest")
-  return shell
+  return { shell, toolchain: typeof toolchain === "string" ? toolchain : "" }
 }
 
 const packages = "../../../thorn-packages"
@@ -177,10 +178,10 @@ if (merge) {
 const home = mkdtempSync("./.catalog-")
 const homeAbs = resolve(home)
 try {
-  let cachedShell = null
-  const getShell = () => {
-    if (cachedShell === null) cachedShell = shellDigest(cliPath, homeAbs)
-    return cachedShell
+  let cachedRuntime = null
+  const getRuntime = () => {
+    if (cachedRuntime === null) cachedRuntime = probeRuntime(cliPath, homeAbs)
+    return cachedRuntime
   }
   for (const spec of specs) {
     if (!/^[a-z][a-z0-9-]*(?:@[0-9]+\.[0-9]+\.[0-9]+)?$/.test(spec)) throw Error(spec)
@@ -201,12 +202,14 @@ try {
           (source.url && !(source.url.startsWith("https://") && /^[a-f0-9]{64}$/.test(source.sha256)))) {
         throw Error(`${spec}: ${action.name} is not a pinned public build`)
       }
+      const rt = action.script ? getRuntime() : null
       const identity = {
         policy: policyFor(stepRunsOn),
         action,
         inputs: inputs.map(({ step, slot }) => ({ id: ids[step], slot })),
         source: "",
-        shell: action.script ? getShell() : "",
+        shell: rt ? rt.shell : "",
+        ...(rt?.toolchain ? { toolchain: rt.toolchain } : {}),
       }
       ids.push(`${sha(JSON.stringify(identity))}-${action.name}`)
     }

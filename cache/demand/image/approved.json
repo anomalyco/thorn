@@ -713,14 +713,14 @@
     "platform": "android-arm64",
     "runsOn": "linux-amd64"
   },
-  "982d3c7cd899b28471541ba46c3e0696737a1b33c49df27cb0f94b81b09e1ac1": {
+  "e6ff0547bff497a91f6368ba65d31ee0b56df88f5d81224e014b490d6d1f6523": {
     "spec": "awslc",
     "version": "5.19.0",
-    "plan": "c7f79d3f5220f35f204c97c8f18f3c88c52ac41677bdbba0875e0753de4b4338",
+    "plan": "d88c57d24e6fe3ad5a49a93985cd36f80845c84102eabf8098595820f8292b91",
     "platform": "darwin-arm64",
     "runsOn": "darwin-arm64"
   },
-  "d6e4a96f8ab96ab303df58ec01a89fd8e2611249b6df22e224c6a01cd259f106": {
+  "39138e05383adc52123b6fced5c046b86bb4f334863d20d9cdfee3bb3914fa4f": {
     "spec": "argon2",
     "version": "20190702",
     "plan": "477fbd96ec80af1de839d41a6c1a2dd76a213384f3ec6be7c46f1f04f0d20b8f",
