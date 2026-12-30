@@ -290,52 +290,62 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           icacls 'C:\' /grant '*S-1-15-2-2:(RX)' /C /Q | Out-Null
+          $nodeDir = Split-Path (Get-Command node).Source
+          icacls $nodeDir /grant '*S-1-15-2-2:(OI)(CI)(RX)' /C /Q | Out-Null
+          $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+          if ($pyCmd) {
+            $pyDir = Split-Path $pyCmd.Source
+            icacls $pyDir /grant '*S-1-15-2-2:(OI)(CI)(RX)' /C /Q | Out-Null
+            Write-Host "python: $($pyCmd.Source)"
+          }
+          Write-Host "node: $((Get-Command node).Source)"
+          $msvc = (Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*' -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName
+          $sdkVer = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include\10.*' -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
+          $goBin = Split-Path (Get-Command go).Source
+          Write-Host "msvc: $msvc"
+          Write-Host "sdkVer: $sdkVer"
+          Write-Host "goBin: $goBin"
+
           $base = Join-Path $env:RUNNER_TEMP 'thorn-builder'
           $probeDir = Join-Path $env:RUNNER_TEMP 'lpac-probe'
-          New-Item -ItemType Directory -Force -Path "$probeDir\wsrc" | Out-Null
-          Copy-Item 'C:\Windows\System32\whoami.exe' "$probeDir\wsrc\whoami.exe"
-          Copy-Item 'C:\ProgramData\chocolatey\lib\ninja\tools\ninja.exe' "$probeDir\wsrc\ninja.exe" -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $probeDir | Out-Null
           $env:THORN_HOME = Join-Path $probeDir 'home'
           $env:THORN_OFFLINE = '1'
-          function Run-Probe($name, $js) {
+          function Run-Probe($name, $cmdStr) {
             $f = Join-Path $probeDir "$name.js"
-            [IO.File]::WriteAllText($f, $js + "`n")
+            $json = ConvertTo-Json -Compress @('cmd.exe','/d','/c', $cmdStr)
+            [IO.File]::WriteAllText($f, "export default thorn.build({ name: 'p-$name', run: $json })`n")
             $out = & (Join-Path $base 'bin\thorn.exe') build $f 2>&1
             $rc = $LASTEXITCODE
-            Write-Host "PROBE $name rc=$rc : $($out -join ' | ')"
+            Write-Host "PROBE $name rc=$rc"
             if ($rc -eq 0) {
               $outPath = ($out | Select-Object -Last 1).ToString().Trim()
               $txt = Join-Path $outPath 'o.txt'
               if (Test-Path -LiteralPath $txt) {
                 $body = (Get-Content -Raw $txt).Trim()
-                if ($body.Length -gt 1500) { $body = $body.Substring(0, 1500) }
+                if ($body.Length -gt 1000) { $body = $body.Substring(0, 1000) }
                 Write-Host "  OUT: $body"
               }
+            } else {
+              Write-Host "  ERR: $($out -join ' | ')"
             }
-            return $rc
           }
-          $null = Run-Probe 'staged-whoami' 'export default thorn.build({ name: "p-who", source: "./wsrc", run: ["cmd.exe","/d","/c","whoami.exe /groups >%out%\\o.txt 2>&1 & echo RC=%ERRORLEVEL% >>%out%\\o.txt & exit /b 0"] })'
-          $null = Run-Probe 'staged-ninja'  'export default thorn.build({ name: "p-sn",  source: "./wsrc", run: ["cmd.exe","/d","/c","ninja.exe --version >%out%\\o.txt 2>&1 & exit /b 0"] })'
-          $null = Run-Probe 'dir-perl'      'export default thorn.build({ name: "p-dp", run: ["cmd.exe","/d","/c","dir C:\\Strawberry\\perl\\bin\\perl.exe >%out%\\o.txt 2>&1 & exit /b 0"] })'
-          $null = Run-Probe 'copy-perl'     'export default thorn.build({ name: "p-cp", run: ["cmd.exe","/d","/c","copy C:\\Strawberry\\perl\\bin\\perl.exe %out%\\p.exe >%out%\\o.txt 2>&1 & exit /b 0"] })'
-          $null = Run-Probe 'exec-cmd'      'export default thorn.build({ name: "p-ec", run: ["cmd.exe","/d","/c","C:\\Windows\\System32\\cmd.exe /d /c echo SUB_OK >%out%\\o.txt 2>&1 & exit /b 0"] })'
-          $null = Run-Probe 'exec-perl'     'export default thorn.build({ name: "p-ep", run: ["cmd.exe","/d","/c","C:\\Strawberry\\perl\\bin\\perl.exe -e print(123) >%out%\\o.txt 2>&1 & exit /b 0"] })'
-          $null = Run-Probe 'exec-ninja'    'export default thorn.build({ name: "p-en", run: ["cmd.exe","/d","/c","C:\\ProgramData\\chocolatey\\bin\\ninja.exe --version >%out%\\o.txt 2>&1 & exit /b 0"] })'
-          $null = Run-Probe 'exec-cmake'    'export default thorn.build({ name: "p-cm", run: ["cmd.exe","/d","/c","set PATH=C:\\Program Files\\CMake\\bin&& cmake.exe --version >%out%\\o.txt 2>&1 & exit /b 0"] })'
-          $null = Run-Probe 'exec-pwsh'     'export default thorn.build({ name: "p-pw", run: ["cmd.exe","/d","/c","set PATH=C:\\Program Files\\PowerShell\\7&& pwsh.exe -NoProfile -NonInteractive -Command echo PWSH_OK >%out%\\o.txt 2>&1 & exit /b 0"] })'
-          $null = Run-Probe 'exec-ps-out'   'export default thorn.build({ name: "p-pso", run: ["cmd.exe","/d","/c","%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -Command echo PS_OK >%out%\\o.txt 2>&1 & exit /b 0"] })'
-          $null = Run-Probe 'exec-cl'       'export default thorn.build({ name: "p-cl", run: ["cmd.exe","/d","/c","set PATH=C:\\Windows\\System32&& call C:\\Progra~1\\Micros~1\\2022\\Enterprise\\VC\\Auxiliary\\Build\\vcvars64.bat >%out%\\o.txt 2>&1 & cl.exe >>%out%\\o.txt 2>&1 & exit /b 0"] })'
-          $cap = '*S-1-15-3-1024-1065365936-1281604716-3511738428-1654721687-432734479-3232135806-4053264122-3456934681'
-          icacls 'C:\Strawberry\perl\bin' /grant "${cap}:(OI)(CI)(RX)" /C /Q | Out-Null
-          $null = Run-Probe 'exec-perl-cap' 'export default thorn.build({ name: "p-epc", run: ["cmd.exe","/d","/c","C:\\Strawberry\\perl\\bin\\perl.exe -e print(456) >%out%\\o.txt 2>&1 & exit /b 0"] })'
-          $psRc = Run-Probe 'exec-ps'       'export default thorn.build({ name: "p-ps", run: ["cmd.exe","/d","/c","%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","-NoProfile","-NonInteractive","-Command","echo PS_OK"] })'
+          Run-Probe 'perl-in'   'echo.>%TMP%\e& C:\Strawberry\perl\bin\perl.exe -e print(123) <%TMP%\e >%out%\o.txt 2>&1 & exit /b 0'
+          Run-Probe 'git-perl'  'echo.>%TMP%\e& set PATH=C:\Program Files\Git\usr\bin&& perl.exe -e print(789) <%TMP%\e >%out%\o.txt 2>&1 & exit /b 0'
+          Run-Probe 'node'      "echo.>%TMP%\e& set PATH=$nodeDir&& node.exe -e console.log(456) <%TMP%\e >%out%\o.txt 2>&1 & exit /b 0"
+          Run-Probe 'nasm'      'echo.>%TMP%\e& set PATH=C:\Program Files\NASM&& nasm.exe -v <%TMP%\e >%out%\o.txt 2>&1 & exit /b 0'
+          Run-Probe 'go'        "echo.>%TMP%\e& set PATH=$goBin&& go.exe version <%TMP%\e >%out%\o.txt 2>&1 & exit /b 0"
+          Run-Probe 'llvm-nm'   'echo.>%TMP%\e& set PATH=C:\Program Files\LLVM\bin&& llvm-nm.exe --version <%TMP%\e >%out%\o.txt 2>&1 & exit /b 0'
+          $inc = "$msvc\include;C:\Program Files (x86)\Windows Kits\10\Include\$sdkVer\ucrt;C:\Program Files (x86)\Windows Kits\10\Include\$sdkVer\shared;C:\Program Files (x86)\Windows Kits\10\Include\$sdkVer\um"
+          $lib = "$msvc\lib\x64;C:\Program Files (x86)\Windows Kits\10\Lib\$sdkVer\ucrt\x64;C:\Program Files (x86)\Windows Kits\10\Lib\$sdkVer\um\x64"
+          $clPath = "$msvc\bin\Hostx64\x64;C:\Program Files (x86)\Windows Kits\10\bin\$sdkVer\x64;C:\Windows\System32"
+          Run-Probe 'cl-compile' "echo int main(void){return 0;}>%TMP%\t.c& set PATH=$clPath&& set INCLUDE=$inc&& set LIB=$lib&& cl.exe /nologo /MD /Fo%TMP%\t.obj /Fe%TMP%\t.exe %TMP%\t.c >%out%\o.txt 2>&1 && %TMP%\t.exe && echo CL_RUN_OK>>%out%\o.txt & exit /b 0"
+          Run-Probe 'dumpbin'    "set PATH=$clPath&& dumpbin.exe /NOLOGO >%out%\o.txt 2>&1 & exit /b 0"
+          Run-Probe 'nul-test'   'echo hi >nul 2>%out%\o.txt & echo NUL_RC=%ERRORLEVEL%>>%out%\o.txt & exit /b 0'
           Remove-Item Env:THORN_HOME, Env:THORN_OFFLINE -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force $probeDir -ErrorAction SilentlyContinue
-          if ($psRc -ne 0) {
-            Write-Host "powershell probe failed (rc=$psRc); stopping before drain"
-            exit 1
-          }
-          exit 0
+          Write-Host "Stopping before drain (probe-only run)"
+          exit 1
 
       - id: aws
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd
