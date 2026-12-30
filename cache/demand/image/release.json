@@ -1,7 +1,7 @@
 {
   "version": "0.3.16",
   "sha256": "37577bd497489776966f174aba83b1ab83efbd0ef3d00a79da95b48d1c1f0c25",
-  "registry": "7d96e065e71507415de5a94fdc5fe0abaddb7fef",
+  "registry": "4757a61ad9e836bab92731d75a8e5ae83a42eb2a",
   "binaries": {
     "linux-amd64": "37577bd497489776966f174aba83b1ab83efbd0ef3d00a79da95b48d1c1f0c25",
     "linux-arm64": "d23a8d2b533c82d7e4a53e8eae55ee6a70d43603eb48dc12b8dfbe4b09ab3f9c",
