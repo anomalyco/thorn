@@ -17,12 +17,33 @@ priv fn declares_ci(a: Action, name: str) -> bool {
 }
 
 // Darwin script steps build with Apple's standalone Command Line Tools (CLT).
+// iOS cross-compile steps use full Xcode for the iPhoneOS / iPhoneSimulator SDKs.
 priv fn clt() -> str { "/Library/Developer/CommandLineTools" }
+priv fn xcode() -> str { "/Applications/Xcode.app" }
+priv fn ios_sdk(platform: str) -> str {
+    if platform == "ios-arm64" { return "Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk" }
+    if platform == "ios-sim-arm64" { return "Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator.sdk" }
+    ""
+}
 
-/// Identifies the CLT and SDK a step builds with, for its build key. Empty on
-/// Linux and for steps without a script, so their keys stay the same.
+/// Identifies the CLT (or Xcode for iOS) and SDK a step builds with, for its
+/// build key. Empty on Linux and for steps without a script, so their keys stay the same.
 priv fn toolchain(a: Action) -> str needs { Machine } fails { Problem } {
     if !(std.os.target() is .MacOs) || a.script == "" { return "" }
+    let sdk_rel = ios_sdk(a.platform)
+    if sdk_rel != "" {
+        let app = xcode()
+        let hint = "install Xcode with the iOS SDK at $app"
+        let clang = "$app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang"
+        let xver = "$app/Contents/version.plist"
+        if !exists(clang)? || !exists("$app/$sdk_rel")? || !exists(xver)? {
+            fail fault(.Other, "${a.name} needs Xcode and the ${a.platform} SDK in $app", hint)
+        }
+        let sdk = absolute("$app/$sdk_rel")?
+        let sver = "$sdk/System/Library/CoreServices/SystemVersion.plist"
+        if !exists(sver)? { fail fault(.Other, "cannot identify the iOS SDK in $sdk", hint) }
+        return "xcode:${file_hash(xver)?} sdk:${leaf(sdk)}:${file_hash(sver)?}"
+    }
     let root = clt()
     let hint = "install the Command Line Tools: xcode-select --install"
     if !exists("$root/usr/bin/clang")? || !exists("$root/SDKs/MacOSX.sdk")? {
@@ -183,8 +204,8 @@ priv fn windows_job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str
     if !declares_ci(a, "APPDATA") { env.push(slot_var("APPDATA", "home")) }
     if !declares_ci(a, "TEMP") { env.push(slot_var("TEMP", "tmp")) }
     if !declares_ci(a, "TMP") { env.push(slot_var("TMP", "tmp")) }
+    let system_root = std.sys.Env.var("SystemRoot") ?? "C:\\Windows"
     if !declares_ci(a, "SystemRoot") {
-        let system_root = std.sys.Env.var("SystemRoot") ?? "C:\\Windows"
         env.push(variable("SystemRoot", system_root))
     }
     let inputs: Vec<str> = []
@@ -218,7 +239,17 @@ priv fn windows_job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str
     if !declares_ci(a, "GOMAXPROCS") { env.push(variable("GOMAXPROCS", "${cores}")) }
     if !declares_ci(a, "CMAKE_BUILD_PARALLEL_LEVEL") { env.push(variable("CMAKE_BUILD_PARALLEL_LEVEL", "${cores}")) }
     let args: Vec<casket.Value> = []
-    for arg in a.argv { args.push(resolve_arg(arg, inputs)?) }
+    for i in 0..a.argv.len() {
+        let arg = a.argv[i]
+        // Allow recipes to invoke the OS command interpreter as a single-file
+        // read root (for example to drive host MSVC via vcvars64.bat).
+        if i == 0 && arg.input == 0 && (std.text.eq_ignore_ascii_case(arg.text, "cmd.exe") || std.text.eq_ignore_ascii_case(arg.text, "cmd")) {
+            roots.push(casket.read("cmd", "${system_root}\\System32\\cmd.exe"))
+            args.push(casket.Value { root: "cmd" })
+        } else {
+            args.push(resolve_arg(arg, inputs)?)
+        }
+    }
     casket.Action { roots, argv: args, cwd: casket.Value { root: "work" }, env, network: "off" }
 }
 
@@ -279,12 +310,22 @@ priv fn posix_job(cfg: Config, a: Action, work: str, refs: Vec<str>, dest: str, 
                 if target == bin_real || target.starts_with("$bin_real/") { continue }
                 roots.push(mount("system_$name", target, ""))
             }
-            // Recipe tools win over the CLT, and both over the runtime's OS tools.
-            roots.push(casket.read("clt", clt()))
-            paths.push("${clt()}/usr/bin")
-            paths.push(bin)
-            env.push(slot_var("DEVELOPER_DIR", "clt"))
-            env.push(casket.Variable { name: "SDKROOT", value: casket.Value { root: "clt", suffix: "SDKs/MacOSX.sdk" } })
+            // Recipe tools win over Apple's toolchain, and both over the runtime's OS tools.
+            let sdk_rel = ios_sdk(a.platform)
+            if sdk_rel != "" {
+                roots.push(casket.read("xcode", xcode()))
+                paths.push("${xcode()}/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin")
+                paths.push("${xcode()}/Contents/Developer/usr/bin")
+                paths.push(bin)
+                env.push(casket.Variable { name: "DEVELOPER_DIR", value: casket.Value { root: "xcode", suffix: "Contents/Developer" } })
+                env.push(casket.Variable { name: "SDKROOT", value: casket.Value { root: "xcode", suffix: sdk_rel } })
+            } else {
+                roots.push(casket.read("clt", clt()))
+                paths.push("${clt()}/usr/bin")
+                paths.push(bin)
+                env.push(slot_var("DEVELOPER_DIR", "clt"))
+                env.push(casket.Variable { name: "SDKROOT", value: casket.Value { root: "clt", suffix: "SDKs/MacOSX.sdk" } })
+            }
         }
     }
     if paths.len() != 0 { env.push(variable("PATH", std.text.join(paths, ":"))) }

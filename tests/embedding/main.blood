@@ -25,7 +25,8 @@ fn require(ok: bool, reason: str) fails { thorn.Problem } {
 }
 
 fn exercise(base: str) needs { thorn.Machine } fails { thorn.Problem } {
-    require(thorn.platforms().contains("android-arm64") && thorn.platforms().contains(thorn.host_platform()?), "platforms")?
+    let ps = thorn.platforms()
+    require(ps.contains("android-arm64") && ps.contains("darwin-amd64") && ps.contains("ios-arm64") && ps.contains("ios-sim-arm64") && ps.contains(thorn.host_platform()?), "platforms")?
     let e = thorn.open(thorn.Options { home: "$base/one", bin: "$base/bin", registry: "$base/registry", offline: true })?
     let mirror = thorn.open(thorn.Options {
         home: "$base/catalog", registry_url: "$base/mirror", offline: true,

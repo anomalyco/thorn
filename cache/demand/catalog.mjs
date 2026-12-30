@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 
 const sha = data => createHash("sha256").update(data).digest("hex")
 const releaseKey = "283b72400871191a76edd2680d03ce48df5969ae4259ab4494481694532f9441"
-const ALLOWED_PLATFORMS = new Set(["linux-amd64", "linux-arm64", "android-arm64", "windows-amd64", "darwin-arm64"])
+const ALLOWED_PLATFORMS = new Set(["linux-amd64", "linux-arm64", "android-arm64", "windows-amd64", "darwin-arm64", "darwin-amd64", "ios-arm64", "ios-sim-arm64"])
 const DEFAULT_PLATFORM = "linux-amd64"
 
 const RELEASE_ASSETS = {
@@ -84,10 +84,15 @@ function thornEnv(homeAbs, extra = {}) {
 
 // Compute the CLI's bundled shell runtime digest (and macOS CLT/SDK toolchain
 // identity, when present) from a local probe build.
-const probeRuntime = (cliPath, homeAbs) => {
-  const probe = join(homeAbs, "probe.js")
-  writeFileSync(probe, 'export default thorn.build({ name: "probe", script: "true" })\n')
-  const out = execFileSync(cliPath, ["build", probe], {
+const probeRuntime = (cliPath, homeAbs, stepPlatform = "", stepRunsOn = "") => {
+  const crossDarwin = stepRunsOn.startsWith("darwin-") && stepPlatform && stepPlatform !== stepRunsOn
+  const probe = join(homeAbs, crossDarwin ? `probe-${stepPlatform}.js` : "probe.js")
+  const body = crossDarwin
+    ? `export default thorn.build({ name: "probe", runsOn: ${JSON.stringify(stepRunsOn)}, script: "true" })\n`
+    : 'export default thorn.build({ name: "probe", script: "true" })\n'
+  writeFileSync(probe, body)
+  const args = ["build", probe, ...(crossDarwin ? ["--platform", stepPlatform] : [])]
+  const out = execFileSync(cliPath, args, {
     env: thornEnv(homeAbs, { THORN_OFFLINE: "1" }),
     encoding: "utf8",
   }).trim()
@@ -178,10 +183,11 @@ if (merge) {
 const home = mkdtempSync("./.catalog-")
 const homeAbs = resolve(home)
 try {
-  let cachedRuntime = null
-  const getRuntime = () => {
-    if (cachedRuntime === null) cachedRuntime = probeRuntime(cliPath, homeAbs)
-    return cachedRuntime
+  const runtimeCache = new Map()
+  const getRuntime = (stepPlatform, stepRunsOn) => {
+    const key = stepRunsOn.startsWith("darwin-") ? `${stepRunsOn}:${stepPlatform}` : stepRunsOn
+    if (!runtimeCache.has(key)) runtimeCache.set(key, probeRuntime(cliPath, homeAbs, stepPlatform, stepRunsOn))
+    return runtimeCache.get(key)
   }
   for (const spec of specs) {
     if (!/^[a-z][a-z0-9-]*(?:@[0-9]+\.[0-9]+\.[0-9]+)?$/.test(spec)) throw Error(spec)
@@ -202,7 +208,7 @@ try {
           (source.url && !(source.url.startsWith("https://") && /^[a-f0-9]{64}$/.test(source.sha256)))) {
         throw Error(`${spec}: ${action.name} is not a pinned public build`)
       }
-      const rt = action.script ? getRuntime() : null
+      const rt = action.script ? getRuntime(stepPlatform, stepRunsOn) : null
       const identity = {
         policy: policyFor(stepRunsOn),
         action,

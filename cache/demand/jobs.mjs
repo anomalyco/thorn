@@ -1,5 +1,5 @@
 const hash = /^[a-f0-9]{64}$/
-export const PLATFORM_RE = /^[a-z][a-z0-9]*-[a-z0-9]+$/
+export const PLATFORM_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/
 export const DEFAULT_PLATFORM = "linux-amd64"
 export const approved = (catalog, key) => hash.test(key) && Object.hasOwn(catalog, key)
 export const entryPlatform = entry => entry?.platform ?? DEFAULT_PLATFORM
@@ -411,7 +411,7 @@ async function writeStatus(bucket, key, state, now, attempt, extra) {
 
 const PKG_NAME_RE = /^[a-z][a-z0-9-]{0,63}$/
 const PKG_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/
-const PKG_PLATFORM_RE = /^[a-z0-9]+-[a-z0-9]+$/
+const PKG_PLATFORM_RE = /^[a-z0-9]+(?:-[a-z0-9]+)+$/
 
 function planVersion(rawPlan) {
   if (typeof rawPlan !== "string") return ""

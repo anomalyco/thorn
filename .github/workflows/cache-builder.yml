@@ -163,6 +163,20 @@ jobs:
           node-version: 24.24.0
           package-manager-cache: false
 
+      - name: Install Windows build tools (ninja, nasm) and grant AppContainer read access
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install -y ninja nasm --no-progress
+          if ($LASTEXITCODE) { throw 'choco install failed' }
+          # Casket runs Windows builds inside an AppContainer (ALL APPLICATION PACKAGES = S-1-15-2-1).
+          # Program Files and Windows already grant RX; ensure tool directories outside them do too.
+          foreach ($dir in @('C:\ProgramData\chocolatey\bin', 'C:\ProgramData\chocolatey\lib\ninja', 'C:\Program Files\NASM', 'C:\Strawberry', 'C:\hostedtoolcache\windows\go')) {
+            if (Test-Path -LiteralPath $dir) {
+              icacls $dir /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /C /Q | Out-Null
+            }
+          }
+
       - name: Install and verify pinned Thorn CLI and registry
         shell: pwsh
         run: |

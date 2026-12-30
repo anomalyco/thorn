@@ -265,6 +265,12 @@ export default thorn.build({ name: "leaky", run: [gen.path("bin/gen.exe"), "--le
     $r = Invoke-Proc $cli @('build', 'leak.js') $proj (& $makeEnv $store)
     Check ($r.Code -ne 0 -and $r.Err -match 'temporary output path') "leak check failed: code=$($r.Code) err=[$($r.Err)]"
 
+    Write-Utf8 (Join-Path $proj 'cmd.js') 'export default thorn.build({ name: "cmdok", run: ["cmd.exe", "/d", "/c", "echo ok>%out%\\hi.txt"] })'
+    $r = Invoke-Proc $cli @('build', 'cmd.js') $proj (& $makeEnv $store)
+    Check ($r.Code -eq 0) "cmd.exe build failed: code=$($r.Code) err=[$($r.Err)]"
+    $cmdOut = (Get-Content -Raw (Join-Path $r.Out.Trim() 'hi.txt')).Trim()
+    Check ($cmdOut -eq 'ok') "cmd.exe output mismatch: [$cmdOut]"
+
     Write-Utf8 (Join-Path $proj 'script.js') 'export default thorn.build({ name: "sh", script: "echo hi" })'
     $r = Invoke-Proc $cli @('build', 'script.js') $proj (& $makeEnv $store)
     Check ($r.Code -ne 0 -and $r.Err -match 'script steps are not supported on windows-amd64') "script rejection failed: $($r.Err)"

@@ -136,6 +136,7 @@ if [[ ! -f /etc/thorn-builder/env ]]; then
   echo "      with COORDINATOR_URL and BUILDER_TOKEN, then run: launchctl bootstrap system $PLIST_DST"
 elif [[ "$NO_RESTART" -eq 0 ]]; then
   launchctl bootout system/com.anomaly.thorn-builder 2>/dev/null || true
+  sleep 2
   launchctl bootstrap system "$PLIST_DST"
   launchctl kickstart -k system/com.anomaly.thorn-builder
   echo "com.anomaly.thorn-builder restarted (Tart VM mode)"

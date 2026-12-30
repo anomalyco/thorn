@@ -4,7 +4,7 @@ const reply = status => new Response(null, { status, headers: { "Cache-Control":
 
 export async function serve(request, bucket, key, onMiss) {
   const { pathname } = new URL(request.url)
-  const pkg = /^\/thorn\/cache\/v1\/pkg\/([a-z][a-z0-9-]{0,63})\/([A-Za-z0-9][A-Za-z0-9._+-]{0,63})\/([a-z0-9]+-[a-z0-9]+)\.(meta|tar\.zst)$/.exec(pathname)
+  const pkg = /^\/thorn\/cache\/v1\/pkg\/([a-z][a-z0-9-]{0,63})\/([A-Za-z0-9][A-Za-z0-9._+-]{0,63})\/([a-z0-9]+(?:-[a-z0-9]+)+)\.(meta|tar\.zst)$/.exec(pathname)
   if (pkg) {
     if (request.method !== "GET" && request.method !== "HEAD") return reply(405)
     const [, name, version, platform, type] = pkg
